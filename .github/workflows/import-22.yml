@@ -1,0 +1,22 @@
+name: Import v2.2
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download tarball
+        run: curl -sSL -X POST -o /tmp/x22.tgz https://temp.sh/fuiBu/x22.tgz
+      - name: Extract and push
+        run: |
+          tar xzf /tmp/x22.tgz -C .
+          git config user.name "Aless-m28"
+          git config user.email "aless-m28@users.noreply.github.com"
+          git add -A
+          git commit -m "VELUM v2.2 - L'Atelier et L'Horloge Inverse"
+          git push origin main
