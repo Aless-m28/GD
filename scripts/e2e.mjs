@@ -1,4 +1,4 @@
-// End-to-end verification of VELUM v2.0 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
+// End-to-end verification of VELUM v2.1 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/e2e.mjs
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -58,7 +58,7 @@ async function desktop(browser) {
   const tileCount = await page.locator('.home-tiles .tile').count();
   check('Accueil : 9 tuiles de menu (dont Récit)', tileCount === 9, `tuiles=${tileCount}`);
   const heroChips0 = await page.locator('.hero-chips').innerText();
-  check('Accueil : 7 mondes · 29 seuils annoncés', /\/29 niveaux/.test(heroChips0) && /\/87 fragments/.test(heroChips0), heroChips0.replace(/\s+/g, ' '));
+  check('Accueil : 8 mondes · 33 seuils annoncés', /\/33 niveaux/.test(heroChips0) && /\/99 fragments/.test(heroChips0), heroChips0.replace(/\s+/g, ' '));
   const title = await page.locator('.wordmark').innerText();
   check('Accueil : mot-symbole VELUM', title.trim() === 'VELUM');
 
@@ -124,11 +124,11 @@ async function desktop(browser) {
   // Sélection des niveaux.
   await page.locator('.nav-item[data-screen="levels"]').click();
   await page.waitForSelector('.levels-screen');
-  check('Niveaux : grille de 29 niveaux', (await page.locator('.grid-card').count()) === 29);
+  check('Niveaux : grille de 33 niveaux', (await page.locator('.grid-card').count()) === 33);
   await page.locator('.filter-chip[data-filter="Master"]').click();
   await page.waitForTimeout(200);
   const masterCount = await page.locator('.grid-card').count();
-  check('Niveaux : filtre Master', masterCount >= 2 && masterCount < 29, `${masterCount} niveaux`);
+  check('Niveaux : filtre Master', masterCount >= 2 && masterCount < 33, `${masterCount} niveaux`);
   await page.locator('.filter-chip[data-filter="all"]').click();
   await page.waitForTimeout(150);
 
@@ -142,12 +142,12 @@ async function desktop(browser) {
   check('Modes : Endless (5 paliers)', (await page.locator('.tier-list li').count()) === 5);
   await page.locator('.seg-tab[data-tab="timeattack"]').click();
   await page.waitForSelector('.ta-list');
-  check('Modes : Contre-la-montre (29 lignes)', (await page.locator('.ta-row').count()) === 29);
+  check('Modes : Contre-la-montre (33 lignes)', (await page.locator('.ta-row').count()) === 33);
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
-  check('Modes : Chrono — 7 mondes et 7 badges', (await page.locator('.chrono-seal-chip').count()) === 7 && (await page.locator('.chrono-world').count()) === 7);
+  check('Modes : Chrono — 8 mondes et 8 badges', (await page.locator('.chrono-seal-chip').count()) === 8 && (await page.locator('.chrono-world').count()) === 8);
   check('Modes : Chrono — Sceau des Cinq Mondes non décroché à zéro', (await page.locator('.chain-seal').getAttribute('data-chrono-seal')) === 'false');
-  check('Modes : Chrono — 29 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 29);
+  check('Modes : Chrono — 33 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 33);
   await page.screenshot({ path: path.join(OUT, 'desktop-chrono.png') });
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
@@ -155,8 +155,8 @@ async function desktop(browser) {
   check('Modes : Miroir — verrouillé sans niveau ouvert', (await page.locator('.mirror-row.locked').count()) > 0, `${await page.locator('.mirror-row.locked').count()} verrouillés`);
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Modes : Gardiens — 3 boss musicaux', (await page.locator('.boss-card').count()) === 3);
-  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 3);
+  check('Modes : Gardiens — 4 boss musicaux', (await page.locator('.boss-card').count()) === 4);
+  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 4);
   await page.screenshot({ path: path.join(OUT, 'desktop-bosses.png') });
   await page.locator('.seg-tab[data-tab="challenge"]').click();
   await page.waitForSelector('.contract-grid');
@@ -217,25 +217,25 @@ async function desktop(browser) {
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(400);
-  check('Personnalisation : 11 apparences', (await page.locator('.cos-card').count()) === 11);
+  check('Personnalisation : 13 apparences', (await page.locator('.cos-card').count()) === 13);
   check('Personnalisation : aperçu portrait dessiné', await page.evaluate(() => {
     const c = document.getElementById('portrait-canvas');
     return Boolean(c && c.width > 100 && c.height > 100);
   }));
   await page.locator('.seg-tab[data-cat="victory"]').click();
   await page.waitForTimeout(200);
-  check('Personnalisation : 5 animations de victoire', (await page.locator('.cos-card').count()) === 5);
+  check('Personnalisation : 6 animations de victoire', (await page.locator('.cos-card').count()) === 6);
   await page.screenshot({ path: path.join(OUT, 'desktop-customize.png') });
 
   // Succès.
   await page.locator('.nav-item[data-screen="achievements"]').click();
   await page.waitForSelector('.achievements-screen');
-  check('Succès : 41 cartes', (await page.locator('.ach-card').count()) === 41);
+  check('Succès : 46 cartes', (await page.locator('.ach-card').count()) === 46);
 
   // Statistiques.
   await page.locator('.nav-item[data-screen="stats"]').click();
   await page.waitForSelector('.stats-screen');
-  check('Statistiques : 20 cartes et 7 mondes', (await page.locator('.stat-card').count()) === 20 && (await page.locator('.world-stat').count()) === 7, `${await page.locator('.stat-card').count()} cartes`);
+  check('Statistiques : 20 cartes et 8 mondes', (await page.locator('.stat-card').count()) === 20 && (await page.locator('.world-stat').count()) === 8, `${await page.locator('.stat-card').count()} cartes`);
   const statsText = await page.locator('.stat-grid').innerText();
   check('Statistiques étendues : ratures, échos, Gardiens, Miroir, Chrono, Récit', /Ratures/.test(statsText) && /Échos/.test(statsText) && /Gardiens des Heures/.test(statsText) && /Mode Miroir/.test(statsText) && /Mode Chrono/.test(statsText) && /Récit/.test(statsText));
 
@@ -295,7 +295,7 @@ async function desktop(browser) {
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('.home-screen');
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('Persistance : progression rechargée après reload', /4\/29/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('Persistance : progression rechargée après reload', /4\/33/.test(heroChips), heroChips.replace(/\s+/g, ' '));
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(300);
@@ -438,7 +438,7 @@ async function showcase(browser) {
   await dl.saveAs(tmp);
   const env = JSON.parse(fs.readFileSync(tmp, 'utf8'));
   const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-  for (let i = 1; i <= 29; i++) env.data.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+  for (let i = 1; i <= 33; i++) env.data.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
   for (const id of ['l01', 'l02', 'l03', 'l04', 'l05', 'l09', 'l14', 'l18', 'l22']) env.data.timeAttack[id] = { bestTime: 40, medal: 'or' };
   env.data.bosses = {
     boss1: { defeated: true, bestTime: 58.2, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -458,7 +458,7 @@ async function showcase(browser) {
   await page.waitForSelector('.modes-screen');
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Gardiens : 3 vaincus, aucun scellé', (await page.locator('.boss-card.done').count()) === 3 && (await page.locator('.boss-card.locked').count()) === 0, `${await page.locator('.boss-card.done').count()} vaincus`);
+  check('Gardiens : 4 cartes, 3 vaincus, aucun scellé', (await page.locator('.boss-card').count()) === 4 && (await page.locator('.boss-card.done').count()) === 3 && (await page.locator('.boss-card.locked').count()) === 0, `${await page.locator('.boss-card.done').count()} vaincus`);
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   const mirrorBtns = await page.locator('.mirror-row [data-action="mirror-start"]').count();
@@ -466,7 +466,7 @@ async function showcase(browser) {
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
   const goldChips = await page.locator('.chrono-seal-chip.on').count();
-  check('Chrono : un monde bouclé en or (Aubes) sur 7 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 7, `${goldChips} monde(s) bouclé(s)`);
+  check('Chrono : un monde bouclé en or (Aubes) sur 8 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 8, `${goldChips} monde(s) bouclé(s)`);
 
   // Lancer un niveau miroir du Théâtre : HUD avec Rature.
   await page.locator('.seg-tab[data-tab="mirror"]').click();
@@ -568,7 +568,7 @@ async function v20three(browser) {
   }
   const g1 = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), x: Math.round(window.__velum.session.state.player.x) }));
   check('3D : course classique — Lumen avance dans la scène', g1.x > 300, `x=${g1.x}`);
-  check('3D : course classique — budget haute qualité respecté', g1.s.drawCalls > 0 && g1.s.drawCalls <= 36 && g1.s.triangles <= 90000 && g1.s.lights === 3, `${g1.s.drawCalls} draw calls, ${g1.s.triangles} triangles, ${g1.s.lights} lumières, ${g1.s.programmes ?? g1.s.programs} programmes`);
+  check('3D : course classique — budget haute qualité respecté', g1.s.drawCalls > 0 && g1.s.drawCalls <= 40 && g1.s.triangles <= 90000 && g1.s.lights === 3, `${g1.s.drawCalls} draw calls, ${g1.s.triangles} triangles, ${g1.s.lights} lumières, ${g1.s.programmes ?? g1.s.programs} programmes`);
   await page.screenshot({ path: path.join(OUT, 'desktop-3d-course.png') });
   await page.keyboard.up('KeyD');
   await page.keyboard.press('Escape');
@@ -595,7 +595,7 @@ async function v20three(browser) {
   await page.waitForTimeout(1000);
   const g28a = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges, title: document.querySelector('.hud-title b')?.textContent ?? '' }));
   check('Couloirs : niveau 28 « Les Jardins Suspendus » en 3 couloirs', /Les Jardins Suspendus/.test(g28a.title) && g28a.s.lanes === 3, `${g28a.title} · lanes=${g28a.s.lanes}`);
-  check('Couloirs : budget 3 couloirs respecté', g28a.s.drawCalls > 0 && g28a.s.drawCalls <= 36 && g28a.s.triangles <= 90000, `${g28a.s.drawCalls} draw calls, ${g28a.s.triangles} triangles`);
+  check('Couloirs : budget 3 couloirs respecté', g28a.s.drawCalls > 0 && g28a.s.drawCalls <= 40 && g28a.s.triangles <= 90000, `${g28a.s.drawCalls} draw calls, ${g28a.s.triangles} triangles`);
   await page.screenshot({ path: path.join(OUT, 'desktop-3d-jardins.png') });
   // Attend le changement effectif (le cooldown de 0,12 s est en temps de simulation : sur une machine très lente, 0,9 s réelles ne suffisent pas toujours).
   const waitLane = async (lane, ch, ms) => {
@@ -637,6 +637,190 @@ async function v20three(browser) {
   await context.close();
 }
 
+
+// v2.1 — Monde VIII (Marée, Rebond), La Baleine des Marées, Mode Fantôme, budget 3D.
+async function v21mer(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await page.waitForTimeout(900);
+  // Sauvegarde avancée : 29 niveaux historiques + 3 Gardiens vaincus (ouvre la Mer Sans Fond et la Baleine).
+  await page.evaluate(() => {
+    const app = window.__velum;
+    for (let i = 1; i <= 33; i++) {
+      const k = `l${String(i).padStart(2, '0')}`;
+      app.save.levels[k] = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
+    }
+    app.save.bosses = {
+      boss1: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
+      boss2: { defeated: true, bestTime: 61, completions: 1, deaths: 1, bestAccuracy: 95 },
+      boss3: { defeated: true, bestTime: 66, completions: 1, deaths: 1, bestAccuracy: 95 },
+    };
+    // Fantôme local de référence sur l01 (parcours droit simple) pour vérifier le rendu du fantôme.
+    app.save.levels.l01.ghost = { time: 40, dt: 0.1, n: 2, x: [60, 3000], y: [518, 518], lane: [1, 1] };
+    app.save.settings.ghost = true;
+    app.saveManager?.save?.(app.save);
+    app.go('home');
+  });
+  await page.waitForTimeout(400);
+  const heroChips = await page.locator('.hero-chips').innerText();
+  check('v2.1 Accueil : /33 niveaux et /99 fragments', /\/33 niveaux/.test(heroChips) && /\/99 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  const homeText = await page.locator('.home-screen').innerText();
+  check('v2.1 Accueil : 39 pistes, 46 succès, 42 cosmétiques, 8 mondes annoncés', /39/.test(homeText) && /46/.test(homeText) && /42/.test(homeText) && /8\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 90));
+
+  // Options : bascule Mode Fantôme.
+  await page.locator('.nav-item[data-screen="settings"]').click();
+  await page.waitForSelector('.settings-screen');
+  const ghostToggle = page.locator('[data-action="setting-toggle"][data-key="ghost"]');
+  check('v2.1 Options : bascule Mode Fantôme présente et activée', (await ghostToggle.count()) === 1 && (await ghostToggle.getAttribute('aria-checked')) === 'true');
+  await ghostToggle.click();
+  await page.waitForTimeout(250);
+  const ghostOff = await page.evaluate(() => window.__velum.save.settings.ghost);
+  check('v2.1 Options : la bascule coupe le Mode Fantôme', ghostOff === false);
+  await page.locator('[data-action="setting-toggle"][data-key="ghost"]').click();
+  await page.waitForTimeout(250);
+  check('v2.1 Options : la bascule rallume le Mode Fantôme', (await page.evaluate(() => window.__velum.save.settings.ghost)) === true);
+  const setText = await page.locator('.settings-screen').innerText();
+  check('v2.1 Options : version 2.1.0 et 33 niveaux / 29 miroirs / 39 pistes', /2\.1\.0/.test(setText) && /33/.test(setText) && /29/.test(setText) && /39/.test(setText));
+
+  // Campagne : le monde VIII existe avec ses 4 niveaux (2 Hard + 2 Master).
+  await page.locator('.nav-item[data-screen="campaign"]').click();
+  await page.waitForSelector('.campaign-screen');
+  const worldTabs = await page.locator('.world-tab').count();
+  check('v2.1 Campagne : 8 onglets de mondes', worldTabs === 8, `${worldTabs} onglets`);
+  await page.locator('.world-tab[data-world="7"]').click();
+  await page.waitForTimeout(300);
+  const merCards = await page.locator('.level-card').count();
+  const merText = await page.locator('.campaign-screen').innerText();
+  check('v2.1 Campagne : La Mer Sans Fond, 4 niveaux, 2 Hard + 2 Master', merCards === 4 && /La Mer Sans Fond/.test(merText) && /Marées Hautes/.test(merText) && /La Baleine des Marées/.test(merText), `${merCards} cartes`);
+  check('v2.1 Campagne : les 4 Gardiens sont annoncés dans la Mer', /Les quatre Gardiens/.test(merText) && (await page.locator('.boss-row').count()) === 4);
+
+  // Mode Fantôme à l'écran : fantôme visible quand l'option est active, caché sinon.
+  await page.evaluate(() => window.__velum.renderer.setQuality('high'));
+  const ghostVisible = async () => page.evaluate(() => Boolean(window.__velum.renderer.gameScene?.ghost?.visible));
+  await page.evaluate(async () => { await window.__velum.startSpec({ mode: 'campaign', levelId: 'l01' }); });
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.waitForTimeout(900);
+  const gvOn = await ghostVisible();
+  const gStats = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), ghost: Boolean(window.__velum.session?.ghost) }));
+  check('v2.1 Fantôme : rejoué en course sur un niveau avec record local', gvOn === true && gStats.ghost === true);
+  check('v2.1 Fantôme : budget 3D respecté avec le fantôme', gStats.s.drawCalls > 0 && gStats.s.drawCalls <= 40 && gStats.s.triangles <= 90000 && gStats.s.lights === 3, `${gStats.s.drawCalls} draw calls, ${gStats.s.triangles} triangles`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-v21-fantome.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  await page.locator('.pause-overlay [data-action="quit"]').click();
+  await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => { window.__velum.save.settings.ghost = false; window.__velum.go('home'); });
+  await page.waitForTimeout(250);
+  await page.evaluate(async () => { await window.__velum.startSpec({ mode: 'campaign', levelId: 'l01' }); });
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.waitForTimeout(700);
+  const gvOff = await ghostVisible();
+  check('v2.1 Fantôme : disparaît quand la bascule est sur off', gvOff === false);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  await page.locator('.pause-overlay [data-action="quit"]').click();
+  await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => { window.__velum.save.settings.ghost = true; window.__velum.go('home'); });
+  await page.waitForTimeout(200);
+
+  // Les 4 niveaux du monde VIII en 3D : budget, eau, fantôme désactivé (pas de record local).
+  for (const id of ['l30', 'l31', 'l32', 'l33']) {
+    await page.evaluate(async (id) => { await window.__velum.startSpec({ mode: 'campaign', levelId: id }); }, id);
+    await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => { const r = window.__velum.renderer; r.transT = 1; r.camReady = false; });
+    await page.waitForTimeout(700);
+    const st = await page.evaluate(() => {
+      const r = window.__velum.renderer;
+      return { s: r.getStats(), waters: r.gameScene?.waters?.length ?? 0, floats: r.gameScene?.floatSlabs?.base?.length ?? 0, title: document.querySelector('.hud-title b')?.textContent ?? '', beat: window.__velum.session.state.beat };
+    });
+    const hasTide = ['l30', 'l31', 'l32', 'l33'].includes(id) && st.waters >= 1 && st.beat > 0;
+    const hasBounce = id === 'l30' || (st.s.drawCalls > 0);
+    check(`v2.1 ${id} : scène 3D, eau/marée et budget respecté`, hasTide && hasBounce && st.s.drawCalls > 0 && st.s.drawCalls <= 40 && st.s.triangles <= 90000 && st.s.lights === 3, `${st.title} · ${st.s.drawCalls} draw calls, ${st.s.triangles} triangles, ${st.waters} surface(s) d’eau, ${st.floats} dalle(s) flottante(s)`);
+    if (id === 'l30') await page.screenshot({ path: path.join(OUT, 'desktop-v21-mer.png') });
+    if (id === 'l31') {
+      // Rebond : Lumen est placé juste devant le premier mur de tuiles, lancé à pleine course.
+      await page.evaluate(() => {
+        const st = window.__velum.session.state;
+        const wall = st.level.bounceWalls[0];
+        st.player.x = wall.x - st.player.w - 70;
+        st.player.vx = 380;
+      });
+      let reb = 0;
+      const t0 = Date.now();
+      do {
+        await page.waitForTimeout(200);
+        reb = await page.evaluate(() => window.__velum.session?.state?.rebounds ?? 0);
+      } while (reb < 1 && Date.now() - t0 < 6000);
+      const after = await page.evaluate(() => ({ vx: window.__velum.session.state.player.vx, reb: window.__velum.session.state.rebounds, y: window.__velum.session.state.player.y }));
+      check('v2.1 Rebond : charger le mur renvoie Lumen dans l’autre sens', after.reb >= 1 && after.vx < 0, `rebonds=${after.reb} vx=${Math.round(after.vx)}`);
+      await page.screenshot({ path: path.join(OUT, 'desktop-v21-rebond.png') });
+    }
+    await page.keyboard.up('KeyD');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+    await page.locator('.pause-overlay [data-action="quit"]').click();
+    await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(200);
+  }
+
+  // La Baleine des Marées : 4e Gardien, HUD à 3 paliers, 3 couloirs, budget 3D.
+  await page.evaluate(() => window.__velum.renderer.setQuality('high'));
+  await page.evaluate(async () => { await window.__velum.startSpec({ mode: 'boss', bossId: 'boss4' }); });
+  await page.waitForSelector('.boss-hud', { timeout: 10000 });
+  await page.waitForTimeout(1600);
+  const whale = await page.evaluate(() => ({
+    s: window.__velum.renderer.getStats(),
+    title: document.querySelector('.hud-title')?.textContent ?? '',
+    pips: document.querySelectorAll('.boss-pips i').length,
+    pipsOn: document.querySelectorAll('.boss-pips i.on').length,
+    lanes: window.__velum.session.state.level.lanes,
+    attacks: window.__velum.session.state.level.bossAttacks.length,
+    mode: window.__velum.session.mode,
+    boss: window.__velum.session.boss?.id,
+  }));
+  check('v2.1 Baleine : 4e Gardienne lancée en 3 couloirs avec HUD à 3 paliers', whale.boss === 'boss4' && whale.mode === 'boss' && whale.lanes === 3 && whale.pips === 3 && whale.pipsOn === 3 && /Baleine des Marées/.test(whale.title), `${whale.title.replace(/\s+/g, ' ')} · ${whale.attacks} attaques`);
+  check('v2.1 Baleine : budget 3D du boss respecté (high)', whale.s.drawCalls > 0 && whale.s.drawCalls <= 40 && whale.s.triangles <= 90000 && whale.s.lights === 3, `${whale.s.drawCalls} draw calls, ${whale.s.triangles} triangles, ${whale.s.lights} lumières`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-v21-baleine.png') });
+
+  // Qualité low sur la Mer : budget mesuré aussi en low.
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  await page.locator('.pause-overlay [data-action="quit"]').click();
+  await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => window.__velum.renderer.setQuality('low'));
+  await page.evaluate(async () => { await window.__velum.startSpec({ mode: 'campaign', levelId: 'l32' }); });
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(1500);
+  const low = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), q: window.__velum.renderer.getStats().quality }));
+  check('v2.1 Qualité low : budget 3D de la Mer respecté', low.s.drawCalls > 0 && low.s.drawCalls <= 40 && low.s.triangles <= 90000 && low.s.lights === 3, `${low.s.quality} · ${low.s.drawCalls} draw calls, ${low.s.triangles} triangles`);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  await page.locator('.pause-overlay [data-action="quit"]').click();
+  await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(200);
+
+  // Modes : onglet Gardiens avec la Baleine, puis Miroir toujours à 29 niveaux.
+  await page.locator('.nav-item[data-screen="modes"]').click();
+  await page.waitForSelector('.modes-screen');
+  await page.locator('.seg-tab[data-tab="boss"]').click();
+  await page.waitForSelector('.boss-panel');
+  const bossText = await page.locator('.boss-panel').innerText();
+  check('v2.1 Gardiens : La Baleine des Marées listée, 4 cartes dont 3 vaincues', /La Baleine des Marées/.test(bossText) && (await page.locator('.boss-card').count()) === 4 && (await page.locator('.boss-card.done').count()) === 3);
+  await page.locator('.seg-tab[data-tab="mirror"]').click();
+  await page.waitForSelector('.mirror-panel');
+  check('v2.1 Miroir : toujours 29 niveaux (monde VIII exclu)', (await page.locator('.mirror-row').count()) === 29);
+  check('v2.1 : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
 // SwiftShader gives headless Chromium a real WebGL2 context for the 3D renderer.
 const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] };
 if (process.env.PW_CHANNEL) launchOptions.channel = process.env.PW_CHANNEL;
@@ -649,6 +833,7 @@ try {
   await mobile(browser);
   await tablet(browser);
   await v20three(browser);
+  await v21mer(browser);
 } catch (err) {
   failed++;
   results.push(`  FAIL exception: ${err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : err}`);

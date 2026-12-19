@@ -3,7 +3,7 @@ import { TRACKS, TRACK_IDS } from '../src/audio/tracks';
 import { BOSSES, bossByLevelId, getBoss } from '../src/game/bosses';
 import { LevelBuilder, LevelMeta } from '../src/game/builder';
 import { simulateBot } from '../src/game/bot';
-import { CAMPAIGN_LEVELS, getLevel } from '../src/game/levels';
+import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel } from '../src/game/levels';
 import { mirrorLevel } from '../src/game/mirror';
 import { CHRONO_SEAL_WORLDS, chronoWorlds, makeContext, syncUnlocks } from '../src/game/progression';
 import {
@@ -18,6 +18,10 @@ import {
 } from '../src/game/save';
 import { createRun, drainEvents, respawnRun, stepRun } from '../src/game/sim';
 import { STORY, STORY_CHARACTERS, STORY_MAP, unreadStoryIds, unlockedStoryIds } from '../src/game/story';
+
+function track_drums_ok(id: string): boolean {
+  return TRACKS[id].drums === 'boss';
+}
 import {
   ECHO_TICKS,
   EMPTY_INPUT,
@@ -206,9 +210,9 @@ describe('Écho (nouvelle mécanique : l’écho de Lumen rejoue ses trajectoire
 
 // ─────────────────────────────────────────────────────────── Boss
 
-describe('Gardiens des Heures : trois boss musicaux', () => {
-  it('déclare 3 Gardiens, 3 phases chacun, 3 paliers et une piste dédiée synchronisée', () => {
-    expect(BOSSES).toHaveLength(3);
+describe('Gardiens des Heures : quatre boss musicaux', () => {
+  it('déclare 4 Gardiens, 3 phases chacun, 3 paliers et une piste dédiée synchronisée', () => {
+    expect(BOSSES).toHaveLength(4);
     const campaignTracks = new Set(CAMPAIGN_LEVELS.map((l) => l.trackId));
     for (const boss of BOSSES) {
       const b = boss.level.boss!;
@@ -234,19 +238,26 @@ describe('Gardiens des Heures : trois boss musicaux', () => {
         expect(atks.some((a) => a.hitBeat >= from && a.hitBeat < to), `${boss.id} phase ${p}`).toBe(true);
       }
       // Piste dédiée, synchronisée sur le tempo du Gardien.
-      expect(campaignTracks.has(boss.level.trackId)).toBe(false);
+      // v2.1 : la Baleine des Marées (boss 4) partage la piste « baleine » du niveau 33 (même tempo 156 BPM).
+      if (boss.id === 'boss4') {
+        expect(boss.level.trackId).toBe('baleine');
+        expect(boss.level.bpm).toBe(TRACKS.baleine.bpm);
+      } else {
+        expect(campaignTracks.has(boss.level.trackId)).toBe(false);
+        expect(track_drums_ok(boss.level.trackId)).toBe(true);
+      }
       const track = TRACKS[boss.level.trackId];
       expect(track, boss.level.trackId).toBeTruthy();
       expect(track.bpm).toBe(boss.level.bpm);
       expect(track.drums).toBe('boss');
     }
-    expect(new Set(BOSSES.map((b) => b.level.trackId)).size).toBe(3);
+    expect(new Set(BOSSES.slice(0, 3).map((b) => b.level.trackId)).size).toBe(3);
     expect(TRACK_IDS).toContain('boss_metronome');
     expect(TRACK_IDS).toContain('boss_cantatrice');
     expect(TRACK_IDS).toContain('boss_horloger');
   });
 
-  it('le bot vainc les trois Gardiens sans chute et brise les trois paliers', () => {
+  it('le bot vainc les quatre Gardiens sans chute et brise les trois paliers', () => {
     for (const boss of BOSSES) {
       const r = simulateBot(boss.level, { mode: 'boss' });
       const ctx = `${boss.id}: finished=${r.finished} deaths=${r.deaths} hp=${r.state.bossHp} phase=${r.state.bossPhase} cause=${r.deathCause}`;
@@ -291,6 +302,7 @@ describe('Gardiens des Heures : trois boss musicaux', () => {
     expect(isBossUnlocked(save, 'boss1')).toBe(false);
     expect(isBossUnlocked(save, 'boss2')).toBe(false);
     expect(isBossUnlocked(save, 'boss3')).toBe(false);
+    expect(isBossUnlocked(save, 'boss4')).toBe(false);
     save.levels.l24 = { ...emptyLevelRecord(), completed: true };
     expect(isBossUnlocked(save, 'boss1')).toBe(true);
     expect(isBossUnlocked(save, 'boss2')).toBe(false);
@@ -299,6 +311,9 @@ describe('Gardiens des Heures : trois boss musicaux', () => {
     expect(isBossUnlocked(save, 'boss3')).toBe(false);
     save.bosses.boss2 = { defeated: true, bestTime: 55, completions: 1, deaths: 2, bestAccuracy: 88 };
     expect(isBossUnlocked(save, 'boss3')).toBe(true);
+    expect(isBossUnlocked(save, 'boss4')).toBe(false);
+    save.bosses.boss3 = { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 90 };
+    expect(isBossUnlocked(save, 'boss4')).toBe(true);
     expect(isBossUnlocked(save, 'inconnu')).toBe(false);
   });
 });
@@ -307,7 +322,8 @@ describe('Gardiens des Heures : trois boss musicaux', () => {
 
 describe('Mode Miroir : 29 niveaux inversés', () => {
   it('réfléchit la géométrie, garde la musique et les règles', () => {
-    for (const level of CAMPAIGN_LEVELS) {
+    expect(MIRROR_LEVELS).toHaveLength(29);
+    for (const level of MIRROR_LEVELS) {
       const m = mirrorLevel(level);
       expect(m.mirrored, level.id).toBe(true);
       expect(m.id, level.id).toBe(level.id);
@@ -338,7 +354,7 @@ describe('Mode Miroir : 29 niveaux inversés', () => {
   });
 
   it('le bot termine les 29 niveaux miroirs sans chute', () => {
-    for (const base of CAMPAIGN_LEVELS) {
+    for (const base of MIRROR_LEVELS) {
       const m = mirrorLevel(base);
       const r = simulateBot(m, { mode: 'mirror' });
       const ctx = `${base.id} miroir: finished=${r.finished} deaths=${r.deaths} t=${r.time.toFixed(2)} par=${m.parTime} cause=${r.deathCause}`;
@@ -349,7 +365,7 @@ describe('Mode Miroir : 29 niveaux inversés', () => {
   });
 
   it('les niveaux du Théâtre gardent un sol plat après chaque rideau d’écho, même en miroir', () => {
-    for (const base of CAMPAIGN_LEVELS.filter((l) => l.world === 5)) {
+    for (const base of MIRROR_LEVELS.filter((l) => l.world === 5)) {
       const m = mirrorLevel(base);
       for (const gate of m.echoGates ?? []) {
         const groundAfter = m.solids.some((s) => s.kind === 'ground' && s.x <= gate.x && s.x + s.w >= gate.x + 400);
@@ -368,7 +384,7 @@ describe('Mode Chrono et Sceau des Cinq Mondes', () => {
       save.timeAttack[l.id] = { bestTime: l.parTime * 0.95, medal: 'or' };
     }
     const worlds = chronoWorlds(save);
-    expect(worlds).toHaveLength(7);
+    expect(worlds).toHaveLength(8);
     for (let w = 0; w < 5; w++) {
       expect(worlds[w].closed, `monde ${w}`).toBe(true);
       expect(worlds[w].recorded).toBe(worlds[w].levels);

@@ -5,14 +5,14 @@ import { CAMPAIGN_LEVELS } from '../src/game/levels';
 import { DIFF_MULT, DIFFICULTIES, GROUND_Y, START_X } from '../src/game/types';
 import { dailySeed } from '../src/game/modes';
 
-describe('campagne : 29 niveaux créés à la main', () => {
-  it('respecte la structure annoncée (29 niveaux, 7 mondes, identifiants uniques)', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(29);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(29);
-    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 29 }, (_, i) => i));
-    const perWorld = [0, 0, 0, 0, 0, 0, 0];
+describe('campagne : 33 niveaux créés à la main', () => {
+  it('respecte la structure annoncée (33 niveaux, 8 mondes, identifiants uniques)', () => {
+    expect(CAMPAIGN_LEVELS).toHaveLength(33);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(33);
+    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 33 }, (_, i) => i));
+    const perWorld = [0, 0, 0, 0, 0, 0, 0, 0];
     for (const l of CAMPAIGN_LEVELS) perWorld[l.world]++;
-    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2]);
+    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2, 4]);
     // Le Théâtre des Heures (monde VI) introduit la Rature et l'Écho.
     const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
     expect(theatre).toHaveLength(6);
@@ -28,6 +28,18 @@ describe('campagne : 29 niveaux créés à la main', () => {
     const jardins = CAMPAIGN_LEVELS.filter((l) => l.world === 6);
     expect(jardins.map((l) => l.id)).toEqual(['l28', 'l29']);
     expect(jardins.every((l) => l.lanes === 3 && l.mechanics.includes('lanes'))).toBe(true);
+    // v2.1 : le monde VIII (La Mer Sans Fond) reste en couloir unique, avec Marée et Rebond.
+    const mer = CAMPAIGN_LEVELS.filter((l) => l.world === 7);
+    expect(mer.map((l) => l.id)).toEqual(['l30', 'l31', 'l32', 'l33']);
+    expect(mer.map((l) => l.difficulty)).toEqual(['Hard', 'Hard', 'Master', 'Master']);
+    expect(mer.every((l) => l.lanes === undefined && !l.mechanics.includes('lanes'))).toBe(true);
+    expect(mer.every((l) => l.noMirror === true)).toBe(true);
+    for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 7)) {
+      expect(l.mechanics, `${l.id} : Marée/Rebond réservés au monde VIII`).not.toContain('tide');
+      expect(l.mechanics, `${l.id} : Marée/Rebond réservés au monde VIII`).not.toContain('bounce');
+      expect(l.tides, l.id).toBeUndefined();
+      expect(l.bounceWalls, l.id).toBeUndefined();
+    }
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 6)) {
       expect(l.lanes, `${l.id} doit rester en couloir unique`).toBeUndefined();
       expect(l.mechanics).not.toContain('lanes');
@@ -47,7 +59,7 @@ describe('campagne : 29 niveaux créés à la main', () => {
 
   it('a des difficultés cohérentes et croissantes', () => {
     // Dans chaque monde, la difficulté ne redescend jamais.
-    for (let w = 0; w < 7; w++) {
+    for (let w = 0; w < 8; w++) {
       const ranks = CAMPAIGN_LEVELS.filter((l) => l.world === w).map((l) => DIFFICULTIES.indexOf(l.difficulty));
       expect(ranks.length, `monde ${w}`).toBeGreaterThan(0);
       for (let i = 1; i < ranks.length; i++) expect(ranks[i], `monde ${w}`).toBeGreaterThanOrEqual(ranks[i - 1]);
@@ -72,7 +84,7 @@ describe('campagne : 29 niveaux créés à la main', () => {
 
   it('associe à chaque niveau une piste originale au bon tempo', () => {
     const ids = CAMPAIGN_LEVELS.map((l) => l.trackId);
-    expect(new Set(ids).size).toBe(29);
+    expect(new Set(ids).size).toBe(33);
     for (const l of CAMPAIGN_LEVELS) {
       const track = TRACKS[l.trackId];
       expect(track, `piste manquante pour ${l.id}`).toBeTruthy();

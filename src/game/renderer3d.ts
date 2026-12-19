@@ -16,7 +16,9 @@
 
 import * as THREE from 'three';
 import { Renderer as Renderer2D, RenderLook } from './renderer';
-import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X } from './types';
+import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
+import { tideWaterY } from './sim';
+import type { GhostPose } from './ghost';
 import { themeForWorld, WorldTheme } from './worlds';
 
 export interface Renderer3DStats {
@@ -36,8 +38,8 @@ export type Quality = 'low' | 'medium' | 'high';
 
 /** Render budget per gameplay scene (high profile): checked by tests and scripts/perf.mjs. */
 export const RENDER_BUDGET = {
-  maxDrawCalls: 48,
-  maxDrawCallsGameplay: 36,
+  maxDrawCalls: 52,
+  maxDrawCallsGameplay: 40,
   maxTrianglesHigh: 90000,
   lights: 3,
   shadowMaps: 1,
@@ -119,6 +121,19 @@ interface Particle {
   b: number;
 }
 
+interface FloatBase {
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  ry: number;
+  amp: number;
+  period: number;
+  offset: number;
+}
+
 interface GameScene {
   levelId: string;
   group: THREE.Group;
@@ -130,6 +145,12 @@ interface GameScene {
   bossAttacks: THREE.InstancedMesh | null;
   finishRing: THREE.Mesh | null;
   checkpointRing: THREE.Mesh | null;
+  /** v2.1: musical tide surfaces (one shader mesh per zone). */
+  waters: { mesh: THREE.Mesh; zone: TideZone; mat: THREE.ShaderMaterial }[];
+  /** v2.1: floating slabs riding the tide (one instanced mesh). */
+  floatSlabs: { mesh: THREE.InstancedMesh; base: FloatBase[] } | null;
+  /** v2.1: local best-run ghost (one transparent capsule). */
+  ghost: THREE.Mesh | null;
   lane: number;
 }
 
@@ -675,6 +696,8 @@ export class Renderer3D {
     // ── Ground / platforms: sliced along the winding path, chunked for culling.
     const groundItems: Instance[] = [];
     const slabItems: Instance[] = [];
+    const floatItems: Instance[] = [];
+    const floatBase: FloatBase[] = [];
     const SLICE_PX = 95;
     const CHUNK_PX = 5200;
     const stone = new THREE.Color(theme.stone);
@@ -690,7 +713,7 @@ export class Renderer3D {
         const p = place(cx, s.y, 1);
         const t = ((i + Math.round(cx / 97)) % 5) / 5;
         const color = stone.clone().lerp(stoneDark, 0.06 + 0.12 * t);
-        target.push({
+        const item: Instance = {
           x: p.x,
           y: topY - thickness / 2 - 0.005,
           z: p.z,
@@ -699,7 +722,24 @@ export class Renderer3D {
           sz: s.kind === 'slab' ? Math.min(depthGround, 3.8) : depthGround,
           ry: p.ry,
           color,
-        });
+        };
+        if (s.float) {
+          floatItems.push(item);
+          floatBase.push({
+            x: item.x,
+            y: item.y,
+            z: item.z,
+            sx: item.sx,
+            sy: item.sy,
+            sz: item.sz,
+            ry: p.ry,
+            amp: s.float.amp * S,
+            period: s.float.periodBeats * (60 / level.bpm),
+            offset: s.float.offsetBeats * (60 / level.bpm),
+          });
+          continue;
+        }
+        target.push(item);
       }
     }
     // Chunked ground instances (frustum culling drops the chunks out of view).
@@ -729,6 +769,95 @@ export class Renderer3D {
     }
     // Clean outlines on ground slabs (merged line segments = 1 draw call).
     this.boxEdges(slabItems.slice(0, this.quality === 'low' ? 120 : 400), theme.stoneLight, 0.45, group, disposables);
+    // v2.1 floating slabs: their own instanced mesh, moved every frame by the beat.
+    let floatSlabs: GameScene['floatSlabs'] = null;
+    if (floatItems.length > 0) {
+      const floatMat = slabMat.clone();
+      floatMat.color.set(theme.stoneLight);
+      floatMat.emissive.set(theme.accent2);
+      floatMat.emissiveIntensity = 0.16;
+      const floatMesh = this.instanced(unitBox.clone(), floatMat, floatItems, group, disposables, true, true, false);
+      if (floatMesh) {
+        floatMesh.frustumCulled = true;
+        floatSlabs = { mesh: floatMesh, base: floatBase };
+      }
+    }
+
+    // ── v2.1 Rebond walls: tiled stone with thorns on top (1 instanced mesh + 1 outline call).
+    const bounceItems: Instance[] = [];
+    const bounceBodies: Instance[] = [];
+    if (level.bounceWalls && level.bounceWalls.length > 0) {
+      const bodyCol = new THREE.Color('#123a55');
+      const tileCol = new THREE.Color(theme.accent2);
+      for (const bw of level.bounceWalls) {
+        const cx = bw.x + bw.w / 2;
+        const cy = bw.y + bw.h / 2;
+        const p = place(cx, cy, 1);
+        const body: Instance = { x: p.x, y: wy(cy), z: p.z, sx: bw.w * S, sy: bw.h * S, sz: 1.5, ry: p.ry, color: bodyCol };
+        bounceItems.push(body);
+        bounceBodies.push(body);
+        // Tiles stuck on the face Lumen charges into (the -x face).
+        const rows = 4;
+        const rowH = (bw.h * S) / rows;
+        for (let r = 0; r < rows; r++) {
+          const ty = wy(bw.y) - rowH * (r + 0.5);
+          bounceItems.push({ x: p.x - (bw.w * S) / 2 - 0.05, y: ty, z: p.z, sx: 0.16, sy: rowH * 0.72, sz: 1.18, ry: p.ry, color: r % 2 === 0 ? tileCol : bodyCol.clone().lerp(tileCol, 0.45) });
+        }
+      }
+      const bounceMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: theme.accent2, emissiveIntensity: 0.35, roughness: 0.5, metalness: 0.25 });
+      const bounceMesh = this.instanced(unitBox.clone(), bounceMat, bounceItems, group, disposables, true, true, true);
+      if (bounceMesh) bounceMesh.frustumCulled = true;
+      this.boxEdges(bounceBodies, theme.accent2, 0.75, group, disposables);
+    }
+
+    // ── v2.1 Maree: water surface per tide zone (simple wave + reflection shader, 1 draw call each).
+    const waters: GameScene['waters'] = [];
+    if (level.tides && level.tides.length > 0) {
+      for (const zone of level.tides) {
+        const geo = new THREE.PlaneGeometry(1, 1, 1, 1);
+        const mat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uTime: { value: 0 },
+            uDeep: { value: new THREE.Color('#0b4a74') },
+            uCrest: { value: new THREE.Color('#8ff0e0') },
+            uFoam: { value: new THREE.Color('#ffffff') },
+            uGlow: { value: new THREE.Color(theme.accent2) },
+            uLength: { value: Math.max(1, (zone.w * S) / 4) },
+          },
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `
+            varying vec2 vUv; uniform float uTime; uniform vec3 uDeep; uniform vec3 uCrest; uniform vec3 uFoam; uniform vec3 uGlow; uniform float uLength;
+            void main(){
+              float x = vUv.x * uLength;
+              float w1 = sin(x * 2.6 + uTime * 2.2 + sin(vUv.y * 5.0 + uTime * 0.9) * 0.9);
+              float w2 = sin(x * 5.1 - uTime * 3.1 + vUv.y * 3.0);
+              float wave = 0.5 + 0.5 * (w1 * 0.62 + w2 * 0.38);
+              float foam = smoothstep(0.72, 0.98, wave) * (0.55 + 0.45 * sin(uTime * 3.0 + x * 4.0));
+              float refl = smoothstep(0.55, 1.0, vUv.y) * (0.35 + 0.25 * sin(x * 1.7 + uTime * 1.3));
+              vec3 col = mix(uDeep, uCrest, wave * 0.75 + refl * 0.45);
+              col = mix(col, uGlow, refl * 0.25);
+              col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.65);
+              float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+              gl_FragColor = vec4(col, mix(0.62, 0.9, wave) * edge);
+            }
+          `,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        const cx = zone.x + zone.w / 2;
+        const wxC = (cx - START_X) * S;
+        mesh.position.set(wxC, wy(zone.lowY), curveZ(wxC));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.scale.set(zone.w * S + 0.4, depthGround + 9, 1);
+        mesh.renderOrder = 4;
+        mesh.frustumCulled = true;
+        group.add(mesh);
+        disposables.push(geo, mat);
+        waters.push({ mesh, zone, mat });
+      }
+    }
 
     // ── Hazards
     const spikeGeo = new THREE.ConeGeometry(0.5, 1, 5);
@@ -861,6 +990,13 @@ export class Renderer3D {
       group.add(bossAttacks);
       disposables.push(atkGeo, atkMat);
     }
+    // v2.1 Mode Fantome: one semi-transparent capsule, shown only while a ghost runs.
+    const ghostGeo = new THREE.CapsuleGeometry(0.3, 0.42, 4, 10);
+    const ghostMat = new THREE.MeshBasicMaterial({ color: '#8fe8ff', transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending });
+    const ghost = new THREE.Mesh(ghostGeo, ghostMat);
+    ghost.visible = false;
+    group.add(ghost);
+    disposables.push(ghostGeo, ghostMat);
 
     // ── Decor: impossible architecture along the path (arches, stairs, towers, giant rings).
     const rand = rng(1000 + level.world * 77 + (level.mirrored ? 31 : 0));
@@ -974,6 +1110,9 @@ export class Renderer3D {
       bossAttacks,
       finishRing,
       checkpointRing,
+      waters,
+      floatSlabs,
+      ghost,
       lane: lanes,
     };
     this.trailPts = [];
@@ -1348,7 +1487,7 @@ export class Renderer3D {
     (this.trailGeo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
   }
 
-  renderGame(state: RunState, look: RenderLook, dtRaw: number): void {
+  renderGame(state: RunState, look: RenderLook, dtRaw: number, ghostPose: GhostPose | null = null): void {
     if (this.fallback) {
       this.fallback.renderGame(state, look, dtRaw);
       return;
@@ -1476,6 +1615,12 @@ export class Renderer3D {
         sc.bossRing.rotation.y = this.time * 0.7;
         sc.bossRing.rotation.x = Math.PI / 2 + Math.sin(this.time * 0.9) * 0.35;
       }
+      // v2.1 boss 4: the Whale changes lane with each phase (lanes -1 / 0 / +1).
+      if (lanes === 3 && level.id === 'boss4') {
+        const targetZ = curveZ(sc.bossCore.position.x) + (Math.min(2, state.bossPhase) - 1) * LANE_Z;
+        sc.bossCore.position.z += (targetZ - sc.bossCore.position.z) * Math.min(1, dt * 2.4);
+        if (sc.bossRing) sc.bossRing.position.z = sc.bossCore.position.z;
+      }
     }
     if (sc.bossAttacks && level.bossAttacks && state.options.mode === 'boss') {
       let n = 0;
@@ -1484,19 +1629,54 @@ export class Renderer3D {
         const active = state.beat >= a.hitBeat - a.activeBeats / 2 && state.beat <= a.hitBeat + a.activeBeats / 2;
         const ax = (a.x + a.w / 2 - START_X) * S;
         const ay = (GROUND_Y - (a.y + a.h / 2)) * S;
-        const az = curveZ(ax);
+        const list = a.lanes && lanes === 3 ? a.lanes : [1];
         const s = active ? 1 : 0.45;
-        this.tmpObj.position.set(ax, ay, az);
-        this.tmpObj.rotation.set(this.time, this.time * 1.3, 0);
-        this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), s * (a.w * S));
-        this.tmpObj.updateMatrix();
-        if (n < sc.bossAttacks.instanceMatrix.count) {
-          sc.bossAttacks.setMatrixAt(n, this.tmpObj.matrix);
-          n++;
+        for (const l of list) {
+          const az = curveZ(ax) + laneDepthOf(l, lanes === 3);
+          this.tmpObj.position.set(ax, ay, az);
+          this.tmpObj.rotation.set(this.time, this.time * 1.3, 0);
+          if (a.kind === 'wave') this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), 1.7);
+          else this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), s * (a.w * S));
+          this.tmpObj.updateMatrix();
+          if (n < sc.bossAttacks.instanceMatrix.count) {
+            sc.bossAttacks.setMatrixAt(n, this.tmpObj.matrix);
+            n++;
+          }
         }
       }
       sc.bossAttacks.count = n;
       sc.bossAttacks.instanceMatrix.needsUpdate = true;
+    }
+    // v2.1 floating slabs and tide water follow the beat.
+    if (sc.floatSlabs) {
+      const base = sc.floatSlabs.base;
+      for (let i = 0; i < base.length; i++) {
+        const b = base[i];
+        const off = b.amp * Math.sin((2 * Math.PI * (state.time + b.offset)) / b.period);
+        this.tmpObj.position.set(b.x, b.y + off, b.z);
+        this.tmpObj.rotation.set(0, b.ry, 0);
+        this.tmpObj.scale.set(b.sx, b.sy, b.sz);
+        this.tmpObj.updateMatrix();
+        sc.floatSlabs.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sc.floatSlabs.mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (const w of sc.waters) {
+      w.mesh.position.y = (GROUND_Y - tideWaterY(w.zone, state.beat)) * S;
+      w.mat.uniforms.uTime.value = this.time;
+    }
+    // v2.1 ghost
+    if (sc.ghost) {
+      if (ghostPose) {
+        const gx = (ghostPose.x + PLAYER_W / 2 - START_X) * S;
+        const gy = (GROUND_Y - ghostPose.y) * S + Math.sin(this.time * 4.2) * 0.05;
+        const gz = curveZ(gx) + laneDepthOf(Math.round(ghostPose.lane), lanes === 3);
+        sc.ghost.position.set(gx, gy, gz);
+        sc.ghost.rotation.y = -Math.atan(curveSlope(gx));
+        sc.ghost.visible = true;
+      } else {
+        sc.ghost.visible = false;
+      }
     }
     if (sc.finishRing) {
       const mat = sc.finishRing.material as THREE.MeshStandardMaterial;

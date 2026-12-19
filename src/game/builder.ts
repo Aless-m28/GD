@@ -25,6 +25,8 @@ import {
   Bloom,
   GravityZone,
   Updraft,
+  TideZone,
+  BounceWall,
 } from './types';
 
 export interface LevelMeta {
@@ -41,6 +43,8 @@ export interface LevelMeta {
   generated?: { kind: 'endless' | 'daily'; seed: number };
   /** v2.0: 3 = three lanes (left / centre / right). */
   lanes?: number;
+  /** v2.1: level excluded from Mode Miroir (tide / rebound levels). */
+  noMirror?: boolean;
 }
 
 export type GapMode = 'single' | 'double' | 'dash' | 'doubleDash';
@@ -81,6 +85,8 @@ export class LevelBuilder {
   private echoGates: EchoGate[] = [];
   private bossAttacks: BossAttack[] = [];
   private bossSpec: BossSpec | null = null;
+  private tides: TideZone[] = [];
+  private bounceWalls: BounceWall[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -554,6 +560,77 @@ export class LevelBuilder {
     return this;
   }
 
+  // ---------------------------------------------------------------- world VIII (v2.1)
+  /** Musical tide zone: water rises to highY and falls back to lowY with the beat. */
+  tide(beat: number, beats: number, opts: { lowY?: number; highY?: number; periodBeats?: number; offsetBeats?: number } = {}): this {
+    const x0 = this.X(beat);
+    const periodBeats = opts.periodBeats ?? 8;
+    // Default phase: low tide when the zone starts, high tide four beats later (mid-climb).
+    const offsetBeats = opts.offsetBeats ?? (((-beat % periodBeats) + periodBeats) % periodBeats);
+    this.tides.push({
+      x: Math.round(x0),
+      w: Math.round(beats * this.bpx),
+      lowY: opts.lowY ?? GROUND_Y,
+      highY: opts.highY ?? 474,
+      periodBeats,
+      offsetBeats,
+    });
+    return this;
+  }
+
+  /** Floating platform that rides the tide: its top rises and falls with the beat. */
+  floatSlab(beat: number, beats: number, height = 14, opts: { amp?: number; periodBeats?: number; offsetBeats?: number; cue?: boolean; lead?: number } = {}): Solid {
+    const solid = this.addSolid({
+      x: Math.round(this.X(beat)),
+      y: GROUND_Y - height,
+      w: Math.round(beats * this.bpx),
+      h: SLAB_THICKNESS,
+      kind: 'slab',
+      float: { amp: opts.amp ?? 8, periodBeats: opts.periodBeats ?? 4, offsetBeats: opts.offsetBeats ?? 0 },
+    });
+    if (opts.cue !== false) this.cues.push({ x: Math.round(this.X(beat)) - (opts.lead ?? 44), type: 'jump' });
+    return solid;
+  }
+
+  /**
+   * Rebound wall (v2.1): charge into it to fly back, higher and faster.
+   * Its face is covered with tiles and its top carries thorns, so it cannot be
+   * jumped from the ground: the rebound carries Lumen to a ledge behind it.
+   */
+  bounceWall(beat: number, opts: { w?: number; h?: number; dx?: number; cue?: boolean; lead?: number; thorns?: boolean } = {}): this {
+    const w = opts.w ?? 42;
+    const h = opts.h ?? 150;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const x = Math.round(xC - w / 2);
+    this.bounceWalls.push({ x, y: GROUND_Y - h, w, h });
+    if (opts.thorns !== false) {
+      // Thorns on top of the wall: no landing, no jumping over from the ground.
+      this.addHazard({ kind: 'thorn', x: x - 6, y: GROUND_Y - h - 22, w: w + 12, h: 22, dir: 'up' });
+    }
+    if (opts.cue !== false) this.cues.push({ x: x - (opts.lead ?? 84), type: 'bounce' });
+    return this;
+  }
+
+  /** Jump from an elevated ledge (only fires when Lumen is grounded high above the ground). */
+  ledgeJump(beat: number, dx: number, minHeight = 140): this {
+    this.cues.push({ x: this.X(beat) + dx, type: 'jump', minHeight });
+    return this;
+  }
+
+  /** Boss 4 (v2.1): a rhythmic wave covering one, two or three lanes. Low enough to jump. */
+  bossWave(beat: number, lanes: number[], opts: { w?: number; h?: number; dx?: number; activeBeats?: number; jump?: boolean; lead?: number; height?: number } = {}): this {
+    const w = opts.w ?? 78;
+    const h = opts.h ?? 34;
+    const height = opts.height ?? 28;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const x = Math.round(xC - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    const ls = [...lanes].sort((a, b) => a - b);
+    this.bossAttacks.push({ id: this.nextId++, kind: 'wave', x, y: Math.round(GROUND_Y - height - h), w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats, lanes: ls.length < 3 ? ls : undefined });
+    if (opts.jump !== false) this.cues.push({ x: xC - (opts.lead ?? 142), type: 'jump' });
+    return this;
+  }
+
   // ---------------------------------------------------------------- build
 
   private floorIntervals(): BeatRange[] {
@@ -615,6 +692,9 @@ export class LevelBuilder {
       ...(this.diapasons.length ? { diapasons: this.diapasons, echoGates: this.echoGates } : {}),
       ...(this.bossSpec ? { boss: this.bossSpec, bossAttacks: this.bossAttacks } : {}),
       ...(this.meta.lanes ? { lanes: this.meta.lanes } : {}),
+      ...(this.meta.noMirror ? { noMirror: true } : {}),
+      ...(this.tides.length ? { tides: this.tides } : {}),
+      ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
     };
   }
 }

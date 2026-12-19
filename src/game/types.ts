@@ -38,6 +38,10 @@ export const ECHO_TICKS = 126;
 export const ECHO_CAP = 144;
 /** How long a jump can be rewritten with Rature (seconds of game time). */
 export const REWRITE_WINDOW = 2.4;
+/** v2.1 Rebond: vitesse minimale vers le mur pour rebondir, et vitesses de départ. */
+export const BOUNCE_MIN_SPEED = 220;
+export const BOUNCE_VX = 640;
+export const BOUNCE_VY = 980;
 
 export type Difficulty = 'Easy' | 'Normal' | 'Hard' | 'Expert' | 'Master';
 export const DIFFICULTIES: Difficulty[] = ['Easy', 'Normal', 'Hard', 'Expert', 'Master'];
@@ -57,7 +61,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -69,6 +73,8 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   bloom: 'Fleur de rappel',
   chrono: 'Chronostase',
   lanes: 'Couloirs 3D',
+  tide: 'Marée',
+  bounce: 'Rebond',
   rewrite: 'Rature',
   echo: 'Écho',
 };
@@ -96,6 +102,28 @@ export interface Solid {
   kind: 'ground' | 'slab' | 'souffle';
   phase?: Phase;
   temp?: TempSpec;
+  /** v2.1: floating platform whose height follows the music (amplitude in px, vertical). */
+  float?: { amp: number; periodBeats: number; offsetBeats: number };
+}
+
+/** v2.1: a musical tide zone. Water surface oscillates between highY (high tide) and lowY (low tide). */
+export interface TideZone {
+  x: number;
+  w: number;
+  /** Water surface y (px) at low tide (largest y = lowest water). */
+  lowY: number;
+  /** Water surface y (px) at high tide (smallest y = highest water). */
+  highY: number;
+  periodBeats: number;
+  offsetBeats: number;
+}
+
+/** v2.1: a rebound wall. Charging into it with enough speed throws Lumen back, higher and faster. */
+export interface BounceWall {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface Hazard {
@@ -144,8 +172,10 @@ export interface Shard {
 
 export interface BotCue {
   x: number;
-  type: 'jump' | 'double' | 'dash' | 'phase' | 'rewrite' | 'lane';
+  type: 'jump' | 'double' | 'dash' | 'phase' | 'rewrite' | 'lane' | 'bounce';
   value?: number;
+  /** v2.1: for a 'jump' cue, only fire when grounded at least this high above the ground (ledge jump). */
+  minHeight?: number;
 }
 
 export interface Hint {
@@ -179,7 +209,7 @@ export interface EchoGate {
 
 export interface BossAttack {
   id: number;
-  kind: 'strike' | 'note';
+  kind: 'strike' | 'note' | 'wave';
   x: number;
   y: number;
   w: number;
@@ -190,6 +220,8 @@ export interface BossAttack {
   hitBeat: number;
   /** Duration of the active window, in beats. */
   activeBeats: number;
+  /** v2.1: lanes this attack occupies (absent = all lanes). */
+  lanes?: number[];
 }
 
 export interface BossPhase {
@@ -249,6 +281,12 @@ export interface Level {
   mirrored?: boolean;
   /** v2.0: 3 = three lanes (left / centre / right). Absent = the classic single lane. */
   lanes?: number;
+  /** v2.1: musical tide zones (World VIII). */
+  tides?: TideZone[];
+  /** v2.1: rebound walls (World VIII). */
+  bounceWalls?: BounceWall[];
+  /** v2.1: levels that use tide/bounce do not enter Mode Miroir. */
+  noMirror?: boolean;
 }
 
 export interface InputFrame {
@@ -388,6 +426,11 @@ export interface RunState {
   bossPhaseStart: { x: number; feetY: number };
   bossHitFlash: number;
   bossDefeated: boolean;
+  /** v2.1: rebounds performed this run. */
+  rebounds: number;
+  /** v2.1 ghost recording: flat samples [t(centiseconds), x, y, lane] every 0.1 s. */
+  ghostRec: number[];
+  ghostNext: number;
 }
 
 export interface RunResult {

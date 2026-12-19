@@ -5,6 +5,7 @@ import { createRun, stepRun, computeResult, drainEvents, accuracyOf } from './si
 import {
   BotCue,
   EndlessModifier,
+  GROUND_Y,
   GameMode,
   InputFrame,
   JUMP_HOLD,
@@ -53,6 +54,11 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
   const cues: BotCue[] = [...level.cues].sort((a, b) => a.x - b.x);
   let cueIndex = 0;
   let holdUntil = -1;
+  // v2.1 Rebond: after charging a wall, hold left briefly to land on the ledge behind it.
+  let bouncePending = false;
+  let bounceLeftUntil = -1;
+  // High-ledge jump cues can sit before other cues on the ground: defer them until Lumen is up on the ledge.
+  const deferredJumps: BotCue[] = [];
   const maxTime = options.maxTime ?? Math.max(level.parTime * 6, 75);
   const trajectory: BotResult['trajectory'] = [];
   let lastSample = -1;
@@ -62,9 +68,10 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
 
   while (!state.finished && state.realTime < maxTime) {
     const p = state.player;
+    const holdLeft = state.time < bounceLeftUntil;
     const inp: InputFrame = {
-      left: false,
-      right: true,
+      left: holdLeft,
+      right: !holdLeft,
       jumpDown: false,
       jumpPressed: false,
       dashPressed: false,
@@ -82,7 +89,14 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
       const c = cues[cueIndex];
       if (p.x + 3 < c.x) break;
       if (c.type === 'jump') {
-        if (p.grounded || p.coyote > 0.02) {
+        const highEnough = c.minHeight === undefined || (p.grounded && GROUND_Y - (p.y + p.h) >= c.minHeight);
+        if (c.minHeight !== undefined && !highEnough) {
+          deferredJumps.push(c);
+          cueIndex++;
+          progressed = true;
+          continue;
+        }
+        if (highEnough && (p.grounded || p.coyote > 0.02)) {
           inp.jumpPressed = true;
           holdUntil = state.time + JUMP_HOLD;
           cueIndex++;
@@ -111,6 +125,14 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
         inp.rewritePressed = true;
         cueIndex++;
         progressed = true;
+      } else if (c.type === 'bounce') {
+        if (!bouncePending) bouncePending = true;
+        if (p.vx < -150) {
+          bouncePending = false;
+          bounceLeftUntil = state.time + 0.45;
+          cueIndex++;
+          progressed = true;
+        }
       } else if (c.type === 'lane') {
         const target = c.value ?? 1;
         if (p.lane === target) {
@@ -121,6 +143,14 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
           else inp.laneUpPressed = true;
           // The cue stays pending until the lane is reached (two steps max).
         }
+      }
+    }
+    if (deferredJumps.length && p.grounded && !inp.jumpPressed) {
+      const i = deferredJumps.findIndex((c) => p.x + 3 >= c.x && GROUND_Y - (p.y + p.h) >= (c.minHeight ?? 0));
+      if (i >= 0) {
+        deferredJumps.splice(i, 1);
+        inp.jumpPressed = true;
+        holdUntil = state.time + JUMP_HOLD;
       }
     }
     inp.jumpDown = inp.jumpPressed || state.time < holdUntil;

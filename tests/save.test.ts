@@ -390,18 +390,18 @@ describe('modes : records et statistiques', () => {
 });
 
 describe('succès et cosmétiques', () => {
-  it('compte 41 succès uniques et 36 cosmétiques répartis en 5 catégories', () => {
-    expect(ACHIEVEMENTS).toHaveLength(41);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(41);
-    expect(COSMETICS).toHaveLength(36);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(36);
+  it('compte 46 succès uniques et 42 cosmétiques répartis en 5 catégories', () => {
+    expect(ACHIEVEMENTS).toHaveLength(46);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(46);
+    expect(COSMETICS).toHaveLength(42);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(42);
     const cats: CosmeticCategory[] = ['skin', 'trail', 'particles', 'palette', 'victory'];
     for (const c of cats) expect(cosmeticsByCategory(c).length).toBeGreaterThanOrEqual(4);
-    expect(cosmeticsByCategory('skin')).toHaveLength(11);
-    expect(cosmeticsByCategory('trail')).toHaveLength(7);
-    expect(cosmeticsByCategory('particles')).toHaveLength(6);
-    expect(cosmeticsByCategory('palette')).toHaveLength(7);
-    expect(cosmeticsByCategory('victory')).toHaveLength(5);
+    expect(cosmeticsByCategory('skin')).toHaveLength(13);
+    expect(cosmeticsByCategory('trail')).toHaveLength(8);
+    expect(cosmeticsByCategory('particles')).toHaveLength(7);
+    expect(cosmeticsByCategory('palette')).toHaveLength(8);
+    expect(cosmeticsByCategory('victory')).toHaveLength(6);
     for (const c of COSMETICS) {
       expect(CATEGORY_LABEL[c.category]).toBeTruthy();
       expect(c.requirement.length).toBeGreaterThan(3);
@@ -442,7 +442,9 @@ describe('succès et cosmétiques', () => {
     full.stats.rewrites = 20;
     full.stats.echos = 20;
     full.stats.mirrorRuns = 27;
-    full.stats.bossRuns = 3;
+    full.stats.bossRuns = 4;
+    full.stats.ghostsBeaten = 3;
+    full.stats.rebounds = 10;
     const ctx = makeContext(full);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(full);

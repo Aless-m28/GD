@@ -2,7 +2,7 @@
 // playing: there is no currency and nothing to buy.
 
 import { BOSSES } from './bosses';
-import { CAMPAIGN_LEVELS } from './levels';
+import { CAMPAIGN_LEVELS, MIRROR_LEVELS } from './levels';
 import { CHALLENGES, dateKeyUTC } from './modes';
 import type { SaveData } from './save';
 import { STORY } from './story';
@@ -56,9 +56,14 @@ export interface ProgressContext {
   storyRead: number;
   rewrites: number;
   echos: number;
+  // ── v2.1
+  baleineDefeated: number;
+  merHardCompleted: number;
+  ghostsBeaten: number;
+  rebonds: number;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -163,12 +168,16 @@ export function makeContext(save: SaveData): ProgressContext {
     theatreCompleted: worldCounts[5] ?? 0,
     theatreMaster: ['l26', 'l27'].filter((id) => save.levels[id]?.completed).length,
     bossesDefeated: BOSSES.filter((b) => save.bosses?.[b.id]?.defeated).length,
-    mirrorCompleted: CAMPAIGN_LEVELS.filter((l) => save.mirror?.[l.id]?.completed).length,
-    mirrorPerfects: CAMPAIGN_LEVELS.filter((l) => (save.mirror?.[l.id]?.stars ?? 0) >= 3).length,
+    mirrorCompleted: MIRROR_LEVELS.filter((l) => save.mirror?.[l.id]?.completed).length,
+    mirrorPerfects: MIRROR_LEVELS.filter((l) => (save.mirror?.[l.id]?.stars ?? 0) >= 3).length,
     chronoWorldsClosed: chronoWorlds(save).filter((w) => w.closed).length,
     storyRead: (save.storyRead ?? []).length,
     rewrites: save.stats.rewrites ?? 0,
     echos: save.stats.echos ?? 0,
+    baleineDefeated: save.bosses?.['boss4']?.defeated ? 1 : 0,
+    merHardCompleted: ['l30', 'l31'].filter((id) => save.levels[id]?.completed).length,
+    ghostsBeaten: save.stats.ghostsBeaten ?? 0,
+    rebonds: save.stats.rebounds ?? 0,
   };
 }
 
@@ -199,16 +208,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 29 niveaux de la campagne.', icon: 'infinity', target: 29, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 33 niveaux de la campagne.', icon: 'infinity', target: 33, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 87 fragments d'aurore de la campagne.", icon: 'shard', target: 87, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 99 fragments d'aurore de la campagne.", icon: 'shard', target: 99, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 87 étoiles de la campagne.', icon: 'crown', target: 87, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 99 étoiles de la campagne.', icon: 'crown', target: 99, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -233,6 +242,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'mirror_first', name: 'Reflet', description: 'Terminer un niveau en Mode Miroir.', icon: 'mirror', target: 1, unit: 'niveau', value: (c) => c.mirrorCompleted },
   { id: 'mirror_perfect', name: 'Miroir Parfait', description: 'Obtenir les 3 étoiles sur un niveau en Mode Miroir.', icon: 'mirror', target: 1, unit: 'niveau', value: (c) => c.mirrorPerfects },
   { id: 'mirror_all', name: 'Symétrie', description: 'Terminer les 27 niveaux en Mode Miroir.', icon: 'mirror', target: 27, unit: 'niveaux', value: (c) => c.mirrorCompleted },
+  // ── v2.1 achievements (5): world VIII, the whale, the rebound, the ghosts
+  { id: 'world_mer', name: 'La Mer Sans Fond', description: 'Terminer les 4 niveaux de La Mer Sans Fond.', icon: 'wave', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[7] ?? 0 },
+  { id: 'mer_hard', name: 'Contre-Marée', description: 'Terminer les deux niveaux Hard de La Mer Sans Fond.', icon: 'wave', target: 2, unit: 'niveaux', value: (c) => c.merHardCompleted },
+  { id: 'baleine', name: 'La Baleine des Marées', description: 'Vaincre La Baleine des Marées, quatrième Gardienne.', icon: 'crown', target: 1, unit: 'gardienne', value: (c) => c.baleineDefeated },
+  { id: 'rebond_ten', name: 'Effet Ressac', description: 'Rebondir 10 fois sur les murs de tuiles.', icon: 'feather', target: 10, unit: 'rebonds', value: (c) => c.rebonds },
+  { id: 'ghost_three', name: 'Chasseur de Fantômes', description: 'Battre 3 fantômes en course.', icon: 'hourglass', target: 3, unit: 'fantômes', value: (c) => c.ghostsBeaten },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -300,6 +315,14 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'theatre', category: 'palette', name: 'Théâtre', description: 'L’or des rampes, le rouge des rideaux et le velours de la scène.', requirement: 'Terminer les deux niveaux Master du Théâtre', preview: ['#ffc76a', '#ff5e86', '#33123a'], unlocked: (c) => c.theatreMaster >= 2 },
   { id: 'miroir', category: 'palette', name: 'Miroir', description: 'L’argent bleu des reflets et le lilas des choses inversées.', requirement: 'Terminer 5 niveaux en Mode Miroir', preview: ['#e8f4ff', '#9ad7ff', '#b99cff'], unlocked: (c) => c.mirrorCompleted >= 5 },
   { id: 'rideau', category: 'victory', name: 'Lever de Rideau', description: 'Les rideaux s’ouvrent sur une pluie de confettis d’or : la fin du Théâtre.', requirement: 'Vaincre les trois Gardiens des Heures', preview: ['#ffc76a', '#ff5e86', '#33123a'], unlocked: (c) => c.bossesDefeated >= 3 },
+
+  // ── v2.1 cosmetics (6): the mer, the whale, the ghosts
+  { id: 'ondine', category: 'skin', name: 'Aile Aquatique', description: 'Des ailes de nacre et d’écume, taillées pour fendre la marée.', requirement: 'Terminer les 4 niveaux de La Mer Sans Fond', preview: ['#f0ffff', '#4fe0ff', '#ffe08a'], unlocked: (c) => (c.worldCounts[7] ?? 0) >= 4 },
+  { id: 'spectre', category: 'skin', name: 'Spectre', description: 'Un corps de brume bleue, comme un fantôme qui aurait gagné la course.', requirement: 'Battre 3 fantômes en course', preview: ['#e8f6ff', '#8fb8ff', '#ffffff'], unlocked: (c) => c.ghostsBeaten >= 3 },
+  { id: 'eau', category: 'trail', name: 'Traînée d’Eau', description: 'Un ruban d’eau vive et de gouttelettes qui suit chacun de tes sauts.', requirement: 'Vaincre La Baleine des Marées', preview: ['#bff4ff', '#2aa8e0'], unlocked: (c) => c.baleineDefeated >= 1 },
+  { id: 'ecume', category: 'particles', name: 'Écume', description: 'Des embruns salés qui pétillent autour de Lumen.', requirement: 'Terminer les deux niveaux Master de La Mer Sans Fond', preview: ['#ffffff', '#9fe8ff'], unlocked: (c) => ['l32', 'l33'].every((id) => c.save.levels[id]?.completed) },
+  { id: 'abysses', category: 'palette', name: 'Abysses', description: 'Le bleu sans fond, l’écume pâle et l’or des profondeurs.', requirement: 'Terminer La Mer Sans Fond', preview: ['#4fe0ff', '#ffe08a', '#04121f'], unlocked: (c) => (c.worldCounts[7] ?? 0) >= 4 },
+  { id: 'vague', category: 'victory', name: 'Grande Vague', description: 'Une lame de lumière monte, se brise et retombe en écume d’étoiles.', requirement: 'Vaincre La Baleine des Marées', preview: ['#8ff0e0', '#ffe08a', '#176a8c'], unlocked: (c) => c.baleineDefeated >= 1 },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

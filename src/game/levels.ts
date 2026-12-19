@@ -5,6 +5,7 @@ import { LevelBuilder, LevelMeta } from './builder';
 import { Level, Mechanic } from './types';
 import { THEATRE_LEVELS } from './levels_theatre';
 import { JARDINS_LEVELS } from './levels_jardins';
+import { MER_LEVELS } from './levels_mer';
 
 function make(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
   const b = new LevelBuilder(meta);
@@ -934,7 +935,11 @@ export const CAMPAIGN_LEVELS: Level[] = [
   level21,
   ...THEATRE_LEVELS,
   ...JARDINS_LEVELS,
+  ...MER_LEVELS,
 ];
+
+/** Levels that can be reflected in Mode Miroir (the 29 historical levels). */
+export const MIRROR_LEVELS: Level[] = CAMPAIGN_LEVELS.filter((l) => !l.noMirror);
 
 export function getLevel(id: string): Level | undefined {
   return CAMPAIGN_LEVELS.find((l) => l.id === id);

@@ -164,6 +164,69 @@ const boss3Level = makeBoss(BOSS3_META, (b) => {
   measures(b, 84, 106, ['S...S...', 'N...N...', 'S...N...', 'N...S...', 'N...S...', 'S...N...']);
 });
 
+// ────────────────────────────────────────────────────────────── Boss 4 (v2.1)
+
+const BOSS4_META: LevelMeta = {
+  id: 'boss4',
+  index: 24,
+  world: 7,
+  name: 'La Baleine des Marées',
+  subtitle: 'Quatrième Gardienne. Au fond de la Mer Sans Fond, elle chante la marée et change de couloir.',
+  difficulty: 'Master',
+  bpm: 156,
+  lengthBeats: 118,
+  trackId: 'baleine',
+  mechanics: ['jump', 'double', 'dash', 'lanes'],
+  lanes: 3,
+};
+
+const boss4Level = makeBoss(BOSS4_META, (b) => {
+  b.setBoss({
+    id: 'boss4',
+    order: 3,
+    name: 'La Baleine des Marées',
+    epithet: 'Gardienne des Profondeurs',
+    palette: ['#4fe0ff', '#1b6fa8', '#f0ffff'],
+    phases: [
+      { startBeat: 0, coreBeat: 32, label: 'I. Le Chant des Vagues' },
+      { startBeat: 34, coreBeat: 70, label: 'II. Les Trois Courants' },
+      { startBeat: 72, coreBeat: 108, label: 'III. Le Dernier Reflux' },
+    ],
+  });
+  b.hint(0.8, 'La Baleine change de couloir à chaque phase. Ses vagues basses se sautent, ses lames hautes s’évitent en changeant de couloir : chaque vague s’annonce une mesure à l’avance.', '↑ ↓ · Saut');
+  // Low wave: jumps over all lanes. Tall wave: blocks one or two lanes and must be dodged with ↑ / ↓.
+  const lowWave = (beat: number) => b.bossWave(beat, [0, 1, 2], { jump: true });
+  const tallWave = (beat: number, lanes: number[], safe: number) => {
+    b.bossWave(beat, lanes, { jump: false, height: 0, h: 170, w: 92 });
+    b.laneSwitch(beat - 0.9, safe);
+  };
+
+  // Phase I — the song: one low wave per measure, all lanes. Calm and readable.
+  for (const beat of [8, 12, 16, 20, 24, 28]) lowWave(beat);
+  b.laneSwitch(10, 0);
+  b.laneSwitch(22, 2);
+  b.laneSwitch(30, 1);
+
+  // Phase II — the three currents: a tall wave closes two lanes, the free lane is shown, then a low wave to jump.
+  tallWave(42, [0, 1], 2);
+  lowWave(46);
+  tallWave(50, [1, 2], 0);
+  lowWave(54);
+  tallWave(58, [0, 2], 1);
+  lowWave(62);
+  tallWave(66, [0, 1], 2);
+
+  // Phase III — the last ebb: the same eight-beat phrase three times (tall wave, low wave, tall wave, low wave).
+  // Dense, but every hit is four beats after its telegraph and the pattern never changes.
+  for (let k = 0; k < 3; k++) {
+    const base = 78 + 8 * k;
+    tallWave(base, [0, 1], 2);
+    lowWave(base + 2);
+    tallWave(base + 4, [1, 2], 0);
+    lowWave(base + 6);
+  }
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -197,6 +260,17 @@ export const BOSSES: BossDef[] = [
     accent: '#7ad7ff',
     accent2: '#6a5ae0',
     level: boss3Level,
+  },
+  {
+    id: 'boss4',
+    order: 3,
+    name: 'La Baleine des Marées',
+    epithet: 'Gardienne des Profondeurs',
+    blurb: 'Au fond du monde VIII, la Baleine chante la marée. Trois phases, trois couloirs : sa phase finale répète une phrase de huit temps — lames hautes à éviter, vagues basses à sauter — toujours annoncée une mesure à l’avance.',
+    unlockHint: 'Vaincre L’Horloger Noir',
+    accent: '#4fe0ff',
+    accent2: '#1b6fa8',
+    level: boss4Level,
   },
 ];
 

@@ -388,6 +388,47 @@ export const TRACKS: Record<string, TrackDef> = {
     drums: 'zenith', leadWave: 'sawtooth', bassWave: 'triangle', padWave: 'sawtooth', arpWave: 'triangle',
     leadVolume: 0.12, padVolume: 0.075, arpVolume: 0.095, leadOctave: 3, brightness: 0.48, swing: 0.03,
   },
+  // ── World VIII · La Mer Sans Fond (v2.1) — 4 pistes originales
+  marees: {
+    id: 'marees', title: 'Marées Hautes', subtitle: 'Monde VIII · La Mer Sans Fond · I',
+    bpm: 150, root: 50, scale: [0, 2, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 5, minor: true }, { deg: 3 }, { deg: 6 }],
+    lead: [0, null, 3, 5, null, 7, 5, null, 3, null, 2, 3, null, 5, null, 7],
+    bass: [0, null, 0, null, 7, null, 0, null, 5, null, 5, null, 3, null, 7, null],
+    arp: [0, 2, null, 1, 3, null, 2, 4, null, 3, 1, null, 2, 4, null, 3],
+    drums: 'garden', leadWave: 'sine', bassWave: 'triangle', padWave: 'sawtooth', arpWave: 'sine',
+    leadVolume: 0.19, padVolume: 0.08, arpVolume: 0.09, leadOctave: 2, brightness: 0.5, swing: 0.05,
+  },
+  ressac: {
+    id: 'ressac', title: 'Ressac', subtitle: 'Monde VIII · La Mer Sans Fond · II',
+    bpm: 150, root: 52, scale: [0, 2, 3, 5, 7, 9, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 4 }, { deg: 5, minor: true }, { deg: 3 }],
+    lead: [0, 2, null, 4, 5, null, 7, 5, 4, null, 2, 4, null, 5, 7, 8],
+    bass: [0, 0, null, 0, null, 7, null, 0, 5, null, 5, 5, null, 3, null, 7],
+    arp: [0, null, 2, 3, 1, null, 4, 2, 3, null, 1, 4, null, 2, 3, null],
+    drums: 'clock', leadWave: 'triangle', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.19, padVolume: 0.08, arpVolume: 0.09, leadOctave: 2, brightness: 0.54, swing: 0.04,
+  },
+  abysses: {
+    id: 'abysses', title: 'Abysses', subtitle: 'Monde VIII · La Mer Sans Fond · III',
+    bpm: 156, root: 48, scale: [0, 1, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 6 }, { deg: 5, minor: true }, { deg: 4 }],
+    lead: [0, 3, null, 5, 7, 8, null, 7, 5, null, 6, 8, 10, null, 8, 6],
+    bass: [0, 0, null, 0, 7, null, 0, null, 6, 6, null, 6, 5, null, 7, null],
+    arp: [0, 3, null, 1, 2, 4, null, 3, 1, null, 4, 2, null, 3, 1, null],
+    drums: 'zenith', leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.11, padVolume: 0.075, arpVolume: 0.09, leadOctave: 3, brightness: 0.4, swing: 0.03,
+  },
+  baleine: {
+    id: 'baleine', title: 'La Baleine des Marées', subtitle: 'Monde VIII · La Mer Sans Fond · IV & Gardien',
+    bpm: 156, root: 49, scale: [0, 1, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 5, minor: true }, { deg: 4 }, { deg: 3 }],
+    lead: [0, null, 3, 5, 6, null, 8, 6, 5, null, 7, 8, null, 6, 5, 3],
+    bass: [0, 0, null, 0, 7, null, 0, null, 5, 5, null, 5, 6, null, 7, null],
+    arp: [0, 2, null, 4, 1, 3, null, 2, 4, null, 3, 1, null, 2, 4, 3],
+    drums: 'boss', leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.12, padVolume: 0.08, arpVolume: 0.095, leadOctave: 3, brightness: 0.42, swing: 0.04,
+  },
 };
 
 export const TRACK_IDS = Object.keys(TRACKS);

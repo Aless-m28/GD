@@ -6,7 +6,8 @@ import { BOSSES, BossDef, getBoss } from '../game/bosses';
 import { InputManager } from '../game/input';
 import { mirrorLevel } from '../game/mirror';
 import { STORY, STORY_CHARACTERS, STORY_MAP, StoryFragment, unreadStoryIds, unlockedStoryIds } from '../game/story';
-import { CAMPAIGN_LEVELS, getLevel, levelByIndex } from '../game/levels';
+import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel, levelByIndex } from '../game/levels';
+import { ghostPoseAt, type GhostData } from '../game/ghost';
 import {
   CHALLENGES,
   ChallengeDef,
@@ -149,6 +150,8 @@ interface Session {
   dailyKey?: string;
   dailyModifier?: EndlessModifier;
   boss?: BossDef;
+  /** v2.1: local best-run ghost replayed during this run (null when off or absent). */
+  ghost: GhostData | null;
   retry: RetrySpec;
   trackId: string;
   paused: boolean;
@@ -186,8 +189,8 @@ interface HudRefs {
   pauseOverlay: HTMLElement;
 }
 
-const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf'];
-const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5 };
+const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf', 'wave'];
+const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5, abysses: 7 };
 
 const MODIFIER_HELP: Record<string, string> = {
   none: 'Aucune contrainte : le rêve tel quel.',
@@ -592,7 +595,7 @@ class VelumApp {
         this.chooseCosmetic(id);
         break;
       case 'setting-toggle':
-        if (data.key === 'hints' || data.key === 'shake') {
+        if (data.key === 'hints' || data.key === 'shake' || data.key === 'ghost') {
           this.save.settings[data.key] = !this.save.settings[data.key];
           this.settingsChanged();
           this.audio.playSfx('ui');
@@ -876,7 +879,7 @@ class VelumApp {
       challenge: 'Défi du Veilleur',
       daily: 'Rituel du jour',
       mirror: `Mode Miroir · Monde ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
-      boss: 'Gardien des Heures · Théâtre des Heures',
+      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : 'Gardien des Heures · Théâtre des Heures',
     };
     const titleMap: Record<GameMode, string> = {
       campaign: level.name,
@@ -889,6 +892,9 @@ class VelumApp {
       boss: bossDef?.name ?? level.name,
     };
 
+    // v2.1 Mode Fantome: local save only. Campaign and time attack replay the best run if the option is on.
+    const ghostRec = this.save.levels[level.id]?.ghost ?? null;
+    const ghost: GhostData | null = this.save.settings.ghost && (mode === 'campaign' || mode === 'timeattack') ? ghostRec : null;
     this.result = null;
     this.session = {
       mode,
@@ -899,6 +905,7 @@ class VelumApp {
       dailyKey,
       dailyModifier: dailyMod,
       boss: bossDef,
+      ghost,
       retry,
       trackId: level.trackId,
       paused: false,
@@ -1095,14 +1102,15 @@ class VelumApp {
     if (!s) return;
     const st = s.state;
 
+    const ghostPose = s.ghost && this.save.settings.ghost ? ghostPoseAt(s.ghost, st.realTime) : null;
     if (s.paused) {
-      this.renderer.renderGame(st, s.look, dt);
+      this.renderer.renderGame(st, s.look, dt, ghostPose);
       return;
     }
 
     if (s.ending !== 'none') {
       s.endingTimer -= dt;
-      this.renderer.renderGame(st, s.look, dt);
+      this.renderer.renderGame(st, s.look, dt, ghostPose);
       this.updateHud();
       if (s.endingTimer <= 0) this.finishSession();
       return;
@@ -1121,7 +1129,7 @@ class VelumApp {
     }
     if (steps >= 10) s.acc = 0;
 
-    this.renderer.renderGame(st, s.look, dt);
+    this.renderer.renderGame(st, s.look, dt, ghostPose);
     this.updateHud();
   }
 
@@ -1191,10 +1199,13 @@ class VelumApp {
     let badgeColor = '#8fe3c0';
     let cells: ResultCell[] = [];
     let note = '';
+    let ghostBeat = false;
     let title = 'Seuil franchi';
     let next: NextSpec = { label: 'Retour aux modes', act: 'modes', tab: 'daily' };
 
     if (s.mode === 'campaign') {
+      const prevGhost = this.save.levels[level.id]?.ghost ?? null;
+      ghostBeat = Boolean(res.finished && prevGhost && res.time < prevGhost.time - 1e-6);
       const outcome = commitCampaign(this.save, level, st, res);
       sync = outcome.sync;
       newRecord = outcome.newRecord;
@@ -1216,10 +1227,12 @@ class VelumApp {
         { label: 'Chutes', value: String(res.deaths) },
         { label: 'Combo max', value: `×${res.maxCombo}` },
       ];
-      note = `Meilleur temps : ${displayTime(rec.bestTime)} · Meilleur score : ${displayScore(rec.bestScore)} · Réussites : ${rec.completions}`;
+      note = `Meilleur temps : ${displayTime(rec.bestTime)} · Meilleur score : ${displayScore(rec.bestScore)} · Réussites : ${rec.completions}${ghostBeat ? ' · Fantôme battu !' : ''}`;
       const nextLevel = level.index + 1 < CAMPAIGN_LEVELS.length ? CAMPAIGN_LEVELS[level.index + 1] : null;
       next = nextLevel ? { label: 'Niveau suivant', act: 'level', id: nextLevel.id } : { label: 'Retour à la carte', act: 'campaign' };
     } else if (s.mode === 'timeattack') {
+      const prevGhost = this.save.levels[level.id]?.ghost ?? null;
+      ghostBeat = Boolean(res.finished && prevGhost && res.time < prevGhost.time - 1e-6);
       const outcome = commitTimeAttack(this.save, level, st, res);
       sync = outcome.sync;
       newRecord = outcome.beatRecord;
@@ -1238,7 +1251,7 @@ class VelumApp {
         { label: 'Combo max', value: `×${res.maxCombo}` },
         { label: 'Record personnel', value: displayTime(rec?.bestTime ?? null) },
       ];
-      note = `Médailles : Or ≤ ${displayTime(level.parTime)} · Argent ≤ ${displayTime(level.parTime * 1.15 + 0.4)} · Bronze au-delà. La Chronostase est scellée.`;
+      note = `Médailles : Or ≤ ${displayTime(level.parTime)} · Argent ≤ ${displayTime(level.parTime * 1.15 + 0.4)} · Bronze au-delà. La Chronostase est scellée.${ghostBeat ? ' Fantôme battu !' : ''}`;
       next = { label: 'Retour aux modes', act: 'modes', tab: 'timeattack' };
     } else if (s.mode === 'challenge' && s.challenge) {
       const outcome = commitChallenge(this.save, s.challenge, st, res);
@@ -1573,7 +1586,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en sept mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en huit mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -1611,9 +1624,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme 3D · 7 mondes · 29 seuils · 3 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · 8 mondes · 33 seuils · 4 Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez sept mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs — et où chaque saut, chaque élan et chaque voile suivent la musique. Les niveaux sont faits main, les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez huit mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, puis au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut, et où un fantôme rejoue votre meilleur parcours — et où chaque saut, chaque élan et chaque voile suivent la musique. Les niveaux sont faits main, les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -1641,9 +1654,9 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>35</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>39</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div class="sig-row"><b>3</b><span>Gardiens musicaux au Théâtre des Heures</span></div>
+            <div class="sig-row"><b>4</b><span>Gardiens musicaux, du Théâtre aux profondeurs</span></div>
             <div class="sig-row"><b>7</b><span>modes de défi, en plus de la campagne</span></div>
             <p class="sig-note">Aucun achat, aucune monnaie : tout se gagne en jouant.</p>
           </div>
@@ -1671,8 +1684,8 @@ class VelumApp {
       <div class="bc-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Derrière le rideau</span>
-          <h2>Les trois Gardiens des Heures</h2>
-          <p>Trois niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien. Une chute relance au début de la phase en cours.</p>
+          <h2>Les quatre Gardiens des Heures</h2>
+          <p>Quatre niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme. Une chute relance au début de la phase en cours.</p>
         </div>
         <button class="btn ghost" data-action="modes-tab-go" data-tab="boss">${icon('mask', 15)} Ouvrir l'onglet Gardiens</button>
       </div>
@@ -1732,7 +1745,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des sept mondes</h1>
+          <h1>Le chemin des huit mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -1753,7 +1766,7 @@ class VelumApp {
         </div>
       </section>
       <div class="level-list">${cards}</div>
-      ${this.selectedWorld === 5 ? this.bossesCallout() : ''}
+      ${this.selectedWorld === 5 || this.selectedWorld === 7 ? this.bossesCallout() : ''}
     </main>`;
   }
 
@@ -1854,7 +1867,7 @@ class VelumApp {
 
   private viewMirror(): string {
     const ctx = makeContext(this.save);
-    const rows = CAMPAIGN_LEVELS.map((l) => {
+    const rows = MIRROR_LEVELS.map((l) => {
       const unlocked = isLevelUnlocked(this.save, l.index);
       const rec = this.save.mirror?.[l.id];
       const world = themeForWorld(l.world);
@@ -1876,14 +1889,14 @@ class VelumApp {
         <div>
           <span class="eyebrow">${icon('mirror', 14)} Mode Miroir</span>
           <h2>Le rêve, vu de l'autre côté</h2>
-          <p>Chaque niveau de la campagne se rejoue inversé : décor et obstacles sont réfléchis avec leurs cues, les forteresses et les diapasons sont ré-accordés, la musique reste exactement la même. Les records miroir sont conservés à part, avec leurs propres étoiles et trois succès dédiés.</p>
+          <p>Chaque niveau historique de la campagne (29 seuils) se rejoue inversé : décor et obstacles sont réfléchis avec leurs cues, les forteresses et les diapasons sont ré-accordés, la musique reste exactement la même. Les records miroir sont conservés à part, avec leurs propres étoiles et trois succès dédiés.</p>
           <div class="mode-facts">
-            <span class="chip">${icon('map', 13)} ${ctx.mirrorCompleted}/${CAMPAIGN_LEVELS.length} reflets franchis</span>
+            <span class="chip">${icon('map', 13)} ${ctx.mirrorCompleted}/${MIRROR_LEVELS.length} reflets franchis</span>
             <span class="chip">${icon('star', 13)} Mêmes règles d'étoiles</span>
             <span class="chip">${icon('trophy', 13)} 3 succès du Miroir</span>
           </div>
         </div>
-        <div class="head-stat"><b>${ctx.mirrorCompleted}/${CAMPAIGN_LEVELS.length}</b><span>niveaux miroir terminés</span></div>
+        <div class="head-stat"><b>${ctx.mirrorCompleted}/${MIRROR_LEVELS.length}</b><span>niveaux miroir terminés</span></div>
       </div>
       <div class="ta-list">${rows}</div>
     </section>`;
@@ -2403,9 +2416,9 @@ class VelumApp {
       { ic: 'trophy', label: 'Score cumulé', value: displayScore(ctx.totalScore), sub: 'Somme des meilleurs scores' },
       { ic: 'infinity', label: 'Mode Endless', value: displayDistance(this.save.endless.bestDistance), sub: `${st.endlessRuns} courses · record ${displayScore(this.save.endless.bestScore)} pts` },
       { ic: 'hourglass', label: 'Contre-la-montre', value: `${ctx.timeAttackRecords}/${total}`, sub: `${ctx.timeAttackGold} médaille(s) d'or · ${st.timeAttackRuns} courses` },
-      { ic: 'clock', label: 'Mode Chrono', value: `${sealedWorlds}/${CHRONO_SEAL_WORLDS}`, sub: sealedWorlds >= CHRONO_SEAL_WORLDS ? 'Sceau des Cinq Mondes décroché' : `${ctx.chronoWorldsClosed}/7 mondes bouclés en or` },
-      { ic: 'mirror', label: 'Mode Miroir', value: `${ctx.mirrorCompleted}/${total}`, sub: `${ctx.mirrorPerfects} reflet(s) parfait(s) · ${st.mirrorRuns ?? 0} courses` },
-      { ic: 'mask', label: 'Gardiens des Heures', value: `${bossCount}/3`, sub: `${st.bossRuns ?? 0} affrontement(s)` },
+      { ic: 'clock', label: 'Mode Chrono', value: `${sealedWorlds}/${CHRONO_SEAL_WORLDS}`, sub: sealedWorlds >= CHRONO_SEAL_WORLDS ? 'Sceau des Cinq Mondes décroché' : `${ctx.chronoWorldsClosed}/${WORLDS.length} mondes bouclés en or` },
+      { ic: 'mirror', label: 'Mode Miroir', value: `${ctx.mirrorCompleted}/${MIRROR_LEVELS.length}`, sub: `${ctx.mirrorPerfects} reflet(s) parfait(s) · ${st.mirrorRuns ?? 0} courses` },
+      { ic: 'mask', label: 'Gardiens des Heures', value: `${bossCount}/${BOSSES.length}`, sub: `${st.bossRuns ?? 0} affrontement(s)` },
       { ic: 'flame', label: 'Défis du Veilleur', value: `${ctx.challengesCompleted}/8`, sub: `${st.challengeRuns} tentatives` },
       { ic: 'moon', label: 'Rituels du jour', value: `${ctx.dailyCompleted}`, sub: `Série actuelle : ${ctx.dailyStreak} jour(s) · ${st.dailyRuns} tentatives` },
       { ic: 'quill', label: 'Ratures', value: (st.rewrites ?? 0).toLocaleString('fr-FR'), sub: `${(st.erased ?? 0).toLocaleString('fr-FR')} mur(s) d'encre effacé(s)` },
@@ -2488,6 +2501,7 @@ class VelumApp {
           <div class="set-head"><span class="set-ico">${icon('eye', 20)}</span><div><h2>Confort de jeu</h2><p>Des aides visuelles et des options d'accessibilité, sans jamais modifier la physique.</p></div></div>
           <div class="set-row"><div><b>Indices de mécanique</b><p>Affiche les rappels de contrôle au moment où chaque mécanique apparaît.</p></div><button class="toggle ${s.hints ? 'on' : ''}" data-action="setting-toggle" data-key="hints" role="switch" aria-checked="${s.hints}" aria-label="Indices de mécanique"><i></i><span>${s.hints ? 'Activés' : 'Masqués'}</span></button></div>
           <div class="set-row"><div><b>Tremblement d'écran</b><p>Secousses caméra lors des chocs et des fleurs de rappel.</p></div><button class="toggle ${s.shake ? 'on' : ''}" data-action="setting-toggle" data-key="shake" role="switch" aria-checked="${s.shake}" aria-label="Tremblement d'écran"><i></i><span>${s.shake ? 'Activé' : 'Masqué'}</span></button></div>
+          <div class="set-row"><div><b>Mode Fantôme</b><p>Un fantôme semi-transparent rejoue votre meilleur parcours sur chaque niveau, à partir de la sauvegarde locale (aucun classement en ligne).</p></div><button class="toggle ${s.ghost ? 'on' : ''}" data-action="setting-toggle" data-key="ghost" role="switch" aria-checked="${s.ghost}" aria-label="Mode Fantôme"><i></i><span>${s.ghost ? 'Activé' : 'Masqué'}</span></button></div>
           <div class="set-row"><div><b>Qualité graphique</b><p>« Auto » réduit les effets sur les appareils modestes.</p></div><div class="seg">${seg('set-quality', 'quality', 'auto', 'Auto', s.quality)}${seg('set-quality', 'quality', 'high', 'Haute', s.quality)}${seg('set-quality', 'quality', 'low', 'Basse', s.quality)}</div></div>
           <div class="set-row"><div><b>Boutons tactiles</b><p>« Auto » les affiche sur téléphone et tablette, les masque sur ordinateur.</p></div><div class="seg">${seg('set-touch', 'touch', 'auto', 'Auto', s.touch)}${seg('set-touch', 'touch', 'on', 'Toujours', s.touch)}${seg('set-touch', 'touch', 'off', 'Jamais', s.touch)}</div></div>
         </section>
@@ -2524,16 +2538,16 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse sept mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses trois Gardiens et aux Jardins Suspendus à trois couloirs ; la musique est composée en direct par un synthétiseur Web Audio à partir de 35 partitions originales.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse huit mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs et à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme ; la musique est composée en direct par un synthétiseur Web Audio à partir de 39 partitions originales.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
-            <div><b>3</b><span>boss musicaux · 3 pistes dédiées</span></div>
-            <div><b>33</b><span>pistes originales synthétisées</span></div>
+            <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
+            <div><b>39</b><span>pistes originales synthétisées</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div><b>29</b><span>niveaux rejouables en Miroir</span></div>
+            <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 1.1.0 « Plus vivant, plus profond ». Création, design, code et direction artistique : Alessio. Rendu : Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.1.0 « La Mer Sans Fond et le Mode Fantôme ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;

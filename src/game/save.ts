@@ -3,7 +3,8 @@
 // deterministic, which keeps it easy to test in Node.
 
 import { BOSSES, getBoss } from './bosses';
-import { CAMPAIGN_LEVELS, getLevel } from './levels';
+import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel } from './levels';
+import { buildGhost, GhostData, normalizeGhost } from './ghost';
 import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
 import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
 import { STORY_MAP } from './story';
@@ -38,6 +39,8 @@ export interface LevelRecord {
   completions: number;
   deaths: number;
   perfect: boolean;
+  /** v2.1: path of the best run, replayed as a ghost (local only). */
+  ghost?: GhostData | null;
 }
 
 export interface TimeAttackRecord {
@@ -67,6 +70,8 @@ export interface Settings {
   hints: boolean;
   touch: 'auto' | 'on' | 'off';
   quality: 'auto' | 'high' | 'low';
+  /** v2.1: replay the local best-run ghost during runs. */
+  ghost: boolean;
 }
 
 export interface SelectedCosmetics {
@@ -97,6 +102,9 @@ export interface StatsData {
   erased: number;
   mirrorRuns: number;
   bossRuns: number;
+  // ── v2.1
+  ghostsBeaten: number;
+  rebounds: number;
 }
 
 export interface SaveData {
@@ -163,6 +171,8 @@ export function defaultSave(): SaveData {
       erased: 0,
       mirrorRuns: 0,
       bossRuns: 0,
+      ghostsBeaten: 0,
+      rebounds: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -181,6 +191,7 @@ export function defaultSave(): SaveData {
       hints: true,
       touch: 'auto',
       quality: 'auto',
+      ghost: true,
     },
   };
 }
@@ -206,6 +217,7 @@ const VALID_CHALLENGE_IDS = new Set(CHALLENGES.map((c) => c.id));
 const VALID_BOSS_IDS = new Set(BOSSES.map((b) => b.id));
 
 function normalizeLevelRecord(value: Record<string, unknown>): LevelRecord {
+  const ghost = normalizeGhost(value.ghost);
   return {
     completed: bool(value.completed, false),
     bestPercent: num(value.bestPercent, 0, 0, 100),
@@ -218,6 +230,7 @@ function normalizeLevelRecord(value: Record<string, unknown>): LevelRecord {
     completions: Math.floor(num(value.completions, 0, 0, 100000)),
     deaths: Math.floor(num(value.deaths, 0, 0, 10_000_000)),
     perfect: bool(value.perfect, false),
+    ...(ghost ? { ghost } : {}),
   };
 }
 
@@ -255,6 +268,8 @@ export function normalizeSave(raw: unknown): SaveData {
       erased: Math.floor(num(s.erased, 0, 0, 1e9)),
       mirrorRuns: Math.floor(num(s.mirrorRuns, 0, 0, 1e6)),
       bossRuns: Math.floor(num(s.bossRuns, 0, 0, 1e6)),
+      ghostsBeaten: Math.floor(num(s.ghostsBeaten, 0, 0, 1e9)),
+      rebounds: Math.floor(num(s.rebounds, 0, 0, 1e9)),
     };
   }
   if (isObj(src.mirror)) {
@@ -337,6 +352,7 @@ export function normalizeSave(raw: unknown): SaveData {
       hints: bool(st.hints, true),
       touch: st.touch === 'on' || st.touch === 'off' || st.touch === 'auto' ? st.touch : 'auto',
       quality: st.quality === 'high' || st.quality === 'low' || st.quality === 'auto' ? st.quality : 'auto',
+      ghost: bool(st.ghost, true),
     };
   }
   // The import may contain unlocked tables that are older than the records.
@@ -511,6 +527,7 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.phases += state.phaseChanges;
   st.chronoSeconds += state.chronoSeconds;
   st.bounces += state.bounces;
+  st.rebounds += state.rebounds;
   st.rewrites += state.rewrites;
   st.echos += state.echoTriggers;
   st.erased += state.inkErased;
@@ -522,6 +539,19 @@ export interface CommitOutcome {
   improved: boolean;
   starsGained: number;
   newShards: number;
+}
+
+/** v2.1: the ghost of a level is the path of its best run (local save only). */
+function updateGhost(save: SaveData, level: Level, state: RunState, result: RunResult): void {
+  if (!result.finished) return;
+  const rec = save.levels[level.id];
+  if (!rec) return;
+  const prev = rec.ghost ?? null;
+  if (prev && result.time < prev.time - 1e-6) save.stats.ghostsBeaten += 1;
+  if (!prev || result.time < prev.time) {
+    const g = buildGhost(state, result.time);
+    if (g.n > 0) rec.ghost = g;
+  }
 }
 
 export function commitCampaign(save: SaveData, level: Level, state: RunState, result: RunResult): CommitOutcome {
@@ -559,6 +589,7 @@ export function commitCampaign(save: SaveData, level: Level, state: RunState, re
     rec.bestAccuracy = Math.max(prev.bestAccuracy, result.accuracy);
   }
   save.levels[level.id] = rec;
+  updateGhost(save, level, state, result);
   const sync = syncUnlocks(save);
   return { sync, newRecord, improved, starsGained, newShards };
 }
@@ -651,7 +682,7 @@ export function isBossUnlocked(save: SaveData, bossId: string): boolean {
 }
 
 export function mirrorCompletedCount(save: SaveData): number {
-  return CAMPAIGN_LEVELS.filter((l) => save.mirror[l.id]?.completed).length;
+  return MIRROR_LEVELS.filter((l) => save.mirror[l.id]?.completed).length;
 }
 
 export function bossesDefeatedCount(save: SaveData): number {
@@ -673,6 +704,10 @@ export function commitTimeAttack(
     if (!prev || result.time < prev.bestTime) {
       save.timeAttack[level.id] = { bestTime: Math.round(result.time * 100) / 100, medal };
       beatRecord = true;
+      const lrec = save.levels[level.id] ?? emptyLevelRecord();
+      if (lrec.bestTime === null || result.time < lrec.bestTime) lrec.bestTime = Math.round(result.time * 100) / 100;
+      save.levels[level.id] = lrec;
+      updateGhost(save, level, state, result);
     } else if (medal !== 'none' && timeAttackRank(medal) > timeAttackRank(prev.medal)) {
       save.timeAttack[level.id] = { ...prev, medal };
     }

@@ -5,6 +5,9 @@ import {
   AIR_ACCEL,
   AIR_FRICTION,
   BLOOM_POWER,
+  BOUNCE_MIN_SPEED,
+  BOUNCE_VX,
+  BOUNCE_VY,
   CHRONO_DRAIN,
   CHRONO_REGEN,
   CHRONO_SCALE,
@@ -39,6 +42,7 @@ import {
   RunState,
   Solid,
   TICK,
+  TideZone,
   UPDRIFT_CAP,
 } from './types';
 
@@ -86,6 +90,19 @@ export function isSolidActive(s: Solid, beat: number, phase: Phase, xBeat?: numb
   if (s.phase !== undefined && s.phase !== phase) return false;
   if (s.temp && !isTempActive(s.temp, beat, xBeat)) return false;
   return true;
+}
+
+/** v2.1: vertical offset (px, positive = down) of a floating platform at a given beat. */
+export function floatOffsetY(s: { float?: { amp: number; periodBeats: number; offsetBeats: number } }, beat: number): number {
+  if (!s.float) return 0;
+  return s.float.amp * Math.sin((2 * Math.PI * (beat + s.float.offsetBeats)) / s.float.periodBeats);
+}
+
+/** v2.1: water surface y (px) of a tide zone at a given beat. Low tide at beat = -offset. */
+export function tideWaterY(z: TideZone, beat: number): number {
+  const ph = ((beat + z.offsetBeats) / z.periodBeats) % 1;
+  const k = 0.5 - 0.5 * Math.cos(2 * Math.PI * (ph < 0 ? ph + 1 : ph));
+  return z.lowY - (z.lowY - z.highY) * k;
 }
 
 /** Player-centre position expressed in beats (used by position-synced Souffles). */
@@ -203,6 +220,9 @@ export function createRun(level: Level, options: RunOptions): RunState {
     bossPhaseStart: { x: level.startX, feetY: level.groundY },
     bossHitFlash: 0,
     bossDefeated: false,
+    rebounds: 0,
+    ghostRec: [],
+    ghostNext: 0,
   };
 }
 
@@ -440,6 +460,11 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   state.attemptTime += dtReal;
   const beat = state.time * (level.bpm / 60);
   state.beat = beat;
+  // v2.1 ghost: record position every 0.1 s of real time (flat [t, x, y, lane]).
+  if (state.realTime >= state.ghostNext && state.ghostRec.length < 8000) {
+    state.ghostNext += 0.1;
+    state.ghostRec.push(Math.round(state.realTime * 100), Math.round(p.x), Math.round(p.y + p.h / 2), p.lane);
+  }
 
   if (state.options.timeLimit && state.realTime > state.options.timeLimit) {
     kill(state, 'Temps écoulé');
@@ -647,7 +672,10 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   }
   for (const s of solids) {
     if (!isSolidActive(s, beat, p.phase, xBeatNow)) continue;
-    if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+    const sy = s.y + floatOffsetY(s, beat);
+    if (!overlap(p.x, p.y, p.w, p.h, s.x, sy, s.w, s.h)) continue;
+    // A floating platform carrying Lumen from below must not push him sideways.
+    if (s.float && (p.y + p.h <= sy + 6 || p.y >= sy + s.h - 2)) continue;
     if (p.vx > 0) {
       p.x = s.x - p.w;
       p.vx = 0;
@@ -658,6 +686,41 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     if (p.dashTimer > 0) {
       p.dashTimer = 0;
       p.vx = 0;
+    }
+  }
+  // v2.1 Rebond: charge into a wall to fly back, higher and faster.
+  const bounceWalls = level.bounceWalls;
+  if (bounceWalls) {
+    for (const w of bounceWalls) {
+      if (!overlap(p.x, p.y, p.w, p.h, w.x, w.y, w.w, w.h)) continue;
+      const towards = p.vx > 0 ? 1 : p.vx < 0 ? -1 : 0;
+      const speed = Math.abs(p.vx);
+      if (towards > 0) p.x = w.x - p.w;
+      else if (towards < 0) p.x = w.x + w.w;
+      if (towards !== 0 && speed >= BOUNCE_MIN_SPEED) {
+        // Reverse direction: launched up and faster the other way.
+        p.vx = -towards * BOUNCE_VX;
+        p.vy = -BOUNCE_VY;
+        p.facing = p.vx > 0 ? 1 : -1;
+        p.grounded = false;
+        p.groundKind = null;
+        p.coyote = 0;
+        p.jumpBuffer = 0;
+        p.doubleAvail = true;
+        p.dashAvail = true;
+        p.jumpCut = false;
+        p.dashTimer = 0;
+        p.squash = 1;
+        state.rebounds++;
+        recordAction(state);
+        emit(state, 'bounce');
+      } else {
+        p.vx = 0;
+        if (p.dashTimer > 0) {
+          p.dashTimer = 0;
+          p.vx = 0;
+        }
+      }
     }
   }
   // Walls of ink (until Rature erases them) and curtains of echo (until the echo rings them).
@@ -707,21 +770,42 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   let groundKind: PlayerState['groundKind'] = null;
   for (const s of solids) {
     if (!isSolidActive(s, beat, p.phase, xBeatNow)) continue;
-    if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+    const sy = s.y + floatOffsetY(s, beat);
+    if (!overlap(p.x, p.y, p.w, p.h, s.x, sy, s.w, s.h)) continue;
     if (p.vy >= 0) {
-      p.y = s.y - p.h;
+      p.y = sy - p.h;
       if (p.grav > 0) {
         grounded = true;
         groundKind = s.kind;
       }
       p.vy = 0;
     } else {
-      p.y = s.y + s.h;
+      p.y = sy + s.h;
       if (p.grav < 0) {
         grounded = true;
         groundKind = s.kind;
       }
       p.vy = 0;
+    }
+  }
+  if (bounceWalls) {
+    for (const s of bounceWalls) {
+      if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+      if (p.vy >= 0) {
+        p.y = s.y - p.h;
+        if (p.grav > 0) {
+          grounded = true;
+          groundKind = 'slab';
+        }
+        p.vy = 0;
+      } else {
+        p.y = s.y + s.h;
+        if (p.grav < 0) {
+          grounded = true;
+          groundKind = 'slab';
+        }
+        p.vy = 0;
+      }
     }
   }
   if (inkWalls) {
@@ -906,12 +990,25 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     }
   }
 
+  // --- v2.1 Maree: water rises and falls with the music; being submerged is fatal.
+  if (level.tides) {
+    for (const z of level.tides) {
+      if (pcx < z.x || pcx > z.x + z.w) continue;
+      const wy = tideWaterY(z, beat);
+      if (p.y + p.h > wy + 4) {
+        kill(state, 'tide');
+        return;
+      }
+    }
+  }
+
   // --- Boss: rhythmic attacks, then the three seals (health steps).
   if (level.boss && state.options.mode === 'boss') {
     if (p.invuln <= 0 && level.bossAttacks) {
       for (const a of level.bossAttacks) {
         if (beat < a.hitBeat - a.activeBeats / 2 || beat > a.hitBeat + a.activeBeats / 2) continue;
-        if (a.kind === 'strike') {
+        if (a.lanes && !a.lanes.includes(p.lane)) continue;
+        if (a.kind === 'strike' || a.kind === 'wave') {
           if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, a.x + 2, a.y, a.w - 4, a.h)) {
             kill(state, 'boss');
             return;

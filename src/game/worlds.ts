@@ -24,7 +24,7 @@ export interface WorldTheme {
   collect: string;
   player: string;
   playerGlow: string;
-  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre' | 'jardins';
+  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre' | 'jardins' | 'mer';
 }
 
 export const WORLDS: WorldTheme[] = [
@@ -209,6 +209,32 @@ export const WORLDS: WorldTheme[] = [
     player: '#f6ffe8',
     playerGlow: '#9cf0b8',
     art: 'jardins',
+  },
+  {
+    id: 7,
+    roman: 'VIII',
+    name: 'La Mer Sans Fond',
+    short: 'La Mer',
+    tagline: 'La marée monte avec la musique. Cours vers la lumière.',
+    blurb:
+      "Sous une lune d'écume, une mer sans horizon recouvre des cités englouties. La marée monte et descend en rythme : les plateformes flottent, l'eau monte à chaque mesure, et des murs de tuiles renvoient Lumen plus haut, plus vite, dans l'autre sens. Au fond dort La Baleine des Marées.",
+    music: 'Nappes d’écume, basses abyssales, carillons de ressac',
+    sky: ['#04121f', '#0b2a4a', '#176a8c', '#8ff0e0'],
+    ink: '#020b14',
+    far: '#082a42',
+    mid: '#12587a',
+    near: '#041a2c',
+    stone: '#d6f2f4',
+    stoneLight: '#f0ffff',
+    stoneEdge: '#5ec8d8',
+    accent: '#ffe08a',
+    accent2: '#4fe0ff',
+    glow: '#d8ffff',
+    danger: '#ff5e78',
+    collect: '#fff0b0',
+    player: '#f0ffff',
+    playerGlow: '#58e0ff',
+    art: 'mer',
   },
 ];
 

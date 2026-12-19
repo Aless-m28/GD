@@ -12,9 +12,10 @@ import {
 import { DIFFICULTIES } from '../src/game/types';
 
 describe('contenu original : musiques, mondes et thèmes', () => {
-  it('compte 35 pistes synthétisées, toutes complètes et valides', () => {
-    // 1 thème de menu + 29 niveaux + 3 boss + 1 Endless + 1 Rituel du jour.
-    expect(TRACK_IDS).toHaveLength(35);
+  it('compte 39 pistes synthétisées, toutes complètes et valides', () => {
+    // 1 thème de menu + 33 niveaux (29 historiques + 4 pour la Mer Sans Fond) + 5 autres (dont 3 boss historiques) + 1 Endless + 1 Rituel du jour.
+    // Note : la Baleine des Marées réutilise la piste « baleine » du niveau 33 (même tempo 156 BPM).
+    expect(TRACK_IDS).toHaveLength(39);
     const allowedWave = ['sine', 'triangle', 'sawtooth', 'square'];
     const allowedDrums = ['dawn', 'garden', 'library', 'clock', 'zenith', 'menu', 'theatre', 'boss'];
     for (const id of TRACK_IDS) {
@@ -46,9 +47,9 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     expect(trackFor('inconnue').id).toBe('vestibule');
   });
 
-  it('utilise 29 pistes distinctes pour les 29 niveaux, plus le menu, l’endless et le journal', () => {
+  it('utilise 33 pistes distinctes pour les 33 niveaux, plus le menu, l’endless et le journal', () => {
     const campaignTracks = new Set(CAMPAIGN_LEVELS.map((l) => l.trackId));
-    expect(campaignTracks.size).toBe(29);
+    expect(campaignTracks.size).toBe(33);
     expect(campaignTracks.has('vestibule')).toBe(false);
     expect(campaignTracks.has('endless')).toBe(false);
     expect(campaignTracks.has('journal')).toBe(false);
@@ -59,7 +60,7 @@ describe('contenu original : musiques, mondes et thèmes', () => {
 
   it('les morceaux de la campagne suivent une montée de tempo cohérente', () => {
     // Le tempo monte à l'intérieur de chaque monde et d'un monde au suivant.
-    for (let w = 0; w < 7; w++) {
+    for (let w = 0; w < 8; w++) {
       const bpms = CAMPAIGN_LEVELS.filter((l) => l.world === w).map((l) => l.bpm);
       expect(bpms.length, `monde ${w}`).toBeGreaterThan(0);
       for (let i = 1; i < bpms.length; i++) expect(bpms[i], `monde ${w}`).toBeGreaterThanOrEqual(bpms[i - 1]);
@@ -74,18 +75,20 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     expect(theatreBpms[theatreBpms.length - 1]).toBeGreaterThanOrEqual(160);
   });
 
-  it('décrit sept mondes avec une identité visuelle et sonore propre', () => {
-    expect(WORLDS).toHaveLength(7);
-    expect(new Set(WORLDS.map((w) => w.name)).size).toBe(7);
-    expect(new Set(WORLDS.map((w) => w.art)).size).toBe(7);
-    expect(new Set(WORLDS.map((w) => w.sky[0])).size).toBe(7);
+  it('décrit huit mondes avec une identité visuelle et sonore propre', () => {
+    expect(WORLDS).toHaveLength(8);
+    expect(new Set(WORLDS.map((w) => w.name)).size).toBe(8);
+    expect(new Set(WORLDS.map((w) => w.art)).size).toBe(8);
+    expect(new Set(WORLDS.map((w) => w.sky[0])).size).toBe(8);
     expect(WORLDS[6].name).toBe('Les Jardins Suspendus');
     expect(WORLDS[6].roman).toBe('VII');
-    const arts = ['dawn', 'garden', 'library', 'clock', 'zenith', 'theatre', 'jardins'];
+    expect(WORLDS[7].name).toBe('La Mer Sans Fond');
+    expect(WORLDS[7].roman).toBe('VIII');
+    const arts = ['dawn', 'garden', 'library', 'clock', 'zenith', 'theatre', 'jardins', 'mer'];
     WORLDS.forEach((w, i) => {
       expect(w.id).toBe(i);
       expect(w.art).toBe(arts[i]);
-      expect(w.roman).toBe(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][i]);
+      expect(w.roman).toBe(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][i]);
       expect(w.tagline.length).toBeGreaterThan(10);
       expect(w.blurb.length).toBeGreaterThan(40);
       expect(w.music.length).toBeGreaterThan(10);
@@ -94,16 +97,16 @@ describe('contenu original : musiques, mondes et thèmes', () => {
         expect(c, `${w.name}: ${c}`).toMatch(/^#[0-9a-f]{6}$/i);
       }
       // Les couleurs du joueur ne sont pas celles d'un autre monde.
-      expect(w.player + w.playerGlow).not.toBe(WORLDS[(i + 1) % 7].player + WORLDS[(i + 1) % 7].playerGlow);
+      expect(w.player + w.playerGlow).not.toBe(WORLDS[(i + 1) % WORLDS.length].player + WORLDS[(i + 1) % WORLDS.length].playerGlow);
     });
-    expect(themeForWorld(99).id).toBe(6);
+    expect(themeForWorld(99).id).toBe(7);
     expect(themeForWorld(-5).id).toBe(0);
   });
 
-  it('les niveaux couvrent les sept mondes et toutes les mécaniques', () => {
-    for (let w = 0; w < 7; w++) expect(CAMPAIGN_LEVELS.some((l) => l.world === w)).toBe(true);
+  it('les niveaux couvrent les huit mondes et toutes les mécaniques', () => {
+    for (let w = 0; w < 8; w++) expect(CAMPAIGN_LEVELS.some((l) => l.world === w)).toBe(true);
     const all = new Set(CAMPAIGN_LEVELS.flatMap((l) => l.mechanics));
-    for (const m of ['jump', 'double', 'dash', 'phase', 'gravity', 'temp', 'updraft', 'bloom', 'chrono', 'rewrite', 'echo', 'lanes']) {
+    for (const m of ['jump', 'double', 'dash', 'phase', 'gravity', 'temp', 'updraft', 'bloom', 'chrono', 'rewrite', 'echo', 'lanes', 'tide', 'bounce']) {
       expect(all.has(m as never), m).toBe(true);
     }
     // Le tout premier niveau n'introduit que les bases ; les mécaniques arrivent progressivement.
@@ -111,12 +114,17 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     expect(first.mechanics).not.toContain('chrono');
     expect(first.mechanics).not.toContain('rewrite');
     expect(first.mechanics.length).toBeLessThan(9);
-    // Le dernier niveau (monde VII) pousse les couloirs 3D au maximum.
-    const last = CAMPAIGN_LEVELS[CAMPAIGN_LEVELS.length - 1];
-    expect(last.id).toBe('l29');
-    expect(last.lanes).toBe(3);
-    expect(last.mechanics).toEqual(expect.arrayContaining(['jump', 'double', 'dash', 'lanes']));
-    expect((last.hazards as { lanes?: number[] }[]).filter((h) => h.lanes).length).toBeGreaterThan(15);
+    // Les niveaux du monde VII poussent les couloirs 3D au maximum (les 29 seuils historiques restent inchangés).
+    const l29 = CAMPAIGN_LEVELS.find((l) => l.id === 'l29')!;
+    expect(l29.lanes).toBe(3);
+    expect(l29.mechanics).toEqual(expect.arrayContaining(['jump', 'double', 'dash', 'lanes']));
+    expect((l29.hazards as { lanes?: number[] }[]).filter((h) => h.lanes).length).toBeGreaterThan(15);
+    // Le monde VIII introduit la Marée (niveaux 30 à 33) et le Rebond (niveaux 31 à 33, et sa vignette au 30 non : la Marée seule au 30).
+    const mer = CAMPAIGN_LEVELS.filter((l) => l.world === 7);
+    expect(mer.every((l) => l.mechanics.includes('tide') && l.tides && l.tides.length > 0)).toBe(true);
+    expect(mer.filter((l) => l.mechanics.includes('bounce')).map((l) => l.id)).toEqual(['l31', 'l32', 'l33']);
+    expect(mer.filter((l) => l.bounceWalls && l.bounceWalls.length > 0).map((l) => l.id)).toEqual(['l31', 'l32', 'l33']);
+    expect(mer.some((l) => l.solids.some((s) => !!s.float))).toBe(true);
     // Les mécaniques nouvelles arrivent progressivement dans le Théâtre : la Rature avant l'Écho.
     const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
     const firstRewrite = theatre.findIndex((l) => l.mechanics.includes('rewrite'));
@@ -135,8 +143,8 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     const cats = Object.keys(CATEGORY_LABEL) as CosmeticCategory[];
     expect(cats).toHaveLength(5);
     for (const c of cats) expect(COSMETICS.filter((x) => x.category === c).length, c).toBeGreaterThanOrEqual(4);
-    expect(ACHIEVEMENTS.length).toBe(41);
-    expect(COSMETICS.length).toBe(36);
+    expect(ACHIEVEMENTS.length).toBe(46);
+    expect(COSMETICS.length).toBe(42);
     expect(CHALLENGES.length).toBe(8);
   });
 });
