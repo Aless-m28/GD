@@ -191,12 +191,27 @@ async function desktop(browser) {
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(300);
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(1500);
+  // Avance jusqu'à dépasser le départ (ou 4 s max) pour être robuste aux machines lentes.
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(200);
+    const alive = await page.evaluate(() => {
+      const s = window.__velum.session;
+      return Boolean(s && !s.state.dead && s.state.player.x > 60);
+    });
+    if (alive) break;
+  }
   await page.keyboard.up('KeyD');
-  await page.locator('.practice-bar [data-action="practice-checkpoint"]').click();
-  await page.waitForTimeout(120);
-  const cpNote = await page.locator('[data-hud="cpNote"]').innerText();
-  check('Entraînement : jalon posé', /Jalon placé/.test(cpNote), cpNote);
+  let cpNote = '';
+  for (let i = 0; i < 12; i++) {
+    if (await page.locator('.practice-bar [data-action="practice-checkpoint"]').isVisible().catch(() => false)) {
+      await page.locator('.practice-bar [data-action="practice-checkpoint"]').click().catch(() => {});
+    }
+    await page.waitForTimeout(150);
+    cpNote = await page.locator('[data-hud="cpNote"]').innerText().catch(() => '');
+    if (/Jalon placé/.test(cpNote)) break;
+  }
+  const cpState = await page.evaluate(() => { const s = window.__velum.session; return s ? { dead: s.state.dead, paused: s.paused, x: Math.round(s.state.player.x) } : null; });
+  check('Entraînement : jalon posé', /Jalon placé/.test(cpNote), `${cpNote} ${JSON.stringify(cpState)}`);
   await page.locator('.practice-bar [data-action="practice-slow"]').click();
   await page.waitForTimeout(250);
   const slowActive = await page.locator('.practice-bar [data-action="practice-slow"]').evaluate((el) => el.classList.contains('active'));
@@ -553,7 +568,12 @@ async function v20three(browser) {
   await page.keyboard.down('KeyD');
   await page.waitForTimeout(2400);
   await page.evaluate(() => { const r = window.__velum.renderer; r.transT = 1; r.camReady = false; });
-  await page.waitForTimeout(1200);
+  // Laisse avancer jusqu'à x > 300 (9 s max) : sur une machine lente ou un réseau distant, 1,2 s ne suffit pas toujours.
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(300);
+    const x = await page.evaluate(() => Math.round(window.__velum.session?.state.player.x ?? 0));
+    if (x > 300) break;
+  }
   const g1 = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), x: Math.round(window.__velum.session.state.player.x) }));
   check('3D : course classique — Lumen avance dans la scène', g1.x > 300, `x=${g1.x}`);
   check('3D : course classique — budget haute qualité respecté', g1.s.drawCalls > 0 && g1.s.drawCalls <= 36 && g1.s.triangles <= 90000 && g1.s.lights === 3, `${g1.s.drawCalls} draw calls, ${g1.s.triangles} triangles, ${g1.s.lights} lumières, ${g1.s.programmes ?? g1.s.programs} programmes`);
