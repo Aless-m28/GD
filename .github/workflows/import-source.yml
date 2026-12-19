@@ -11,7 +11,8 @@ jobs:
           fetch-depth: 0
       - name: Download and extract source
         run: |
-          curl -sSL -o /tmp/src.tgz https://temp.sh/jjGgF/velum-v2.tgz
+          curl -sSL -X POST -o /tmp/src.tgz https://temp.sh/jRcjj/velum-v2.tgz
+          file /tmp/src.tgz
           tar -xzf /tmp/src.tgz -C .
       - name: Commit and push
         run: |
