@@ -309,6 +309,8 @@ export interface PlayerState {
   /** v2.0 lane index: 0 = left, 1 = centre, 2 = right (always 1 on single-lane levels). */
   lane: number;
   laneCooldown: number;
+  /** Pending lane step (-1, 0, +1): a press made during the cooldown is buffered, never lost. */
+  laneBuffer: number;
 }
 
 export interface RunOptions {

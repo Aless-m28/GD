@@ -74,25 +74,39 @@ describe('v2.0 — couloirs 3D', () => {
     stepRun(s, frame({ laneUpPressed: true }), TICK);
     expect(s.player.lane).toBe(0);
     expect(s.laneChanges).toBe(1);
-    // Cooldown: une seconde pression immédiate est ignorée.
+    // Cooldown : une pression immédiate est mise en tampon, pas perdue.
     stepRun(s, frame({ laneDownPressed: true }), TICK);
     expect(s.player.lane).toBe(0);
+    expect(s.player.laneBuffer).toBe(1);
+    stepRun(s, frame(), TICK);
+    expect(s.player.lane).toBe(0);
+    // Le pas en tampon s'applique dès la fin du délai anti-rebond (0,12 s).
     for (let i = 0; i < Math.ceil(0.2 / TICK); i++) stepRun(s, frame(), TICK);
-    // Bornes : impossible de sortir des 3 couloirs.
+    expect(s.player.lane).toBe(1);
+    expect(s.laneChanges).toBe(2);
+    // Le pas appliqué depuis le tampon a lui-même ouvert un nouveau délai anti-rebond.
+    for (let i = 0; i < Math.ceil(0.2 / TICK); i++) stepRun(s, frame(), TICK);
+    // Bornes : impossible de sortir des 3 couloirs à gauche.
     stepRun(s, frame({ laneUpPressed: true }), TICK);
     expect(s.player.lane).toBe(0);
-    expect(s.laneChanges).toBe(1);
+    expect(s.laneChanges).toBe(3);
+    for (let i = 0; i < Math.ceil(0.2 / TICK); i++) stepRun(s, frame(), TICK);
+    stepRun(s, frame({ laneUpPressed: true }), TICK);
+    expect(s.player.lane).toBe(0);
+    expect(s.player.laneBuffer).toBe(0);
+    expect(s.laneChanges).toBe(3);
+    // Deux pas vers la droite après le délai anti-rebond.
     stepRun(s, frame({ laneDownPressed: true }), TICK);
     expect(s.player.lane).toBe(1);
-    // Deuxième pas après le délai anti-rebond.
     for (let i = 0; i < Math.ceil(0.2 / TICK); i++) stepRun(s, frame(), TICK);
     stepRun(s, frame({ laneDownPressed: true }), TICK);
     expect(s.player.lane).toBe(2);
+    expect(s.laneChanges).toBe(5);
     // Une seule pression ne fait jamais sortir de la borne droite.
     for (let i = 0; i < Math.ceil(0.2 / TICK); i++) stepRun(s, frame(), TICK);
     stepRun(s, frame({ laneDownPressed: true }), TICK);
     expect(s.player.lane).toBe(2);
-    expect(s.laneChanges).toBe(3);
+    expect(s.laneChanges).toBe(5);
     // Niveau classique : les entrées de couloir sont sans effet.
     const classic = createRun(getLevel('l01')!, { mode: 'campaign', modifiers: [], invincible: true, lives: 99 });
     expect(canUseLanes(classic)).toBe(false);

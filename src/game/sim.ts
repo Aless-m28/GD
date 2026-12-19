@@ -135,6 +135,7 @@ export function makePlayer(level: Level, x: number, feetY: number, phase: Phase 
     squash: 0,
     lane: 1,
     laneCooldown: 0,
+    laneBuffer: 0,
   };
 }
 
@@ -299,6 +300,7 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   p.phase = phase;
   p.lane = 1;
   p.laneCooldown = 0;
+  p.laneBuffer = 0;
   p.chronoActive = false;
   if (Number.isFinite(state.lives)) p.chrono = Math.max(p.chrono, 60);
   state.dead = false;
@@ -457,20 +459,26 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   state.bossHitFlash = Math.max(0, state.bossHitFlash - dtReal);
 
   // --- Lane depth (v2.0): up/down changes the lane on 3-lane levels only.
+  // Une pression reçue pendant le cooldown de 0,12 s est mise en tampon : elle n'est jamais perdue,
+  // même si la frame de simulation suivante arrive avant la fin du cooldown (machine lente ou double appui rapide).
   if (level.lanes === 3) {
     p.laneCooldown = Math.max(0, p.laneCooldown - dtReal);
-    if (input.laneUpPressed || input.laneDownPressed) {
-      const step = input.laneUpPressed ? -1 : 1;
+    if (input.laneUpPressed) p.laneBuffer = -1;
+    else if (input.laneDownPressed) p.laneBuffer = 1;
+    if (p.laneBuffer !== 0 && p.laneCooldown <= 0) {
+      const step = p.laneBuffer;
+      p.laneBuffer = 0;
       const nextLane = Math.max(0, Math.min(2, p.lane + step));
-      if (nextLane !== p.lane && p.laneCooldown <= 0) {
+      if (nextLane !== p.lane) {
         p.lane = nextLane;
         p.laneCooldown = 0.12;
         state.laneChanges++;
         emit(state, 'lane');
       }
     }
-  } else if (p.lane !== 1) {
-    p.lane = 1;
+  } else {
+    p.laneBuffer = 0;
+    if (p.lane !== 1) p.lane = 1;
   }
 
   // --- Rature: rewrite the last jump (return to take-off, erase the next wall of ink).
