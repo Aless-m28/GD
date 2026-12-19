@@ -1,0 +1,21 @@
+name: Import VELUM v2.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Extract tarball
+        run: |
+          curl -sSL -X POST -o /tmp/velum21.tgz https://temp.sh/gCpyd/velum21.tgz
+          tar -xzf /tmp/velum21.tgz -C .
+          git config user.name "VELUM Bot"
+          git config user.email "velum@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: VELUM v2.1 — Le Monde VIII et le Mode Fantome"
+          git push origin main
