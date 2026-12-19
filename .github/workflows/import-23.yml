@@ -13,13 +13,15 @@ jobs:
           fetch-depth: 0
       - name: Telecharger et extraire VELUM v2.3
         run: |
-          curl -fsSL "https://tmpfiles.org/dl/1797723346.e4dfa877bdd4c364/w0AAsGauATEG/velum23.tgz" -o /tmp/velum23.tgz
-          tar -xzf /tmp/velum23.tgz -C .
+          curl -fsSL "https://tmpfiles.org/dl/1797723759.7b1dcc1ebfc4ab85/wBAEs0aBdeUd/velum23b.tgz" -o /tmp/velum23b.tgz
+          mkdir -p /tmp/v23b && tar -xzf /tmp/velum23b.tgz -C /tmp/v23b
+          rm -rf /tmp/v23b/.tmp23
+          cp -a /tmp/v23b/. .
           rm -rf .tmp23
       - name: Commit et push
         run: |
           git config user.name "Aless-m28"
           git config user.email "malessio869@gmail.com"
           git add -A
-          git commit -m "feat: VELUM v2.3 — Le Duo, L'Épreuve et Le Musée" || echo "nothing to commit"
+          git commit -m "chore: perf v2.3 sans deplacement en Duo (budget 3D reel)" || echo "nothing to commit"
           git push origin main
