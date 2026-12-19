@@ -1,0 +1,25 @@
+name: Importer les sources VELUM (temporaire)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Telecharger et extraire l'archive des sources
+        run: |
+          set -euo pipefail
+          curl -fsSL -X POST --retry 3 --max-time 120 -o /tmp/velum-src.tar.gz "https://temp.sh/dxMqR/velum-src.tar.gz"
+          tar -tzf /tmp/velum-src.tar.gz | head -40
+          tar -xzf /tmp/velum-src.tar.gz -C .
+          rm -f .github/workflows/import-source.yml
+          git config user.name "Aless-m28"
+          git config user.email "272594213+Aless-m28@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: VELUM - plateforme rythmique original (jeu complet, 21 niveaux, tests, workflow Pages)"
+          git push origin HEAD:main
