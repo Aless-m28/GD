@@ -9,7 +9,7 @@ export interface InputCallbacks {
   onRestart?: () => void;
 }
 
-type TouchControl = 'left' | 'right' | 'jump' | 'dash' | 'phase' | 'slow';
+type TouchControl = 'left' | 'right' | 'jump' | 'dash' | 'phase' | 'rewrite' | 'slow';
 
 export class InputManager {
   private keys = new Set<string>();
@@ -18,6 +18,7 @@ export class InputManager {
   private queueJump = false;
   private queueDash = false;
   private queuePhase = false;
+  private queueRewrite = false;
   private pointerControls = new Map<number, TouchControl>();
   private enabledFlag = false;
   private target: HTMLElement | Document;
@@ -59,7 +60,7 @@ export class InputManager {
   private onKeyDown(e: KeyboardEvent): void {
     if (this.isTyping(e)) return;
     const code = e.code;
-    const gameplay = ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'ArrowUp', 'ShiftLeft', 'ShiftRight', 'KeyK', 'KeyE', 'KeyS', 'ArrowDown', 'KeyQ', 'KeyL', 'KeyC'];
+    const gameplay = ['KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'ArrowUp', 'ShiftLeft', 'ShiftRight', 'KeyK', 'KeyE', 'KeyS', 'ArrowDown', 'KeyQ', 'KeyL', 'KeyC', 'KeyX'];
     if (gameplay.includes(code)) {
       if (!this.enabledFlag) return;
       e.preventDefault();
@@ -68,6 +69,7 @@ export class InputManager {
       if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') this.queueJump = true;
       else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyK') this.queueDash = true;
       else if (code === 'KeyE' || code === 'KeyS' || code === 'ArrowDown') this.queuePhase = true;
+      else if (code === 'KeyX') this.queueRewrite = true;
       else if (code === 'KeyC') this.callbacks.onCheckpoint?.();
       return;
     }
@@ -98,6 +100,7 @@ export class InputManager {
       if (control === 'jump') this.queueJump = true;
       else if (control === 'dash') this.queueDash = true;
       else if (control === 'phase') this.queuePhase = true;
+      else if (control === 'rewrite') this.queueRewrite = true;
       try {
         el.setPointerCapture?.(e.pointerId);
       } catch {
@@ -135,7 +138,7 @@ export class InputManager {
     this.touch.clear();
     this.pointerControls.clear();
     this.mouseJump = false;
-    this.queueJump = this.queueDash = this.queuePhase = false;
+    this.queueJump = this.queueDash = this.queuePhase = this.queueRewrite = false;
   }
 
   private held(...codes: string[]): boolean {
@@ -152,11 +155,13 @@ export class InputManager {
       jumpPressed: this.queueJump,
       dashPressed: this.queueDash,
       phasePressed: this.queuePhase,
+      rewritePressed: this.queueRewrite,
       slowHeld: this.held('KeyQ', 'KeyL') || this.touch.has('slow'),
     };
     this.queueJump = false;
     this.queueDash = false;
     this.queuePhase = false;
+    this.queueRewrite = false;
     return frame;
   }
 
@@ -166,6 +171,6 @@ export class InputManager {
   }
 
   clearQueues(): void {
-    this.queueJump = this.queueDash = this.queuePhase = false;
+    this.queueJump = this.queueDash = this.queuePhase = this.queueRewrite = false;
   }
 }

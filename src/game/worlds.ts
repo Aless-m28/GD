@@ -24,7 +24,7 @@ export interface WorldTheme {
   collect: string;
   player: string;
   playerGlow: string;
-  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith';
+  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre';
 }
 
 export const WORLDS: WorldTheme[] = [
@@ -157,6 +157,32 @@ export const WORLDS: WorldTheme[] = [
     player: '#fff6dc',
     playerGlow: '#ffb03a',
     art: 'zenith',
+  },
+  {
+    id: 5,
+    roman: 'VI',
+    name: 'Le Théâtre des Heures',
+    short: 'Le Théâtre',
+    tagline: 'Ici, chaque seconde est jouée deux fois.',
+    blurb:
+      "Un théâtre suspendu dont la scène avance toute seule. Les murs d'encre cèdent sous la Rature, les diapasons répondent à l'Écho de Lumen, et trois Gardiens y dirigent le temps comme un orchestre.",
+    music: 'Cordes de scène, célesta de fosse, percussions de rideau',
+    sky: ['#120a1e', '#33123a', '#8a2748', '#ffb46a'],
+    ink: '#0b0614',
+    far: '#2a1236',
+    mid: '#6a2246',
+    near: '#170b22',
+    stone: '#f7e2c8',
+    stoneLight: '#fff6e6',
+    stoneEdge: '#e08a54',
+    accent: '#ffc76a',
+    accent2: '#ff5e86',
+    glow: '#ffe8b8',
+    danger: '#ff4d6a',
+    collect: '#ffe9a6',
+    player: '#fff3dd',
+    playerGlow: '#ffb45a',
+    art: 'theatre',
   },
 ];
 

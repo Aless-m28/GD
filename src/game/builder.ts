@@ -3,9 +3,15 @@
 
 import {
   BLOOM_POWER,
+  BossAttack,
+  BossSpec,
   BotCue,
   Difficulty,
+  ECHO_DELAY,
+  EchoDiapason,
+  EchoGate,
   GROUND_Y,
+  InkWall,
   Hazard,
   Hint,
   Level,
@@ -68,6 +74,11 @@ export class LevelBuilder {
   private updrafts: Updraft[] = [];
   private blooms: Bloom[] = [];
   private shards: Shard[] = [];
+  private inkWalls: InkWall[] = [];
+  private diapasons: EchoDiapason[] = [];
+  private echoGates: EchoGate[] = [];
+  private bossAttacks: BossAttack[] = [];
+  private bossSpec: BossSpec | null = null;
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -430,6 +441,66 @@ export class LevelBuilder {
     return this;
   }
 
+  // ---------------------------------------------------------------- world VI
+
+  /** Set the musical boss of this level (boss levels only). */
+  setBoss(spec: BossSpec): this {
+    this.bossSpec = spec;
+    return this;
+  }
+
+  /**
+   * Rature: a sealed wall of ink. The autopilot jumps before it, presses Rature
+   * in the air, returns to the take-off point and walks through the erased wall.
+   */
+  rewriteWall(beat: number, opts: { dx?: number; w?: number; h?: number; lead?: number } = {}): this {
+    const w = opts.w ?? 34;
+    const h = opts.h ?? 190;
+    const x = Math.round(this.X(beat) + (opts.dx ?? 0) - w / 2);
+    this.inkWalls.push({ x, y: GROUND_Y - h, w, h });
+    const lead = opts.lead ?? 128;
+    this.cues.push({ x: x - lead, type: 'jump' });
+    this.cues.push({ x: x - lead + 54, type: 'rewrite' });
+    return this;
+  }
+
+  /**
+   * Écho: a diapason at `beat` and its curtain of echo placed far enough ahead
+   * that Lumen's delayed echo (ECHO_DELAY seconds) rings the fork just before
+   * the runner reaches the curtain.
+   */
+  echoGate(beat: number, opts: { dx?: number; extraPx?: number; gateH?: number; diaH?: number } = {}): this {
+    const diaX = Math.round(this.X(beat) + (opts.dx ?? 0));
+    const gateX = Math.round(diaX + ECHO_DELAY * RUN_SPEED + (opts.extraPx ?? 96));
+    const gateH = opts.gateH ?? 236;
+    this.diapasons.push({ x: diaX, y: GROUND_Y - (opts.diaH ?? 26), r: 20 });
+    this.echoGates.push({ x: gateX, y: GROUND_Y - gateH, w: 22, h: gateH });
+    return this;
+  }
+
+  /** Boss attack: a rhythmic pillar of light striking the floor on `beat`. */
+  bossStrike(beat: number, opts: { dx?: number; w?: number; h?: number; activeBeats?: number; lead?: number; jump?: boolean } = {}): this {
+    const w = opts.w ?? 46;
+    const h = opts.h ?? 82;
+    const x = Math.round(this.X(beat) + (opts.dx ?? 0) - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    this.bossAttacks.push({ id: this.nextId++, kind: 'strike', x, y: GROUND_Y - h, w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats });
+    if (opts.jump !== false) this.cues.push({ x: x + w / 2 - (opts.lead ?? 132), type: 'jump' });
+    return this;
+  }
+
+  /** Boss attack: a low black note that must be jumped over on `beat`. */
+  bossNote(beat: number, opts: { dx?: number; height?: number; radius?: number; activeBeats?: number; lead?: number; jump?: boolean } = {}): this {
+    const r = opts.radius ?? 22;
+    const height = opts.height ?? 58;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const yC = GROUND_Y - height;
+    const activeBeats = opts.activeBeats ?? 0.9;
+    this.bossAttacks.push({ id: this.nextId++, kind: 'note', x: Math.round(xC - r), y: Math.round(yC - r), w: r * 2, h: r * 2, tellBeat: beat - 4, hitBeat: beat, activeBeats });
+    if (opts.jump !== false) this.cues.push({ x: xC - (opts.lead ?? 150), type: 'jump' });
+    return this;
+  }
+
   // ---------------------------------------------------------------- build
 
   private floorIntervals(): BeatRange[] {
@@ -487,6 +558,9 @@ export class LevelBuilder {
       checkpoint: this.checkpointSpec,
       cues,
       generated: this.meta.generated,
+      ...(this.inkWalls.length ? { inkWalls: this.inkWalls } : {}),
+      ...(this.diapasons.length ? { diapasons: this.diapasons, echoGates: this.echoGates } : {}),
+      ...(this.bossSpec ? { boss: this.bossSpec, bossAttacks: this.bossAttacks } : {}),
     };
   }
 }

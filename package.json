@@ -1,7 +1,7 @@
 {
   "name": "velum-gd",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "VELUM — a hand-crafted rhythmic platformer through impossible architectures.",
   "license": "MIT",
@@ -11,7 +11,8 @@
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/e2e.mjs"
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:perf": "node scripts/perf.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.2.8",

@@ -69,6 +69,7 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
       jumpPressed: false,
       dashPressed: false,
       phasePressed: false,
+      rewritePressed: false,
       slowHeld: false,
     };
 
@@ -102,6 +103,10 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
         if (p.phase !== (c.value ?? 0)) {
           inp.phasePressed = true;
         }
+        cueIndex++;
+        progressed = true;
+      } else if (c.type === 'rewrite') {
+        inp.rewritePressed = true;
         cueIndex++;
         progressed = true;
       }

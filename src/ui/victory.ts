@@ -185,6 +185,84 @@ export function drawVictory(canvas: HTMLCanvasElement, victoryId: string, timeMs
       const rad = (60 + phase * 190) * unit;
       drawPetal(cx + Math.cos(a) * rad * 1.35, cy + Math.sin(a) * rad * 0.62, (8 - phase * 4) * unit, a + 1.1, i % 2 === 0 ? look.paletteAccent : look.paletteAccent2, (1 - phase) * 0.8);
     }
+  } else if (id === 'rideau') {
+    // Lever de Rideau: curtains part on golden confetti and footlights.
+    const opening = success ? 0.55 + 0.45 * (0.5 - 0.5 * Math.cos(t * 0.9)) : 0.2;
+    // Spotlight cone.
+    const cone = ctx.createLinearGradient(0, 0, 0, cssH);
+    cone.addColorStop(0, rgba('#ffe6a8', 0.42));
+    cone.addColorStop(1, rgba('#ffc76a', 0));
+    ctx.fillStyle = cone;
+    ctx.beginPath();
+    ctx.moveTo(cx - 26 * unit, 0);
+    ctx.lineTo(cx + 26 * unit, 0);
+    ctx.lineTo(cx + (130 + 26 * Math.sin(t)) * unit, cssH);
+    ctx.lineTo(cx - (130 + 26 * Math.sin(t)) * unit, cssH);
+    ctx.closePath();
+    ctx.fill();
+    // Confetti drifting down.
+    for (let i = 0; i < 44; i++) {
+      const phase = (t * (0.22 + (i % 5) * 0.035) + i * 0.173) % 1;
+      const x = cx + Math.sin(i * 12.3) * cssW * 0.42 + Math.sin(t + i) * 10 * unit;
+      const y = phase * cssH;
+      const col = ['#ffd36a', '#ff5e86', '#7ad7ff', '#fff3d6'][i % 4];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * (2 + (i % 3)) + i);
+      ctx.fillStyle = rgba(col, 0.85 * Math.sin(phase * Math.PI));
+      ctx.fillRect(-3.5 * unit, -1.6 * unit, 7 * unit, 3.2 * unit);
+      ctx.restore();
+    }
+    // Footlights along the stage edge.
+    for (let i = 0; i < 9; i++) {
+      const x = cx + (i - 4) * 42 * unit;
+      const glow = ctx.createRadialGradient(x, cssH - 10 * unit, 1, x, cssH - 10 * unit, 24 * unit);
+      glow.addColorStop(0, rgba('#ffe6a8', 0.7));
+      glow.addColorStop(1, rgba('#ffc76a', 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, cssH - 10 * unit, 24 * unit, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Heavy velvet curtains, left and right (drawn opaque, then back to additive).
+    ctx.globalCompositeOperation = 'source-over';
+    const gap = (0.05 + opening * 0.36) * cssW;
+    for (const side of [0, 1]) {
+      ctx.save();
+      if (side === 1) {
+        ctx.translate(cssW, 0);
+        ctx.scale(-1, 1);
+      }
+      const edge = Math.max(30 * unit, cx - gap);
+      const grad = ctx.createLinearGradient(0, 0, edge, 0);
+      grad.addColorStop(0, '#4a1226');
+      grad.addColorStop(0.55, '#b02a44');
+      grad.addColorStop(1, '#ff5e86');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(edge, 0);
+      ctx.quadraticCurveTo(edge - 26 * unit, cssH * 0.5, edge + 12 * unit, cssH);
+      ctx.lineTo(0, cssH);
+      ctx.closePath();
+      ctx.fill();
+      for (let k = 1; k < 4; k++) {
+        ctx.strokeStyle = rgba('#3a0d1e', 0.38);
+        ctx.lineWidth = 2 * unit;
+        ctx.beginPath();
+        ctx.moveTo(edge * (1 - k / 4), 0);
+        ctx.quadraticCurveTo(edge * (1 - k / 4) - 18 * unit, cssH * 0.5, edge * (1 - k / 4) * 0.35 + 6 * unit, cssH);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#ffd36a';
+      ctx.lineWidth = 3 * unit;
+      ctx.beginPath();
+      ctx.moveTo(edge - 8 * unit, cssH * 0.3);
+      ctx.lineTo(edge - 8 * unit, cssH * 0.3 + 18 * unit);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = 'lighter';
   } else {
     // Éclosion (default): petals of light opening around the threshold.
     const count = 18;

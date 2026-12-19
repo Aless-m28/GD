@@ -12,11 +12,11 @@ import {
 import { DIFFICULTIES } from '../src/game/types';
 
 describe('contenu original : musiques, mondes et thèmes', () => {
-  it('compte 24 pistes synthétisées, toutes complètes et valides', () => {
-    // 1 thème de menu + 21 niveaux + 1 Endless + 1 Rituel du jour.
-    expect(TRACK_IDS).toHaveLength(24);
+  it('compte 33 pistes synthétisées, toutes complètes et valides', () => {
+    // 1 thème de menu + 27 niveaux + 3 boss + 1 Endless + 1 Rituel du jour.
+    expect(TRACK_IDS).toHaveLength(33);
     const allowedWave = ['sine', 'triangle', 'sawtooth', 'square'];
-    const allowedDrums = ['dawn', 'garden', 'library', 'clock', 'zenith', 'menu'];
+    const allowedDrums = ['dawn', 'garden', 'library', 'clock', 'zenith', 'menu', 'theatre', 'boss'];
     for (const id of TRACK_IDS) {
       const t = TRACKS[id];
       expect(t.id, id).toBe(id);
@@ -46,9 +46,9 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     expect(trackFor('inconnue').id).toBe('vestibule');
   });
 
-  it('utilise 21 pistes distinctes pour les 21 niveaux, plus le menu, l’endless et le journal', () => {
+  it('utilise 27 pistes distinctes pour les 27 niveaux, plus le menu, l’endless et le journal', () => {
     const campaignTracks = new Set(CAMPAIGN_LEVELS.map((l) => l.trackId));
-    expect(campaignTracks.size).toBe(21);
+    expect(campaignTracks.size).toBe(27);
     expect(campaignTracks.has('vestibule')).toBe(false);
     expect(campaignTracks.has('endless')).toBe(false);
     expect(campaignTracks.has('journal')).toBe(false);
@@ -59,26 +59,31 @@ describe('contenu original : musiques, mondes et thèmes', () => {
 
   it('les morceaux de la campagne suivent une montée de tempo cohérente', () => {
     // Le tempo monte à l'intérieur de chaque monde et d'un monde au suivant.
-    for (let w = 0; w < 5; w++) {
+    for (let w = 0; w < 6; w++) {
       const bpms = CAMPAIGN_LEVELS.filter((l) => l.world === w).map((l) => l.bpm);
+      expect(bpms.length, `monde ${w}`).toBeGreaterThan(0);
       for (let i = 1; i < bpms.length; i++) expect(bpms[i], `monde ${w}`).toBeGreaterThanOrEqual(bpms[i - 1]);
     }
+    // Les cinq premiers mondes montent d'un monde au suivant ; le Théâtre ouvre un nouvel acte.
     const worldFirst = [0, 1, 2, 3, 4].map((w) => CAMPAIGN_LEVELS.find((l) => l.world === w)!.bpm);
     for (let i = 1; i < worldFirst.length; i++) expect(worldFirst[i]).toBeGreaterThan(worldFirst[i - 1]);
     expect(worldFirst[0]).toBeGreaterThanOrEqual(90);
     expect(worldFirst[4]).toBeGreaterThanOrEqual(140);
+    const theatreBpms = CAMPAIGN_LEVELS.filter((l) => l.world === 5).map((l) => l.bpm);
+    expect(theatreBpms[0]).toBeGreaterThanOrEqual(126);
+    expect(theatreBpms[theatreBpms.length - 1]).toBeGreaterThanOrEqual(160);
   });
 
-  it('décrit cinq mondes avec une identité visuelle et sonore propre', () => {
-    expect(WORLDS).toHaveLength(5);
-    expect(new Set(WORLDS.map((w) => w.name)).size).toBe(5);
-    expect(new Set(WORLDS.map((w) => w.art)).size).toBe(5);
-    expect(new Set(WORLDS.map((w) => w.sky[0])).size).toBe(5);
-    const arts = ['dawn', 'garden', 'library', 'clock', 'zenith'];
+  it('décrit six mondes avec une identité visuelle et sonore propre', () => {
+    expect(WORLDS).toHaveLength(6);
+    expect(new Set(WORLDS.map((w) => w.name)).size).toBe(6);
+    expect(new Set(WORLDS.map((w) => w.art)).size).toBe(6);
+    expect(new Set(WORLDS.map((w) => w.sky[0])).size).toBe(6);
+    const arts = ['dawn', 'garden', 'library', 'clock', 'zenith', 'theatre'];
     WORLDS.forEach((w, i) => {
       expect(w.id).toBe(i);
       expect(w.art).toBe(arts[i]);
-      expect(w.roman).toBe(['I', 'II', 'III', 'IV', 'V'][i]);
+      expect(w.roman).toBe(['I', 'II', 'III', 'IV', 'V', 'VI'][i]);
       expect(w.tagline.length).toBeGreaterThan(10);
       expect(w.blurb.length).toBeGreaterThan(40);
       expect(w.music.length).toBeGreaterThan(10);
@@ -87,24 +92,32 @@ describe('contenu original : musiques, mondes et thèmes', () => {
         expect(c, `${w.name}: ${c}`).toMatch(/^#[0-9a-f]{6}$/i);
       }
       // Les couleurs du joueur ne sont pas celles d'un autre monde.
-      expect(w.player + w.playerGlow).not.toBe(WORLDS[(i + 1) % 5].player + WORLDS[(i + 1) % 5].playerGlow);
+      expect(w.player + w.playerGlow).not.toBe(WORLDS[(i + 1) % 6].player + WORLDS[(i + 1) % 6].playerGlow);
     });
-    expect(themeForWorld(99).id).toBe(4);
+    expect(themeForWorld(99).id).toBe(5);
     expect(themeForWorld(-5).id).toBe(0);
   });
 
-  it('les niveaux couvrent les cinq mondes et toutes les mécaniques', () => {
-    for (let w = 0; w < 5; w++) expect(CAMPAIGN_LEVELS.some((l) => l.world === w)).toBe(true);
+  it('les niveaux couvrent les six mondes et toutes les mécaniques', () => {
+    for (let w = 0; w < 6; w++) expect(CAMPAIGN_LEVELS.some((l) => l.world === w)).toBe(true);
     const all = new Set(CAMPAIGN_LEVELS.flatMap((l) => l.mechanics));
-    for (const m of ['jump', 'double', 'dash', 'phase', 'gravity', 'temp', 'updraft', 'bloom', 'chrono']) {
+    for (const m of ['jump', 'double', 'dash', 'phase', 'gravity', 'temp', 'updraft', 'bloom', 'chrono', 'rewrite', 'echo']) {
       expect(all.has(m as never), m).toBe(true);
     }
     // Le tout premier niveau n'introduit que les bases ; les mécaniques arrivent progressivement.
     const first = CAMPAIGN_LEVELS[0];
     expect(first.mechanics).not.toContain('chrono');
+    expect(first.mechanics).not.toContain('rewrite');
     expect(first.mechanics.length).toBeLessThan(9);
-    // Le dernier niveau mobilise toutes les mécaniques.
-    expect(CAMPAIGN_LEVELS[20].mechanics.length).toBe(9);
+    // Le dernier niveau mobilise toutes les mécaniques du jeu.
+    const last = CAMPAIGN_LEVELS[CAMPAIGN_LEVELS.length - 1];
+    for (const m of all) expect(last.mechanics, m).toContain(m);
+    // Les mécaniques nouvelles arrivent progressivement dans le Théâtre : la Rature avant l'Écho.
+    const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
+    const firstRewrite = theatre.findIndex((l) => l.mechanics.includes('rewrite'));
+    const firstEcho = theatre.findIndex((l) => l.mechanics.includes('echo'));
+    expect(firstRewrite).toBe(0);
+    expect(firstEcho).toBeGreaterThan(0);
   });
 
   it('les difficultés de campagne sont toutes représentées', () => {
@@ -117,8 +130,8 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     const cats = Object.keys(CATEGORY_LABEL) as CosmeticCategory[];
     expect(cats).toHaveLength(5);
     for (const c of cats) expect(COSMETICS.filter((x) => x.category === c).length, c).toBeGreaterThanOrEqual(4);
-    expect(ACHIEVEMENTS.length).toBe(30);
-    expect(COSMETICS.length).toBe(26);
+    expect(ACHIEVEMENTS.length).toBe(41);
+    expect(COSMETICS.length).toBe(36);
     expect(CHALLENGES.length).toBe(8);
   });
 });

@@ -2,9 +2,11 @@
 // produces a portable JSON envelope. Every commit function is pure and
 // deterministic, which keeps it easy to test in Node.
 
+import { BOSSES, getBoss } from './bosses';
 import { CAMPAIGN_LEVELS, getLevel } from './levels';
 import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
 import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
+import { STORY_MAP } from './story';
 import { Difficulty, GameMode, Level, RunResult, RunState } from './types';
 import { starsFor } from './sim';
 
@@ -49,6 +51,15 @@ export interface DailyRecord {
   score: number;
 }
 
+/** Boss record: a Guardian stays defeated once its three seals are broken. */
+export interface BossRecord {
+  defeated: boolean;
+  bestTime: number | null;
+  completions: number;
+  deaths: number;
+  bestAccuracy: number;
+}
+
 export interface Settings {
   music: number;
   sfx: number;
@@ -80,6 +91,12 @@ export interface StatsData {
   timeAttackRuns: number;
   challengeRuns: number;
   dailyRuns: number;
+  // ── v1.1
+  rewrites: number;
+  echos: number;
+  erased: number;
+  mirrorRuns: number;
+  bossRuns: number;
 }
 
 export interface SaveData {
@@ -96,6 +113,12 @@ export interface SaveData {
   daily: Record<string, DailyRecord>;
   endless: { bestDistance: number; bestScore: number };
   settings: Settings;
+  /** Mode Miroir records, keyed by the original campaign level id. */
+  mirror: Record<string, LevelRecord>;
+  /** Boss records, keyed by boss id. */
+  bosses: Record<string, BossRecord>;
+  /** Story fragments already read. */
+  storyRead: string[];
 }
 
 export const SAVE_KEY = 'velum.save.v1';
@@ -135,6 +158,11 @@ export function defaultSave(): SaveData {
       timeAttackRuns: 0,
       challengeRuns: 0,
       dailyRuns: 0,
+      rewrites: 0,
+      echos: 0,
+      erased: 0,
+      mirrorRuns: 0,
+      bossRuns: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -143,6 +171,9 @@ export function defaultSave(): SaveData {
     challenges: {},
     daily: {},
     endless: { bestDistance: 0, bestScore: 0 },
+    mirror: {},
+    bosses: {},
+    storyRead: [],
     settings: {
       music: 0.65,
       sfx: 0.8,
@@ -172,6 +203,23 @@ function bool(v: unknown, fallback: boolean): boolean {
 
 const VALID_LEVEL_IDS = new Set(CAMPAIGN_LEVELS.map((l) => l.id));
 const VALID_CHALLENGE_IDS = new Set(CHALLENGES.map((c) => c.id));
+const VALID_BOSS_IDS = new Set(BOSSES.map((b) => b.id));
+
+function normalizeLevelRecord(value: Record<string, unknown>): LevelRecord {
+  return {
+    completed: bool(value.completed, false),
+    bestPercent: num(value.bestPercent, 0, 0, 100),
+    stars: Math.floor(num(value.stars, 0, 0, 3)),
+    fragmentsMask: Math.floor(num(value.fragmentsMask, 0, 0, 7)),
+    bestScore: num(value.bestScore, 0, 0, 10_000_000),
+    bestTime: value.bestTime === null || value.bestTime === undefined ? null : num(value.bestTime, 0, 0.01, 100000),
+    bestAccuracy: num(value.bestAccuracy, 0, 0, 100),
+    maxCombo: Math.floor(num(value.maxCombo, 0, 0, 100000)),
+    completions: Math.floor(num(value.completions, 0, 0, 100000)),
+    deaths: Math.floor(num(value.deaths, 0, 0, 10_000_000)),
+    perfect: bool(value.perfect, false),
+  };
+}
 
 /** Validate and merge an unknown object onto a fresh save. */
 export function normalizeSave(raw: unknown): SaveData {
@@ -184,19 +232,7 @@ export function normalizeSave(raw: unknown): SaveData {
   if (isObj(src.levels)) {
     for (const [id, value] of Object.entries(src.levels)) {
       if (!VALID_LEVEL_IDS.has(id) || !isObj(value)) continue;
-      base.levels[id] = {
-        completed: bool(value.completed, false),
-        bestPercent: num(value.bestPercent, 0, 0, 100),
-        stars: Math.floor(num(value.stars, 0, 0, 3)),
-        fragmentsMask: Math.floor(num(value.fragmentsMask, 0, 0, 7)),
-        bestScore: num(value.bestScore, 0, 0, 10_000_000),
-        bestTime: value.bestTime === null || value.bestTime === undefined ? null : num(value.bestTime, 0, 0.01, 100000),
-        bestAccuracy: num(value.bestAccuracy, 0, 0, 100),
-        maxCombo: Math.floor(num(value.maxCombo, 0, 0, 100000)),
-        completions: Math.floor(num(value.completions, 0, 0, 100000)),
-        deaths: Math.floor(num(value.deaths, 0, 0, 10_000_000)),
-        perfect: bool(value.perfect, false),
-      };
+      base.levels[id] = normalizeLevelRecord(value);
     }
   }
   if (isObj(src.stats)) {
@@ -214,7 +250,33 @@ export function normalizeSave(raw: unknown): SaveData {
       timeAttackRuns: Math.floor(num(s.timeAttackRuns, 0, 0, 1e6)),
       challengeRuns: Math.floor(num(s.challengeRuns, 0, 0, 1e6)),
       dailyRuns: Math.floor(num(s.dailyRuns, 0, 0, 1e6)),
+      rewrites: Math.floor(num(s.rewrites, 0, 0, 1e9)),
+      echos: Math.floor(num(s.echos, 0, 0, 1e9)),
+      erased: Math.floor(num(s.erased, 0, 0, 1e9)),
+      mirrorRuns: Math.floor(num(s.mirrorRuns, 0, 0, 1e6)),
+      bossRuns: Math.floor(num(s.bossRuns, 0, 0, 1e6)),
     };
+  }
+  if (isObj(src.mirror)) {
+    for (const [id, value] of Object.entries(src.mirror)) {
+      if (!VALID_LEVEL_IDS.has(id) || !isObj(value)) continue;
+      base.mirror[id] = normalizeLevelRecord(value);
+    }
+  }
+  if (isObj(src.bosses)) {
+    for (const [id, value] of Object.entries(src.bosses)) {
+      if (!VALID_BOSS_IDS.has(id) || !isObj(value)) continue;
+      base.bosses[id] = {
+        defeated: bool(value.defeated, false),
+        bestTime: value.bestTime === null || value.bestTime === undefined ? null : num(value.bestTime, 0, 0.01, 100000),
+        completions: Math.floor(num(value.completions, 0, 0, 100000)),
+        deaths: Math.floor(num(value.deaths, 0, 0, 10_000_000)),
+        bestAccuracy: num(value.bestAccuracy, 0, 0, 100),
+      };
+    }
+  }
+  if (Array.isArray(src.storyRead)) {
+    base.storyRead = Array.from(new Set(src.storyRead.filter((x): x is string => typeof x === 'string' && Boolean(STORY_MAP[x]))));
   }
   if (isObj(src.achievements)) {
     for (const [id, ts] of Object.entries(src.achievements)) {
@@ -449,6 +511,9 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.phases += state.phaseChanges;
   st.chronoSeconds += state.chronoSeconds;
   st.bounces += state.bounces;
+  st.rewrites += state.rewrites;
+  st.echos += state.echoTriggers;
+  st.erased += state.inkErased;
 }
 
 export interface CommitOutcome {
@@ -496,6 +561,101 @@ export function commitCampaign(save: SaveData, level: Level, state: RunState, re
   save.levels[level.id] = rec;
   const sync = syncUnlocks(save);
   return { sync, newRecord, improved, starsGained, newShards };
+}
+
+/** Mode Miroir: same star rules as the campaign, stored in their own table. */
+export function commitMirror(save: SaveData, level: Level, state: RunState, result: RunResult): CommitOutcome & { firstClear: boolean } {
+  const prev = save.mirror[level.id] ?? emptyLevelRecord();
+  const rec = { ...prev };
+  addCommonStats(save, state);
+  save.stats.mirrorRuns += 1;
+  rec.bestPercent = Math.max(prev.bestPercent, Math.min(100, state.bestProgress));
+  rec.maxCombo = Math.max(prev.maxCombo, state.maxCombo);
+  rec.deaths += state.deaths;
+  let starsGained = 0;
+  let newShards = 0;
+  let improved = false;
+  let newRecord = false;
+  if (result.finished) {
+    const firstClear = !prev.completed;
+    rec.completed = true;
+    rec.bestPercent = 100;
+    rec.completions += 1;
+    const mask = maskFromShards(result.shards);
+    const freshMask = mask & ~prev.fragmentsMask;
+    newShards = (freshMask & 1 ? 1 : 0) + (freshMask & 2 ? 1 : 0) + (freshMask & 4 ? 1 : 0);
+    rec.fragmentsMask = prev.fragmentsMask | mask;
+    const newStars = Math.max(prev.stars, result.stars);
+    rec.stars = newStars;
+    starsGained = newStars - prev.stars;
+    rec.perfect = prev.perfect || result.perfect;
+    if (result.score > prev.bestScore) {
+      rec.bestScore = result.score;
+      improved = true;
+      newRecord = true;
+    }
+    if (prev.bestTime === null || result.time < prev.bestTime) {
+      if (prev.bestTime !== null) newRecord = true;
+      rec.bestTime = Math.round(result.time * 100) / 100;
+    }
+    rec.bestAccuracy = Math.max(prev.bestAccuracy, result.accuracy);
+    save.mirror[level.id] = rec;
+    const sync = syncUnlocks(save);
+    return { sync, newRecord, improved, starsGained, newShards, firstClear };
+  }
+  save.mirror[level.id] = rec;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord, improved, starsGained, newShards, firstClear: false };
+}
+
+/** Boss levels: the three seals broken = the Guardian is defeated. */
+export function commitBoss(
+  save: SaveData,
+  bossId: string,
+  state: RunState,
+  result: RunResult,
+): CommitOutcome & { defeated: boolean; firstDefeat: boolean } {
+  const prev = save.bosses[bossId] ?? { defeated: false, bestTime: null, completions: 0, deaths: 0, bestAccuracy: 0 };
+  const rec = { ...prev };
+  addCommonStats(save, state);
+  save.stats.bossRuns += 1;
+  rec.deaths += state.deaths;
+  const firstDefeat = result.finished && !prev.defeated;
+  if (result.finished) {
+    rec.defeated = true;
+    rec.completions += 1;
+    if (rec.bestTime === null || result.time < rec.bestTime) rec.bestTime = Math.round(result.time * 100) / 100;
+    rec.bestAccuracy = Math.max(rec.bestAccuracy, result.accuracy);
+  }
+  save.bosses[bossId] = rec;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: firstDefeat, improved: result.finished, starsGained: 0, newShards: 0, defeated: Boolean(result.finished), firstDefeat };
+}
+
+/** Mark a story fragment as read (returns true if it was new). */
+export function markStoryRead(save: SaveData, fragmentId: string): boolean {
+  if (!STORY_MAP[fragmentId]) return false;
+  if (save.storyRead.includes(fragmentId)) return false;
+  save.storyRead.push(fragmentId);
+  syncUnlocks(save);
+  return true;
+}
+
+/** A Guardian opens once the previous one has fallen (the first needs level 24). */
+export function isBossUnlocked(save: SaveData, bossId: string): boolean {
+  const boss = getBoss(bossId);
+  if (!boss) return false;
+  if (boss.order === 0) return Boolean(save.levels['l24']?.completed);
+  const prev = BOSSES[boss.order - 1];
+  return Boolean(prev && save.bosses[prev.id]?.defeated);
+}
+
+export function mirrorCompletedCount(save: SaveData): number {
+  return CAMPAIGN_LEVELS.filter((l) => save.mirror[l.id]?.completed).length;
+}
+
+export function bossesDefeatedCount(save: SaveData): number {
+  return BOSSES.filter((b) => save.bosses[b.id]?.defeated).length;
 }
 
 export function commitTimeAttack(

@@ -10,11 +10,15 @@ import {
   CATEGORY_LABEL,
   CosmeticCategory,
   achievementProgress,
+  chronoWorlds,
   cosmeticsByCategory,
   dailyStreakFrom,
   makeContext,
   syncUnlocks,
 } from '../src/game/progression';
+import { BOSSES, getBoss } from '../src/game/bosses';
+import { STORY } from '../src/game/story';
+import { mirrorLevel } from '../src/game/mirror';
 import {
   KVStorage,
   SAVE_KEY,
@@ -386,18 +390,18 @@ describe('modes : records et statistiques', () => {
 });
 
 describe('succès et cosmétiques', () => {
-  it('compte 30 succès uniques et 26 cosmétiques répartis en 5 catégories', () => {
-    expect(ACHIEVEMENTS).toHaveLength(30);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(30);
-    expect(COSMETICS).toHaveLength(26);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(26);
+  it('compte 41 succès uniques et 36 cosmétiques répartis en 5 catégories', () => {
+    expect(ACHIEVEMENTS).toHaveLength(41);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(41);
+    expect(COSMETICS).toHaveLength(36);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(36);
     const cats: CosmeticCategory[] = ['skin', 'trail', 'particles', 'palette', 'victory'];
     for (const c of cats) expect(cosmeticsByCategory(c).length).toBeGreaterThanOrEqual(4);
-    expect(cosmeticsByCategory('skin')).toHaveLength(8);
-    expect(cosmeticsByCategory('trail')).toHaveLength(5);
-    expect(cosmeticsByCategory('particles')).toHaveLength(4);
-    expect(cosmeticsByCategory('palette')).toHaveLength(5);
-    expect(cosmeticsByCategory('victory')).toHaveLength(4);
+    expect(cosmeticsByCategory('skin')).toHaveLength(11);
+    expect(cosmeticsByCategory('trail')).toHaveLength(7);
+    expect(cosmeticsByCategory('particles')).toHaveLength(6);
+    expect(cosmeticsByCategory('palette')).toHaveLength(7);
+    expect(cosmeticsByCategory('victory')).toHaveLength(5);
     for (const c of COSMETICS) {
       expect(CATEGORY_LABEL[c.category]).toBeTruthy();
       expect(c.requirement.length).toBeGreaterThan(3);
@@ -431,6 +435,14 @@ describe('succès et cosmétiques', () => {
     for (const day of ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19']) {
       full.daily[day] = { completed: true, bestTime: 40, score: 1000 };
     }
+    // v1.1 : Miroir, Gardiens, Ratures/Échos et Récit.
+    for (const level of CAMPAIGN_LEVELS) full.mirror[level.id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7, perfect: true, bestPercent: 100, bestAccuracy: 95, maxCombo: 20 };
+    for (const b of BOSSES) full.bosses[b.id] = { defeated: true, bestTime: 60, completions: 1, deaths: 2, bestAccuracy: 95 };
+    full.storyRead = STORY.map((f) => f.id);
+    full.stats.rewrites = 20;
+    full.stats.echos = 20;
+    full.stats.mirrorRuns = 27;
+    full.stats.bossRuns = 3;
     const ctx = makeContext(full);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(full);

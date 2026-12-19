@@ -1,0 +1,209 @@
+// The three musical bosses of the Théâtre des Heures. Each boss is a linear
+// arena with three phases (three health steps). Attacks are rhythmic: pillars
+// of light ("strikes") and low black notes ("notes"), telegraphed one full
+// measure before they hit, with measures that change pattern every four beats.
+// Dying restarts the current phase only.
+
+import { LevelBuilder, LevelMeta } from './builder';
+import { Level } from './types';
+
+export interface BossDef {
+  id: string;
+  order: number;
+  name: string;
+  epithet: string;
+  blurb: string;
+  unlockHint: string;
+  /** Accent colours used by the boss tab and the HUD. */
+  accent: string;
+  accent2: string;
+  level: Level;
+}
+
+function makeBoss(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
+  const b = new LevelBuilder(meta);
+  author(b);
+  return b.build();
+}
+
+/**
+ * Play 4/4 measures of boss attacks starting at `from` (one measure = 4 beats).
+ * `patterns` is a list of 8-character strings (one character per eighth note):
+ *   S = pillar of light (ground strike, must be jumped)
+ *   N = low black note (must be jumped)
+ *   . = rest
+ * Attacks are always at least two beats apart so a single jump always clears
+ * one and lands before the next telegraph.
+ */
+function measures(b: LevelBuilder, from: number, to: number, patterns: string[]): void {
+  let beat = from;
+  let i = 0;
+  while (beat + 4 <= to + 0.001) {
+    const pat = patterns[i % patterns.length];
+    for (let k = 0; k < pat.length; k++) {
+      const ch = pat[k];
+      if (ch !== 'S' && ch !== 'N') continue;
+      const hit = beat + k * 0.5;
+      if (hit > to) continue;
+      if (ch === 'S') b.bossStrike(hit);
+      else b.bossNote(hit);
+    }
+    beat += 4;
+    i++;
+  }
+}
+
+// ────────────────────────────────────────────────────────────── Boss 1
+
+const BOSS1_META: LevelMeta = {
+  id: 'boss1',
+  index: 21,
+  world: 5,
+  name: 'Le Métronome',
+  subtitle: 'Premier Gardien des Heures. Il compte chaque seconde à voix haute.',
+  difficulty: 'Expert',
+  bpm: 150,
+  lengthBeats: 106,
+  trackId: 'boss_metronome',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss1Level = makeBoss(BOSS1_META, (b) => {
+  b.setBoss({
+    id: 'boss1',
+    order: 0,
+    name: 'Le Métronome',
+    epithet: 'Premier Gardien des Heures',
+    palette: ['#ffd36a', '#ff8a5c', '#fff3d6'],
+    phases: [
+      { startBeat: 0, coreBeat: 34, label: 'I. Andante' },
+      { startBeat: 36, coreBeat: 70, label: 'II. Allegro' },
+      { startBeat: 72, coreBeat: 100, label: 'III. Presto' },
+    ],
+  });
+  b.hint(0.8, 'Frappe les trois sceaux du Métronome. Ses colonnes de lumière et ses notes noires s’annoncent une mesure à l’avance : saute au bon moment.', 'Saut · Rythme');
+  // Phase 0 — one attack every two beats, answer-and-call.
+  measures(b, 6, 32, ['S.......', 'N.......', 'S.......', 'N...S...']);
+  // Phase 1 — the measure alternates pillars and notes.
+  measures(b, 40, 68, ['S...S...', 'N...N...', 'S...N...', 'N...S...']);
+  // Phase 2 — faster dialogue, still fair.
+  measures(b, 76, 98, ['S...S...', 'N...N...', 'S...N...', 'N...S...', 'N...S...']);
+});
+
+// ────────────────────────────────────────────────────────────── Boss 2
+
+const BOSS2_META: LevelMeta = {
+  id: 'boss2',
+  index: 22,
+  world: 5,
+  name: 'La Cantatrice des Cendres',
+  subtitle: 'Deuxième Gardienne. Sa voix brûle les mesures et rallume les cendres.',
+  difficulty: 'Expert',
+  bpm: 142,
+  lengthBeats: 110,
+  trackId: 'boss_cantatrice',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss2Level = makeBoss(BOSS2_META, (b) => {
+  b.setBoss({
+    id: 'boss2',
+    order: 1,
+    name: 'La Cantatrice des Cendres',
+    epithet: 'Deuxième Gardienne des Heures',
+    palette: ['#ff7a8c', '#b0305a', '#ffe0d0'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. Le Chant des Cendres' },
+      { startBeat: 38, coreBeat: 72, label: 'II. L’Air Brûlant' },
+      { startBeat: 74, coreBeat: 102, label: 'III. Le Grand Trille' },
+    ],
+  });
+  b.hint(0.8, 'La Cantatrice respire entre ses mesures : chaque temps fort est une attaque, chaque silence une invitation à sauter.', 'Saut · Rythme');
+  // Phase 0 — sparse, singable.
+  measures(b, 6, 34, ['N.......', 'S.......', 'S...N...', 'N.......']);
+  // Phase 1 — long trills of alternating pillars and notes.
+  measures(b, 42, 70, ['S...S...', 'N...N...', 'S...N...', 'N...S...']);
+  // Phase 2 — syncopated answers, still two beats apart.
+  measures(b, 78, 100, ['S...S...', 'N...S...', 'S...N...', 'N...N...', 'S...N...']);
+});
+
+// ────────────────────────────────────────────────────────────── Boss 3
+
+const BOSS3_META: LevelMeta = {
+  id: 'boss3',
+  index: 23,
+  world: 5,
+  name: 'L’Horloger Noir',
+  subtitle: 'Dernier Gardien. Il remonte le temps à rebours, une seconde à la fois.',
+  difficulty: 'Master',
+  bpm: 160,
+  lengthBeats: 116,
+  trackId: 'boss_horloger',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss3Level = makeBoss(BOSS3_META, (b) => {
+  b.setBoss({
+    id: 'boss3',
+    order: 2,
+    name: 'L’Horloger Noir',
+    epithet: 'Dernier Gardien des Heures',
+    palette: ['#7ad7ff', '#6a5ae0', '#ffe6a8'],
+    phases: [
+      { startBeat: 0, coreBeat: 38, label: 'I. Les Aiguilles' },
+      { startBeat: 40, coreBeat: 78, label: 'II. Le Contretemps' },
+      { startBeat: 80, coreBeat: 108, label: 'III. La Dernière Seconde' },
+    ],
+  });
+  b.hint(0.8, 'L’Horloger Noir frappe plus vite que le temps : lis la teinte au sol, saute à la première lueur, et ne cours jamais avant ton écho.', 'Saut · Rythme');
+  // Phase 0 — alternating answers.
+  measures(b, 6, 36, ['S.......', 'N.......', 'S...N...', 'N...S...']);
+  // Phase 1 — every measure has two attacks; a rest measure every fourth bar.
+  measures(b, 44, 76, ['S...S...', 'N...N...', 'S...N...', 'N...S...', '........']);
+  // Phase 2 — the final hour: dense, driving, still legal (two beats apart).
+  measures(b, 84, 106, ['S...S...', 'N...N...', 'S...N...', 'N...S...', 'N...S...', 'S...N...']);
+});
+
+export const BOSSES: BossDef[] = [
+  {
+    id: 'boss1',
+    order: 0,
+    name: 'Le Métronome',
+    epithet: 'Premier Gardien des Heures',
+    blurb: 'Trois mesures, trois paliers. Ses colonnes de lumière tombent sur le temps ; ses notes noires roulent juste au-dessus du sol.',
+    unlockHint: 'Terminer « La Scène Avance » (niveau 24)',
+    accent: '#ffd36a',
+    accent2: '#ff8a5c',
+    level: boss1Level,
+  },
+  {
+    id: 'boss2',
+    order: 1,
+    name: 'La Cantatrice des Cendres',
+    epithet: 'Deuxième Gardienne des Heures',
+    blurb: 'Sa voix alterne le chant et le silence. Chaque mesure change de phrase : écoute-la avant de sauter.',
+    unlockHint: 'Vaincre Le Métronome',
+    accent: '#ff7a8c',
+    accent2: '#b0305a',
+    level: boss2Level,
+  },
+  {
+    id: 'boss3',
+    order: 2,
+    name: 'L’Horloger Noir',
+    epithet: 'Dernier Gardien des Heures',
+    blurb: 'Le dernier gardien compte à rebours. Trois paliers, une cadence implacable, et une dernière seconde à lui voler.',
+    unlockHint: 'Vaincre La Cantatrice des Cendres',
+    accent: '#7ad7ff',
+    accent2: '#6a5ae0',
+    level: boss3Level,
+  },
+];
+
+export function getBoss(id: string): BossDef | undefined {
+  return BOSSES.find((b) => b.id === id);
+}
+
+export function bossByLevelId(levelId: string): BossDef | undefined {
+  return BOSSES.find((b) => b.level.id === levelId);
+}

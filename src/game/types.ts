@@ -30,6 +30,14 @@ export const CHRONO_DRAIN = 34;
 export const CHRONO_REGEN = 5.5;
 export const CHRONO_SCALE = 0.45;
 export const UPDRIFT_CAP = 430;
+/** Delay between Lumen and its echo (seconds of real time). */
+export const ECHO_DELAY = 1.05;
+/** Delay in simulation ticks at TICK = 1/120 s. */
+export const ECHO_TICKS = 126;
+/** Recording window of the echo ring buffer. */
+export const ECHO_CAP = 144;
+/** How long a jump can be rewritten with Rature (seconds of game time). */
+export const REWRITE_WINDOW = 2.4;
 
 export type Difficulty = 'Easy' | 'Normal' | 'Hard' | 'Expert' | 'Master';
 export const DIFFICULTIES: Difficulty[] = ['Easy', 'Normal', 'Hard', 'Expert', 'Master'];
@@ -49,7 +57,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -60,9 +68,11 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   updraft: 'Courants',
   bloom: 'Fleur de rappel',
   chrono: 'Chronostase',
+  rewrite: 'Rature',
+  echo: 'Écho',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss';
 
 export interface TempSpec {
   period: number;
@@ -131,7 +141,7 @@ export interface Shard {
 
 export interface BotCue {
   x: number;
-  type: 'jump' | 'double' | 'dash' | 'phase';
+  type: 'jump' | 'double' | 'dash' | 'phase' | 'rewrite';
   value?: number;
 }
 
@@ -139,6 +149,62 @@ export interface Hint {
   beat: number;
   text: string;
   keys?: string;
+}
+
+/** A sealed wall of ink that only Rature can erase. */
+export interface InkWall {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A tuning-fork the echo must touch to open its gate. */
+export interface EchoDiapason {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** A curtain of echo, solid until the echo rings its diapason. */
+export interface EchoGate {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface BossAttack {
+  id: number;
+  kind: 'strike' | 'note';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Beat at which the telegraph starts (one full measure before the hit). */
+  tellBeat: number;
+  /** Beat at which the attack strikes. */
+  hitBeat: number;
+  /** Duration of the active window, in beats. */
+  activeBeats: number;
+}
+
+export interface BossPhase {
+  /** Beat where the phase (and its respawn anchor) begins. */
+  startBeat: number;
+  /** Beat where the player breaks one of the boss's three seals. */
+  coreBeat: number;
+  label: string;
+}
+
+export interface BossSpec {
+  id: string;
+  order: number;
+  name: string;
+  epithet: string;
+  /** Primary, secondary and glow colours used by the renderer and HUD. */
+  palette: [string, string, string];
+  phases: BossPhase[];
 }
 
 export type EndlessModifier = 'none' | 'noChrono' | 'noLeft' | 'noHud' | 'fragmentsRequired' | 'noCheckpoint';
@@ -169,6 +235,15 @@ export interface Level {
   checkpoint: { x: number; feetY: number } | null;
   cues: BotCue[];
   generated?: { kind: 'endless' | 'daily'; seed: number };
+  /** World VI mechanics (absent on older levels so their shape stays stable). */
+  inkWalls?: InkWall[];
+  diapasons?: EchoDiapason[];
+  echoGates?: EchoGate[];
+  /** Musical boss data (boss levels only). */
+  boss?: BossSpec;
+  bossAttacks?: BossAttack[];
+  /** True for a Mode Miroir run: the level data and decor are reflected. */
+  mirrored?: boolean;
 }
 
 export interface InputFrame {
@@ -178,6 +253,7 @@ export interface InputFrame {
   jumpPressed: boolean;
   dashPressed: boolean;
   phasePressed: boolean;
+  rewritePressed: boolean;
   slowHeld: boolean;
 }
 
@@ -188,6 +264,7 @@ export const EMPTY_INPUT: InputFrame = {
   jumpPressed: false,
   dashPressed: false,
   phasePressed: false,
+  rewritePressed: false,
   slowHeld: false,
 };
 
@@ -274,6 +351,28 @@ export interface RunState {
   practiceSlow: boolean;
   finishedWithoutDeath: boolean;
   paused: boolean;
+  // ── Rature
+  /** Take-off snapshot of the last ground jump, if it can still be rewritten. */
+  lastJump: { x: number; feetY: number; time: number; phase: Phase } | null;
+  rewrites: number;
+  erasedWalls: boolean[];
+  inkErased: number;
+  // ── Écho (preallocated ring buffer: no allocation inside the step loop)
+  echoBuf: Float32Array;
+  echoHead: number;
+  echoCount: number;
+  echoX: number;
+  echoY: number;
+  echoPhase: Phase;
+  echoActive: boolean;
+  openedGates: boolean[];
+  echoTriggers: number;
+  // ── Boss
+  bossHp: number;
+  bossPhase: number;
+  bossPhaseStart: { x: number; feetY: number };
+  bossHitFlash: number;
+  bossDefeated: boolean;
 }
 
 export interface RunResult {

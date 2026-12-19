@@ -1,9 +1,11 @@
 // Achievements, cosmetics and derived progress. Everything here is earned by
 // playing: there is no currency and nothing to buy.
 
+import { BOSSES } from './bosses';
 import { CAMPAIGN_LEVELS } from './levels';
 import { CHALLENGES, dateKeyUTC } from './modes';
 import type { SaveData } from './save';
+import { STORY } from './story';
 import { DIFFICULTIES, Difficulty } from './types';
 
 export type CosmeticCategory = 'skin' | 'trail' | 'particles' | 'palette' | 'victory';
@@ -30,9 +32,9 @@ export interface ProgressContext {
   stars: number;
   fragments: number;
   perfects: number;
-  worldCompleted: [boolean, boolean, boolean, boolean, boolean];
-  worldCounts: [number, number, number, number, number];
-  worldTotals: [number, number, number, number, number];
+  worldCompleted: boolean[];
+  worldCounts: number[];
+  worldTotals: number[];
   difficultyCompleted: Record<Difficulty, number>;
   allCompleted: boolean;
   bestEndless: number;
@@ -44,9 +46,55 @@ export interface ProgressContext {
   timeAttackGold: number;
   levelsWithAccuracy90: number;
   totalScore: number;
+  // ── v1.1
+  theatreCompleted: number;
+  theatreMaster: number;
+  bossesDefeated: number;
+  mirrorCompleted: number;
+  mirrorPerfects: number;
+  chronoWorldsClosed: number;
+  storyRead: number;
+  rewrites: number;
+  echos: number;
 }
 
-const WORLD_SIZE = [4, 4, 4, 4, 5];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6];
+/** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
+export const CHRONO_SEAL_WORLDS = 5;
+
+export interface ChronoWorldStatus {
+  world: number;
+  levels: number;
+  recorded: number;
+  gold: number;
+  totalTime: number | null;
+  closed: boolean;
+}
+
+/** Chrono (Contre-la-montre) status per world: best time of the world and its badge. */
+export function chronoWorlds(save: SaveData): ChronoWorldStatus[] {
+  return WORLD_SIZE.map((count, world) => {
+    const levels = CAMPAIGN_LEVELS.filter((l) => l.world === world);
+    let recorded = 0;
+    let gold = 0;
+    let total = 0;
+    for (const l of levels) {
+      const rec = save.timeAttack?.[l.id];
+      if (!rec) continue;
+      recorded++;
+      total += rec.bestTime;
+      if (rec.medal === 'or') gold++;
+    }
+    return {
+      world,
+      levels: count,
+      recorded,
+      gold,
+      totalTime: recorded > 0 ? Math.round(total * 100) / 100 : null,
+      closed: recorded === count && gold === count,
+    };
+  });
+}
 
 export function dailyStreakFrom(save: SaveData, today: string = dateKeyUTC()): number {
   let streak = 0;
@@ -64,8 +112,8 @@ export function dailyStreakFrom(save: SaveData, today: string = dateKeyUTC()): n
 }
 
 export function makeContext(save: SaveData): ProgressContext {
-  const worldCounts: [number, number, number, number, number] = [0, 0, 0, 0, 0];
-  const worldCompleted: [boolean, boolean, boolean, boolean, boolean] = [false, false, false, false, false];
+  const worldCounts: number[] = WORLD_SIZE.map(() => 0);
+  const worldCompleted: boolean[] = WORLD_SIZE.map(() => false);
   const difficultyCompleted: Record<Difficulty, number> = { Easy: 0, Normal: 0, Hard: 0, Expert: 0, Master: 0 };
   let completed = 0;
   let stars = 0;
@@ -87,7 +135,7 @@ export function makeContext(save: SaveData): ProgressContext {
       difficultyCompleted[level.difficulty]++;
     }
   }
-  for (let w = 0; w < 5; w++) worldCompleted[w] = worldCounts[w] >= WORLD_SIZE[w];
+  for (let w = 0; w < WORLD_SIZE.length; w++) worldCompleted[w] = worldCounts[w] >= WORLD_SIZE[w];
   const challengesCompleted = CHALLENGES.filter((c) => save.challenges[c.id]?.completed).length;
   const dailyCompleted = Object.values(save.daily).filter((d) => d.completed).length;
   const timeAttackRecords = Object.keys(save.timeAttack ?? {}).length;
@@ -100,7 +148,7 @@ export function makeContext(save: SaveData): ProgressContext {
     perfects,
     worldCompleted,
     worldCounts,
-    worldTotals: [...WORLD_SIZE] as [number, number, number, number, number],
+    worldTotals: [...WORLD_SIZE],
     difficultyCompleted,
     allCompleted: completed >= CAMPAIGN_LEVELS.length,
     bestEndless: save.endless.bestDistance,
@@ -112,6 +160,15 @@ export function makeContext(save: SaveData): ProgressContext {
     timeAttackGold,
     levelsWithAccuracy90,
     totalScore,
+    theatreCompleted: worldCounts[5] ?? 0,
+    theatreMaster: ['l26', 'l27'].filter((id) => save.levels[id]?.completed).length,
+    bossesDefeated: BOSSES.filter((b) => save.bosses?.[b.id]?.defeated).length,
+    mirrorCompleted: CAMPAIGN_LEVELS.filter((l) => save.mirror?.[l.id]?.completed).length,
+    mirrorPerfects: CAMPAIGN_LEVELS.filter((l) => (save.mirror?.[l.id]?.stars ?? 0) >= 3).length,
+    chronoWorldsClosed: chronoWorlds(save).filter((w) => w.closed).length,
+    storyRead: (save.storyRead ?? []).length,
+    rewrites: save.stats.rewrites ?? 0,
+    echos: save.stats.echos ?? 0,
   };
 }
 
@@ -140,17 +197,18 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_echo', name: "Lecteur d'Échos", description: 'Terminer les 4 niveaux de la Bibliothèque des Échos.', icon: 'book', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[2] },
   { id: 'world_glass', name: "Briseur d'Horloge", description: "Terminer les 4 niveaux de L'Horloge de Verre.", icon: 'clock', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[3] },
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
+  { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 21 niveaux de la campagne.', icon: 'infinity', target: 21, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 27 niveaux de la campagne.', icon: 'infinity', target: 27, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 63 fragments d'aurore de la campagne.", icon: 'shard', target: 63, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 81 fragments d'aurore de la campagne.", icon: 'shard', target: 81, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 63 étoiles de la campagne.', icon: 'crown', target: 63, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 81 étoiles de la campagne.', icon: 'crown', target: 81, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -164,6 +222,17 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'daily_five', name: 'Assidu', description: 'Réussir 5 Défis du jour.', icon: 'moon', target: 5, unit: 'jours', value: (c) => c.dailyCompleted },
   { id: 'phoenix', name: 'Phénix', description: 'Renaître de 50 chutes toutes modes confondus.', icon: 'feather', target: 50, unit: 'chutes', value: (c) => c.save.stats.deaths },
   { id: 'voyager', name: 'Grand Voyageur', description: 'Cumuler 15 minutes de jeu.', icon: 'compass', target: 900, unit: 'secondes', value: (c) => Math.floor(c.save.stats.playSeconds) },
+  // ── v1.1 achievements (8 campaign/modes + 3 mirror)
+  { id: 'boss_first', name: 'Premier Gardien', description: 'Vaincre un Gardien des Heures.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => c.bossesDefeated },
+  { id: 'boss_all', name: 'Les Trois Gardiens', description: 'Vaincre les trois Gardiens des Heures.', icon: 'crown', target: 3, unit: 'gardiens', value: (c) => c.bossesDefeated },
+  { id: 'rewrite_ten', name: 'Raturier', description: 'Utiliser la Rature 10 fois.', icon: 'quill', target: 10, unit: 'ratures', value: (c) => c.rewrites },
+  { id: 'echo_ten', name: 'Chœur d’Échos', description: 'Réveiller 10 diapasons avec ton écho.', icon: 'wave', target: 10, unit: 'diapasons', value: (c) => c.echos },
+  { id: 'chrono_world', name: 'Monde Bouclé', description: 'Décrocher l’or sur tous les niveaux d’un monde en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'monde', value: (c) => c.chronoWorldsClosed },
+  { id: 'chrono_seal', name: 'Sceau des Cinq Mondes', description: 'Boucler les cinq premiers mondes en Contre-la-montre.', icon: 'medal', target: CHRONO_SEAL_WORLDS, unit: 'mondes', value: (c) => Math.min(c.chronoWorldsClosed, CHRONO_SEAL_WORLDS) },
+  { id: 'story_all', name: 'Conteur', description: 'Lire les 10 fragments du Récit.', icon: 'book', target: STORY.length, unit: 'fragments', value: (c) => c.storyRead },
+  { id: 'mirror_first', name: 'Reflet', description: 'Terminer un niveau en Mode Miroir.', icon: 'mirror', target: 1, unit: 'niveau', value: (c) => c.mirrorCompleted },
+  { id: 'mirror_perfect', name: 'Miroir Parfait', description: 'Obtenir les 3 étoiles sur un niveau en Mode Miroir.', icon: 'mirror', target: 1, unit: 'niveau', value: (c) => c.mirrorPerfects },
+  { id: 'mirror_all', name: 'Symétrie', description: 'Terminer les 27 niveaux en Mode Miroir.', icon: 'mirror', target: 27, unit: 'niveaux', value: (c) => c.mirrorCompleted },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -199,7 +268,7 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'soie', category: 'trail', name: 'Soie', description: 'Un fil de soie dorée qui flotte derrière chaque saut.', requirement: 'Obtenir 10 étoiles', preview: ['#fff2c4', '#e6b25c'], unlocked: (c) => c.stars >= 10 },
   { id: 'or', category: 'trail', name: 'Pluie d’Or', description: 'Des paillettes d’or fondu à chaque battement.', requirement: 'Obtenir 40 étoiles', preview: ['#ffe27a', '#ffae36'], unlocked: (c) => c.stars >= 40 },
   { id: 'givre', category: 'trail', name: 'Givre', description: 'Un sillage de cristaux froids qui éclate en poussière de verre.', requirement: "Terminer L'Horloge de Verre", preview: ['#e6f9ff', '#6fdcff'], unlocked: (c) => c.worldCompleted[3] },
-  { id: 'constellation', category: 'trail', name: 'Constellation', description: 'Le rêve entier tissé en une traînée d’étoiles.', requirement: 'Terminer les 21 niveaux', preview: ['#ffffff', '#b99cff', '#7ee8ff'], unlocked: (c) => c.allCompleted },
+  { id: 'constellation', category: 'trail', name: 'Constellation', description: 'Le rêve entier tissé en une traînée d’étoiles.', requirement: 'Terminer les 27 niveaux', preview: ['#ffffff', '#b99cff', '#7ee8ff'], unlocked: (c) => c.allCompleted },
 
   // Particles
   { id: 'poussiere', category: 'particles', name: 'Poussière d’Aube', description: 'Les minuscules étincelles du sillage.', requirement: 'Toujours disponible', preview: ['#ffe8bd', '#ffb37a'], unlocked: () => true },
@@ -219,6 +288,18 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'victoire_constellation', category: 'victory', name: 'Constellation', description: 'Les étoiles du rêve se relient en une figure éphémère.', requirement: 'Terminer La Bibliothèque des Échos', preview: ['#b99cff', '#ffe6b8'], unlocked: (c) => c.worldCompleted[2] },
   { id: 'maree_victoire', category: 'victory', name: 'Marée', description: 'Des vagues de lumière montent et redescendent en cadence.', requirement: 'Établir 3 records en Contre-la-montre', preview: ['#7df0c8', '#ffe7a0'], unlocked: (c) => c.timeAttackRecords >= 3 },
   { id: 'apotheose', category: 'victory', name: 'Apothéose', description: 'Un soleil noir explose en plumes d’or : la récompense des Maîtres.', requirement: 'Réussir les 8 défis du Veilleur', preview: ['#ffc65c', '#ff6a4d', '#fff6dc'], unlocked: (c) => c.challengesCompleted >= 8 },
+
+  // ── v1.1 cosmetics (10), all earned by playing
+  { id: 'regisseur', category: 'skin', name: 'Régisseur', description: 'Un manteau de scène, un masque d’ivoire et le carnet des heures.', requirement: 'Terminer Le Théâtre des Heures', preview: ['#2b1830', '#ff8fa3', '#ffe6b8'], unlocked: (c) => c.worldCompleted[5] },
+  { id: 'gardien', category: 'skin', name: 'Gardien', description: 'L’éclat des trois paliers brisés, cousu dans la lumière.', requirement: 'Vaincre les trois Gardiens des Heures', preview: ['#1a1430', '#ffd36a', '#7ad7ff'], unlocked: (c) => c.bossesDefeated >= 3 },
+  { id: 'echo', category: 'skin', name: 'Écho', description: 'Un corps translucide qui répète chacun de tes gestes.', requirement: 'Terminer les 27 niveaux en Mode Miroir', preview: ['#eaf6ff', '#9ad7ff', '#ffffff'], unlocked: (c) => c.mirrorCompleted >= 27 },
+  { id: 'plume', category: 'trail', name: 'Plume', description: 'Un sillage de plumes de papier soufflées par la grue.', requirement: 'Lire les 10 fragments du Récit', preview: ['#fff4dc', '#ffb0b8'], unlocked: (c) => c.storyRead >= STORY.length },
+  { id: 'ruban', category: 'trail', name: 'Ruban des Cinq Mondes', description: 'Cinq couleurs de scène pour qui a bouclé les cinq mondes.', requirement: 'Boucler les 5 mondes en Contre-la-montre', preview: ['#ffd36a', '#ff8fa3', '#7ad7ff'], unlocked: (c) => c.chronoWorldsClosed >= CHRONO_SEAL_WORLDS },
+  { id: 'confettis', category: 'particles', name: 'Confettis', description: 'Des éclats de scène dorés qui pleuvent à chaque pas.', requirement: 'Vaincre un Gardien des Heures', preview: ['#ffd36a', '#ff7a8c', '#7ad7ff'], unlocked: (c) => c.bossesDefeated >= 1 },
+  { id: 'sablier', category: 'particles', name: 'Sable d’Or', description: 'Le sable doré d’une horloge qui a enfin trouvé son heure.', requirement: 'Boucler un monde en Contre-la-montre', preview: ['#ffe6a8', '#ffb45a'], unlocked: (c) => c.chronoWorldsClosed >= 1 },
+  { id: 'theatre', category: 'palette', name: 'Théâtre', description: 'L’or des rampes, le rouge des rideaux et le velours de la scène.', requirement: 'Terminer les deux niveaux Master du Théâtre', preview: ['#ffc76a', '#ff5e86', '#33123a'], unlocked: (c) => c.theatreMaster >= 2 },
+  { id: 'miroir', category: 'palette', name: 'Miroir', description: 'L’argent bleu des reflets et le lilas des choses inversées.', requirement: 'Terminer 5 niveaux en Mode Miroir', preview: ['#e8f4ff', '#9ad7ff', '#b99cff'], unlocked: (c) => c.mirrorCompleted >= 5 },
+  { id: 'rideau', category: 'victory', name: 'Lever de Rideau', description: 'Les rideaux s’ouvrent sur une pluie de confettis d’or : la fin du Théâtre.', requirement: 'Vaincre les trois Gardiens des Heures', preview: ['#ffc76a', '#ff5e86', '#33123a'], unlocked: (c) => c.bossesDefeated >= 3 },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

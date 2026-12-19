@@ -24,7 +24,12 @@ export type SfxName =
   | 'start'
   | 'unlock'
   | 'medal'
-  | 'miss';
+  | 'miss'
+  | 'rewrite'
+  | 'erase'
+  | 'echo'
+  | 'bossHit'
+  | 'bossDown';
 
 function midiToHz(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -510,6 +515,42 @@ export class AudioEngine {
         if (step === 8) this.tick(time, 0.025, 1320);
         if (step === 0) this.noiseHit(time, 0.2, 0.02, 'bandpass', 2400, 0.6, this.musicBus!);
         break;
+      case 'theatre': {
+        // Stage curtain: soft timpani-like kicks, brushed snare, wooden ticks.
+        if (step === 0 || step === 8 || (step === 6 && bar % 2 === 1)) this.kick(time, 0.3, 128, 46);
+        if (step === 4 || step === 12) this.snare(time, step === 12 ? 0.07 : 0.05);
+        if (step % 2 === 0) this.tick(time, step % 4 === 2 ? 0.04 : 0.026, step % 8 === 0 ? 1240 : 1560);
+        if (step % 4 === 1) this.hat(time, 0.022);
+        if (bar % 4 === 3 && step >= 12) this.tom(time, 0.08 + (step - 12) * 0.01, 132 - (step - 12) * 10);
+        break;
+      }
+      case 'boss': {
+        // Eight-bar phrase: 0-1 statement, 2-3 answer, 4-5 montée, 6-7 sommet, bar 8 = transition fill.
+        const phrase = bar % 8;
+        const lift = phrase >= 4 && phrase <= 6;
+        const summit = phrase === 6 || phrase === 7;
+        // Kick pattern grows with the phrase.
+        if (step === 0 || step === 8) this.kick(time, summit ? 0.42 : 0.36, 150, 42);
+        if (step === 4 || step === 12) this.snare(time, lift ? 0.13 : 0.1);
+        if (summit && (step === 2 || step === 6 || step === 10 || step === 14)) this.kick(time, 0.24, 135, 46);
+        if (lift && step % 2 === 0) this.hat(time, step % 4 === 2 ? 0.05 : 0.032);
+        if (!lift && step % 2 === 1) this.hat(time, 0.026);
+        if (phrase === 4 && step % 4 === 0) this.tom(time, 0.08, 150);
+        if (phrase === 5 && step % 2 === 0 && step >= 8) this.snare(time, 0.045 + (step - 8) * 0.008);
+        if (phrase === 7 && step >= 12) this.tom(time, 0.11 + (step - 12) * 0.014, 140 - (step - 12) * 14);
+        // Transition fill: riser into the next phrase.
+        if (step === 0) this.noiseHit(time, 0.32, phrase === 7 ? 0.1 : 0.045, 'bandpass', phrase === 7 ? 700 : 1800, 0.8, this.musicBus!);
+        if (lift) this.tick(time, step % 2 === 0 ? 0.03 : 0.02, 1000 + (phrase - 4) * 160 + step * 12);
+        // Extra lead an octave up during the climb and the summit.
+        if (lift && step % 4 === 0) {
+          const l2 = track.lead[step];
+          if (l2 !== null) {
+            const idx2 = ((l2 % track.scale.length) + track.scale.length) % track.scale.length;
+            this.tone(track.root + (track.leadOctave + 1) * 12 + track.scale[idx2], time, stepDur * 0.9, 'sine', track.leadVolume * 0.34, { attack: 0.01, release: 0.12, reverb: 0.3, delay: 0.22 });
+          }
+        }
+        break;
+      }
     }
     void nextChord;
   }
@@ -609,6 +650,28 @@ export class AudioEngine {
         break;
       case 'miss':
         this.sfxSweep(t, 320, 220, 0.1, 'triangle', 0.07);
+        break;
+      case 'rewrite':
+        this.sfxSweep(t, 900, 300, 0.2, 'triangle', 0.16);
+        this.sfxNoise(t, 0.16, 0.08, 'bandpass', 1400, 1.6, 500);
+        break;
+      case 'erase':
+        this.sfxNoise(t + 0.04, 0.3, 0.1, 'lowpass', 1800, 0.8, 300);
+        this.sfxTone(t + 0.06, 587.3, 0.3, 'sine', 0.09);
+        break;
+      case 'echo':
+        this.sfxTone(t, 880, 0.34, 'sine', 0.12);
+        this.sfxTone(t + 0.09, 1318.5, 0.5, 'triangle', 0.09);
+        this.sfxNoise(t, 0.25, 0.04, 'highpass', 5200, 0.6);
+        break;
+      case 'bossHit':
+        this.sfxSweep(t, 420, 90, 0.35, 'sawtooth', 0.2);
+        this.sfxNoise(t, 0.3, 0.14, 'lowpass', 1600, 0.7);
+        this.sfxTone(t + 0.05, 1046.5, 0.4, 'triangle', 0.1);
+        break;
+      case 'bossDown':
+        [261.6, 329.6, 392, 523.3, 659.3, 784, 1046.5].forEach((f, i) => this.sfxTone(t + i * 0.09, f, 0.7, 'triangle', 0.13));
+        this.sfxNoise(t + 0.5, 0.9, 0.06, 'highpass', 4200, 0.6);
         break;
     }
   }

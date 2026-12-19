@@ -5,14 +5,25 @@ import { CAMPAIGN_LEVELS } from '../src/game/levels';
 import { DIFF_MULT, DIFFICULTIES, GROUND_Y, START_X } from '../src/game/types';
 import { dailySeed } from '../src/game/modes';
 
-describe('campagne : 21 niveaux créés à la main', () => {
-  it('respecte la structure annoncée (21 niveaux, 5 mondes, identifiants uniques)', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(21);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(21);
-    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 21 }, (_, i) => i));
-    const perWorld = [0, 0, 0, 0, 0];
+describe('campagne : 27 niveaux créés à la main', () => {
+  it('respecte la structure annoncée (27 niveaux, 6 mondes, identifiants uniques)', () => {
+    expect(CAMPAIGN_LEVELS).toHaveLength(27);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(27);
+    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 27 }, (_, i) => i));
+    const perWorld = [0, 0, 0, 0, 0, 0];
     for (const l of CAMPAIGN_LEVELS) perWorld[l.world]++;
-    expect(perWorld).toEqual([4, 4, 4, 4, 5]);
+    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6]);
+    // Le Théâtre des Heures (monde VI) introduit la Rature et l'Écho.
+    const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
+    expect(theatre).toHaveLength(6);
+    const theatreMechs = new Set(theatre.flatMap((l) => l.mechanics));
+    expect(theatreMechs.has('rewrite')).toBe(true);
+    expect(theatreMechs.has('echo')).toBe(true);
+    // Les mécaniques nouvelles n'apparaissent nulle part avant le monde VI.
+    for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 5)) {
+      expect(l.mechanics).not.toContain('rewrite');
+      expect(l.mechanics).not.toContain('echo');
+    }
     for (const l of CAMPAIGN_LEVELS) {
       expect(l.finishX).toBeGreaterThan(l.startX + l.beatPx * 40);
       expect(l.shards).toHaveLength(3);
@@ -26,17 +37,21 @@ describe('campagne : 21 niveaux créés à la main', () => {
   });
 
   it('a des difficultés cohérentes et croissantes', () => {
-    let prev = 0;
-    for (const l of CAMPAIGN_LEVELS) {
-      const rank = DIFFICULTIES.indexOf(l.difficulty);
-      expect(rank).toBeGreaterThanOrEqual(prev);
-      prev = rank;
+    // Dans chaque monde, la difficulté ne redescend jamais.
+    for (let w = 0; w < 6; w++) {
+      const ranks = CAMPAIGN_LEVELS.filter((l) => l.world === w).map((l) => DIFFICULTIES.indexOf(l.difficulty));
+      expect(ranks.length, `monde ${w}`).toBeGreaterThan(0);
+      for (let i = 1; i < ranks.length; i++) expect(ranks[i], `monde ${w}`).toBeGreaterThanOrEqual(ranks[i - 1]);
     }
     const present = new Set(CAMPAIGN_LEVELS.map((l) => l.difficulty));
     for (const d of DIFFICULTIES) expect(present.has(d)).toBe(true);
-    // Le premier monde est le plus doux, le dernier le plus exigeant.
+    // Le premier monde est le plus doux ; les deux derniers seuils du Théâtre sont Master.
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world === 0)) expect(['Easy', 'Normal']).toContain(l.difficulty);
-    for (const l of CAMPAIGN_LEVELS.filter((x) => x.index >= 17)) expect(['Expert', 'Master']).toContain(l.difficulty);
+    for (const l of CAMPAIGN_LEVELS.filter((x) => x.index >= 17 && x.world < 5)) expect(['Expert', 'Master']).toContain(l.difficulty);
+    for (const l of CAMPAIGN_LEVELS.filter((x) => x.index >= 25)) expect(l.difficulty).toBe('Master');
+    const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
+    expect(theatre.filter((l) => l.difficulty === 'Master')).toHaveLength(2);
+    expect(theatre.slice(4).every((l) => l.difficulty === 'Master')).toBe(true);
     // Les multiplicateurs de score suivent l'ordre des difficultés.
     expect(DIFF_MULT.Easy).toBeLessThan(DIFF_MULT.Normal);
     expect(DIFF_MULT.Normal).toBeLessThan(DIFF_MULT.Hard);
@@ -46,7 +61,7 @@ describe('campagne : 21 niveaux créés à la main', () => {
 
   it('associe à chaque niveau une piste originale au bon tempo', () => {
     const ids = CAMPAIGN_LEVELS.map((l) => l.trackId);
-    expect(new Set(ids).size).toBe(21);
+    expect(new Set(ids).size).toBe(27);
     for (const l of CAMPAIGN_LEVELS) {
       const track = TRACKS[l.trackId];
       expect(track, `piste manquante pour ${l.id}`).toBeTruthy();

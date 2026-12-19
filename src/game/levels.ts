@@ -3,6 +3,7 @@
 
 import { LevelBuilder, LevelMeta } from './builder';
 import { Level, Mechanic } from './types';
+import { THEATRE_LEVELS } from './levels_theatre';
 
 function make(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
   const b = new LevelBuilder(meta);
@@ -930,6 +931,7 @@ export const CAMPAIGN_LEVELS: Level[] = [
   level19,
   level20,
   level21,
+  ...THEATRE_LEVELS,
 ];
 
 export function getLevel(id: string): Level | undefined {

@@ -15,6 +15,8 @@ import {
   DASH_TIME,
   DIFF_MULT,
   DOUBLE_V,
+  ECHO_CAP,
+  ECHO_TICKS,
   EMPTY_INPUT,
   FRICTION,
   GRAVITY,
@@ -29,6 +31,7 @@ import {
   PLAYER_W,
   Phase,
   PlayerState,
+  REWRITE_WINDOW,
   RUN_ACCEL,
   RUN_SPEED,
   RunOptions,
@@ -178,6 +181,24 @@ export function createRun(level: Level, options: RunOptions): RunState {
     practiceSlow: false,
     finishedWithoutDeath: false,
     paused: false,
+    lastJump: null,
+    rewrites: 0,
+    erasedWalls: (level.inkWalls ?? []).map(() => false),
+    inkErased: 0,
+    echoBuf: new Float32Array(ECHO_CAP * 3),
+    echoHead: 0,
+    echoCount: 0,
+    echoX: level.startX,
+    echoY: level.groundY - PLAYER_H,
+    echoPhase: phase,
+    echoActive: false,
+    openedGates: (level.diapasons ?? []).map(() => false),
+    echoTriggers: 0,
+    bossHp: level.boss ? 3 : 0,
+    bossPhase: 0,
+    bossPhaseStart: { x: level.startX, feetY: level.groundY },
+    bossHitFlash: 0,
+    bossDefeated: false,
   };
 }
 
@@ -206,6 +227,10 @@ export function canUsePhase(state: RunState): boolean {
 
 export function canUseDash(state: RunState): boolean {
   return state.level.mechanics.includes('dash');
+}
+
+export function canUseRewrite(state: RunState): boolean {
+  return state.level.mechanics.includes('rewrite');
 }
 
 export function canDoubleJump(state: RunState): boolean {
@@ -265,6 +290,12 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   state.dead = false;
   state.deathCause = null;
   state.combo = 0;
+  state.lastJump = null;
+  state.echoCount = 0;
+  state.echoHead = 0;
+  state.echoActive = false;
+  state.echoX = x;
+  state.echoY = feetY - PLAYER_H;
 }
 
 /** Respawn after a death. Returns false when the run is over (no lives left). */
@@ -278,12 +309,17 @@ export function respawnRun(state: RunState): boolean {
     respawnAt(state, safe.x, safe.feetY, safe.phase);
     return true;
   }
+  if (mode === 'boss') {
+    // A boss never resets: death restarts the current phase at its beginning.
+    respawnAt(state, state.bossPhaseStart.x, state.bossPhaseStart.feetY, 0);
+    return true;
+  }
   if (mode === 'practice' && state.practiceCheckpoint) {
     const cp = state.practiceCheckpoint;
     respawnAt(state, cp.x, cp.feetY, cp.phase);
     return true;
   }
-  const useAnchor = mode === 'campaign' || mode === 'practice';
+  const useAnchor = mode === 'campaign' || mode === 'practice' || mode === 'mirror';
   if (useAnchor && state.checkpoint && !mods.includes('noCheckpoint' as never)) {
     respawnAt(state, state.checkpoint.x, state.checkpoint.feetY, state.player.phase);
     return true;
@@ -404,6 +440,52 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   p.squash = Math.max(0, p.squash - sdt * 5);
   p.anim += sdt * 10;
   state.missingShardNotice = Math.max(0, state.missingShardNotice - dtReal);
+  state.bossHitFlash = Math.max(0, state.bossHitFlash - dtReal);
+
+  // --- Rature: rewrite the last jump (return to take-off, erase the next wall of ink).
+  if (input.rewritePressed && canUseRewrite(state) && state.lastJump && state.time - state.lastJump.time <= REWRITE_WINDOW) {
+    const takeoff = state.lastJump!;
+    const before = p.x;
+    let erased = false;
+    const walls = level.inkWalls;
+    if (walls) {
+      // Erase the nearest sealed wall ahead of Lumen (array order is not spatial in the mirror).
+      let best = -1;
+      for (let i = 0; i < walls.length; i++) {
+        if (state.erasedWalls[i]) continue;
+        if (walls[i].x + walls[i].w <= before) continue;
+        if (best < 0 || walls[i].x < walls[best].x) best = i;
+      }
+      if (best >= 0) {
+        state.erasedWalls[best] = true;
+        erased = true;
+      }
+    }
+    p.x = takeoff.x;
+    p.y = takeoff.feetY - PLAYER_H;
+    p.vx = 0;
+    p.vy = 0;
+    p.grav = 1;
+    p.grounded = true;
+    p.groundKind = 'ground';
+    p.coyote = COYOTE_TIME;
+    p.doubleAvail = true;
+    p.dashAvail = true;
+    p.jumpCut = false;
+    p.jumpBuffer = 0;
+    p.dashTimer = 0;
+    p.dashCooldown = 0;
+    p.facing = 1;
+    p.phase = takeoff.phase;
+    p.chronoActive = false;
+    p.invuln = Math.max(p.invuln, 0.12);
+    state.lastJump = null;
+    state.rewrites++;
+    if (erased) state.inkErased++;
+    state.combo = 0;
+    emit(state, 'rewrite');
+    if (erased) emit(state, 'erase');
+  }
 
   // --- Gravity tide zones.
   let gravSign: 1 | -1 = 1;
@@ -495,6 +577,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.jumpBuffer = 0;
       p.squash = 1;
       p.jumpCut = true;
+      state.lastJump = { x: p.x, feetY: p.y + p.h, time: state.time, phase: p.phase };
       state.jumps++;
       recordAction(state);
       emit(state, 'jump');
@@ -538,6 +621,45 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.vx = 0;
     }
   }
+  // Walls of ink (until Rature erases them) and curtains of echo (until the echo rings them).
+  const inkWalls = level.inkWalls;
+  if (inkWalls) {
+    for (let i = 0; i < inkWalls.length; i++) {
+      if (state.erasedWalls[i]) continue;
+      const s = inkWalls[i];
+      if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+      if (p.vx > 0) {
+        p.x = s.x - p.w;
+        p.vx = 0;
+      } else if (p.vx < 0) {
+        p.x = s.x + s.w;
+        p.vx = 0;
+      }
+      if (p.dashTimer > 0) {
+        p.dashTimer = 0;
+        p.vx = 0;
+      }
+    }
+  }
+  const echoGates = level.echoGates;
+  if (echoGates) {
+    for (let i = 0; i < echoGates.length; i++) {
+      if (state.openedGates[i]) continue;
+      const s = echoGates[i];
+      if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+      if (p.vx > 0) {
+        p.x = s.x - p.w;
+        p.vx = 0;
+      } else if (p.vx < 0) {
+        p.x = s.x + s.w;
+        p.vx = 0;
+      }
+      if (p.dashTimer > 0) {
+        p.dashTimer = 0;
+        p.vx = 0;
+      }
+    }
+  }
 
   // --- Vertical collision.
   const wasGrounded = p.grounded;
@@ -561,6 +683,42 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
         groundKind = s.kind;
       }
       p.vy = 0;
+    }
+  }
+  if (inkWalls) {
+    for (let i = 0; i < inkWalls.length; i++) {
+      if (state.erasedWalls[i]) continue;
+      const s = inkWalls[i];
+      if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+      if (p.vy >= 0) {
+        p.y = s.y - p.h;
+        if (p.grav > 0) {
+          grounded = true;
+          groundKind = 'slab';
+        }
+        p.vy = 0;
+      } else {
+        p.y = s.y + s.h;
+        p.vy = 0;
+      }
+    }
+  }
+  if (echoGates) {
+    for (let i = 0; i < echoGates.length; i++) {
+      if (state.openedGates[i]) continue;
+      const s = echoGates[i];
+      if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
+      if (p.vy >= 0) {
+        p.y = s.y - p.h;
+        if (p.grav > 0) {
+          grounded = true;
+          groundKind = 'slab';
+        }
+        p.vy = 0;
+      } else {
+        p.y = s.y + s.h;
+        p.vy = 0;
+      }
     }
   }
   p.grounded = grounded;
@@ -620,6 +778,44 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     }
   }
 
+  // --- Echo: record this tick, then replay the position from ECHO_TICKS ago.
+  {
+    const eb = state.echoBuf;
+    const head = state.echoHead;
+    eb[head * 3] = p.x;
+    eb[head * 3 + 1] = p.y;
+    eb[head * 3 + 2] = p.phase;
+    state.echoHead = (head + 1) % ECHO_CAP;
+    if (state.echoCount < ECHO_CAP) state.echoCount++;
+    if (state.echoCount > ECHO_TICKS) {
+      let pi = state.echoHead - 1 - ECHO_TICKS;
+      if (pi < 0) pi += ECHO_CAP;
+      state.echoX = eb[pi * 3];
+      state.echoY = eb[pi * 3 + 1];
+      state.echoPhase = eb[pi * 3 + 2] === 1 ? 1 : 0;
+      state.echoActive = true;
+    } else {
+      state.echoActive = false;
+    }
+    const dias = level.diapasons;
+    if (dias && state.echoActive) {
+      const ex = state.echoX + PLAYER_W / 2;
+      const ey = state.echoY + PLAYER_H / 2;
+      for (let i = 0; i < dias.length; i++) {
+        if (state.openedGates[i]) continue;
+        const d = dias[i];
+        const dx = ex - d.x;
+        const dy = ey - d.y;
+        const rr = d.r + 16;
+        if (dx * dx + dy * dy <= rr * rr) {
+          state.openedGates[i] = true;
+          state.echoTriggers++;
+          emit(state, 'echo');
+        }
+      }
+    }
+  }
+
   // --- Shards.
   for (let i = 0; i < level.shards.length; i++) {
     if (state.shards[i]) continue;
@@ -670,6 +866,48 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     }
   }
 
+  // --- Boss: rhythmic attacks, then the three seals (health steps).
+  if (level.boss && state.options.mode === 'boss') {
+    if (p.invuln <= 0 && level.bossAttacks) {
+      for (const a of level.bossAttacks) {
+        if (beat < a.hitBeat - a.activeBeats / 2 || beat > a.hitBeat + a.activeBeats / 2) continue;
+        if (a.kind === 'strike') {
+          if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, a.x + 2, a.y, a.w - 4, a.h)) {
+            kill(state, 'boss');
+            return;
+          }
+        } else {
+          const cx = a.x + a.w / 2;
+          const cy = a.y + a.h / 2;
+          const r = a.w / 2 - 3;
+          const nx = clamp(cx, p.x + 2, p.x + p.w - 2);
+          const ny = clamp(cy, p.y + 2, p.y + p.h - 2);
+          const dx = cx - nx;
+          const dy = cy - ny;
+          if (dx * dx + dy * dy <= r * r) {
+            kill(state, 'boss');
+            return;
+          }
+        }
+      }
+    }
+    const current = level.boss.phases[state.bossPhase];
+    if (current && state.bossHp > 0 && p.x + p.w / 2 >= level.startX + current.coreBeat * level.beatPx) {
+      state.bossHp -= 1;
+      state.bossHitFlash = 0.75;
+      state.bossPhase += 1;
+      if (state.bossHp > 0) {
+        const next = level.boss.phases[state.bossPhase];
+        state.bossPhaseStart = { x: Math.round(level.startX + next.startBeat * level.beatPx), feetY: level.groundY };
+        state.player.phase = 0;
+        emit(state, 'bossHit');
+      } else {
+        state.bossDefeated = true;
+        emit(state, 'bossDown');
+      }
+    }
+  }
+
   // --- Pit death: too far below the main floor, or flung above the playfield.
   if (p.y > GROUND_Y + 260 || p.y + p.h < GROUND_Y - 1500) {
     kill(state, 'fall');
@@ -702,7 +940,7 @@ export function accuracyOf(state: RunState): number {
 }
 
 export function starsFor(state: RunState, mode: GameModeLike = state.options.mode): number {
-  const eligible = mode === 'campaign';
+  const eligible = mode === 'campaign' || mode === 'mirror';
   let stars = 0;
   if (state.finished) stars += 1;
   if (state.finished && state.shardCount === 3) stars += 1;

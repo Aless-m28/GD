@@ -51,6 +51,9 @@ const PATHS: Record<string, string> = {
   heart: '<path d="M12 20s-7-4.3-7-9.5A3.9 3.9 0 0112 7.8 3.9 3.9 0 0119 10.5C19 15.7 12 20 12 20z" fill="currentColor" stroke="none"/>',
   bolt: '<path d="M13 2.5L5 13.5h5.5L10 21.5l8-11.5h-5.5z"/>',
   sparkles: '<path d="M9 3l1.2 4 4 1.2-4 1.2L9 13.5 7.8 9.4 3.8 8.2l4-1.2zM17 12l.9 2.8 2.8.9-2.8.9L17 19.5l-.9-2.9-2.8-.9 2.8-.9zM17.5 3.5l.6 1.7 1.7.6-1.7.6-.6 1.7-.6-1.7-1.7-.6 1.7-.6z" fill="currentColor" stroke="none"/>',
+  mask: '<path d="M3.5 6.5C6.5 5 9.2 4.5 12 4.5s5.5.5 8.5 2c0 6-2.6 10.5-8.5 13-5.9-2.5-8.5-7-8.5-13z"/><path d="M7 10c1.3-1.2 2.8-1.2 4 0M13 10c1.2-1.2 2.7-1.2 4 0M9.5 15c1.6 1 3.4 1 5 0"/>',
+  quill: '<path d="M20.5 3.5c-5.5 0-10 2.5-12.5 7L5 14.5M5 20.5l2-5M7.5 15.5c4.5-.5 8-3 10.5-7M8.5 11c2.5.5 5-.2 7.5-2.5"/><path d="M3.5 20.5c1.5-1 3-1 4.5-.5"/>',
+  mirror: '<rect x="4" y="3" width="16" height="18" rx="4"/><path d="M12 3v18"/><path d="M8 8l-1.5 2.5L8 13M16 8l1.5 2.5L16 13M7.5 16h2M14.5 16h2"/>',
 };
 
 export function icon(name: string, size = 18, className = ''): string {
