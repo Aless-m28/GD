@@ -1,8 +1,8 @@
 # VELUM — Le plateforme des architectures impossibles
 
-**Version 1.1.0 « Plus vivant, plus profond »**
+**Version 2.0.0 « VELUM en vraie 3D »**
 
-**VELUM** est un jeu de plateforme rythmique original, jouable directement dans le navigateur, écrit en **TypeScript** avec **Vite** et **HTML5 Canvas**. Aucun cube, aucun portail, aucune ressource graphique ou sonore externe : tout est dessiné, animé et composé en temps réel par le jeu.
+**VELUM** est un jeu de plateforme rythmique original, jouable directement dans le navigateur, écrit en **TypeScript** avec **Vite** et **Three.js / WebGL2** (rendu 3D temps réel) ; le portrait de personnalisation et le repli sans WebGL utilisent encore le Canvas 2D. Aucun cube, aucun portail, aucune ressource graphique ou sonore externe : les modèles, les décors, les lumières, les halos et les musiques sont générés par le code et le Web Audio.
 
 > **Jouer en ligne :** [https://aless-m28.github.io/GD/](https://aless-m28.github.io/GD/)
 
@@ -10,9 +10,9 @@
 
 ## 1. Concept et direction artistique
 
-Tu incarnes **Lumen**, un souffle de lumière éveillé dans une architecture impossible. À travers six mondes oniriques — jusqu'au Théâtre des Heures et ses trois Gardiens —, chaque saut, chaque élan et chaque voile se pose sur la pulsation de la musique. Les niveaux sont faits main, la musique est composée en direct par le moteur Web Audio, et les décors réagissent au tempo.
+Tu incarnes **Lumen**, un souffle de lumière éveillé dans une architecture impossible. À travers **sept mondes oniriques** — jusqu'au Théâtre des Heures, ses trois Gardiens et aux **Jardins Suspendus** à trois couloirs —, chaque saut, chaque élan et chaque voile se pose sur la pulsation de la musique. Les niveaux sont faits main, la musique est composée en direct par le moteur Web Audio, et les décors réagissent au tempo.
 
-La direction artistique est unique et cohérente : **architecture onirique et impossible**. Soleils et lunes géants, escaliers suspendus, arches brisées, horloges de verre, cathédrales d'éclipses, particules lumineuses, halos simulés en mode `lighter`, parallaxe multicouche, traînées, secousses d'écran, transitions par voile et interface intégrée à l'univers (typographies Cormorant Garamond et Outfit, palette aube/violet, cartes en verre dépoli).
+La direction artistique est unique et cohérente : **architecture onirique et impossible en vraie 3D**. Le chemin serpente dans un monde de profondeur : arches, escaliers flottants, tours, anneaux géants, îlots suspendus, brouillard exponentiel et halos additifs ; Lumen est un modèle 3D (corps lumineux, ailes articulées, halo, traînée en ruban, ombre portée) animé en course, saut, double saut, élan et mort ; les obstacles sont des volumes lisibles à code couleur (haies rouges infranchissables, ronces à pointes, orbes, fragments octaédriques) avec contours nets ; l'interface reste en DOM au-dessus de la scène (aucun texte flottant dans le monde 3D), avec transitions de caméra à l'entrée en jeu et écran de fin où la caméra orbite autour de Lumen.
 
 Le jeu n'est pas un clone de Geometry Dash : le personnage est Lumen (un esprit ailé lumineux), les mécaniques sont propres au jeu (double souffle, élan, voile de phase, marée haute, souffles temporaires, courants ascendants, fleur de rappel, chronostase) et il n'existe ni cube ni portail.
 
@@ -26,9 +26,10 @@ Les lettres désignent les **touches physiques** (positions d'un clavier QWERTY)
 | --- | --- | --- | --- |
 | Courir à gauche / à droite | `A` / `D` ou `←` / `→` | — | boutons `◀` `▶` |
 | Sauter (maintenir = saut plus haut) | `Espace`, `W`, `↑` | clic gauche sur la scène | bouton `SAUT` |
+| Changer de couloir (niveaux 28–29 uniquement) | `↑` / `↓` en jeu (remplace saut/voile sur ces deux niveaux) | — | glissement vertical sur la scène ou boutons `Gauche` / `Droite` |
 | Double saut | nouvel appui en l'air | nouvel appui en l'air | nouvel appui en l'air |
 | Élan (dash) | `Maj` ou `K` | clic droit sur la scène | bouton `ÉLAN` |
-| Voile (changement de phase) | `E`, `S` ou `↓` | — | bouton `VOILE` |
+| Voile (changement de phase) | `E`, `S` ou `↓` (hors niveaux à couloirs) | — | bouton `VOILE` |
 | Chronostase (ralentir le temps, maintenir) | `Q` ou `L` | — | bouton `CHRONO` |
 | Rature (réécrire le dernier saut) | `X` | — | bouton `RATURE` |
 | Jalon d'entraînement | `C` | — | bouton `Jalon` |
@@ -54,15 +55,16 @@ Elles sont introduites progressivement, une par une, au fil de la campagne :
 - **Chronostase** : ralentit le temps du jeu (sans couper la musique) pour viser un enchaînement ; certaines épreuves la désactivent.
 - **Rature** *(nouveau, monde VI)* : réécrit le dernier saut. Dans les 2,4 s qui suivent un décollage, `X` (ou le bouton tactile) ramène Lumen au point de décollage, restaure son saut, son double saut et son élan, et efface le mur d'encre le plus proche devant lui. Les murs d'encre barrent la route tant qu'ils ne sont pas raturés.
 - **Écho** *(nouveau, monde VI)* : un fantôme de Lumen rejoue sa trajectoire avec 1,05 s de retard (126 ticks), enregistrée dans un tampon circulaire sans allocation. Les diapasons plantés au sol se règlent quand le centre de l'écho les touche, ce qui ouvre définitivement le rideau d'écho correspondant. Ton retard devient un outil : passe le diapason, puis laisse ton écho ouvrir le rideau.
+- **Couloirs 3D** *(nouveau, monde VII)* : sur les niveaux 28 et 29, la piste s'ouvre en **trois couloirs** — gauche, centre, droite — que Lumen change avec `↑` / `↓` ou un glissement vertical (boutons tactiles `Gauche` / `Droite`). Les haies de lumière occupent un ou deux couloirs et ne peuvent pas être sautées : il faut se décaler ; les ronces de couloir se sautent ou s'évitent. Le changement est instantané avec un court délai anti-rebond de 0,12 s, borné aux trois couloirs. La simulation reste sur le même plan 2D : un couloir n'est qu'un décalage de profondeur, sans aucun effet sur la physique. Les 27 niveaux historiques restent en **couloir unique** (aucun niveau déjà joué n'est modifié ni surprenant sans avertissement) ; le didacticiel du niveau 28 explique les couloirs.
 - **Fragments d'aurore** : trois éclats cachés par niveau de campagne, à cueillir en suivant le tracé du bot.
 
-La physique tourne à **120 Hz** en pas fixes déterministes : saut, gravité, dash, collisions AABB avec les ronces, plateformes, vides et zones de fin. La mort relance immédiatement au dernier point sûr (ou au jalon en entraînement).
+La physique tourne à **120 Hz** en pas fixes déterministes : saut, gravité, dash, collisions AABB avec les ronces, plateformes, vides, couloirs et zones de fin. La mort relance immédiatement au dernier point sûr (ou au jalon en entraînement). Le rendu 3D lit l'état de simulation sans jamais le modifier.
 
 ---
 
 ## 4. Mondes et campagne
 
-La campagne compte **27 niveaux faits main**, répartis dans **6 mondes** à l'identité visuelle, sonore et mécanique propre. Le monde VI, **Le Théâtre des Heures**, introduit progressivement la Rature (niveau 22) puis l'Écho (niveau 23) et se termine par deux niveaux Master à la séquence de fin exigeante et juste (26 et 27).
+La campagne compte **29 niveaux faits main**, répartis dans **7 mondes** à l'identité visuelle, sonore et mécanique propre. Le monde VI, **Le Théâtre des Heures**, introduit progressivement la Rature (niveau 22) puis l'Écho (niveau 23) et se termine par deux niveaux Master à la séquence de fin exigeante et juste (26 et 27). Le monde VII, **Les Jardins Suspendus** (v2.0), rassemble les deux premiers niveaux à trois couloirs : « Les Jardins Suspendus » (28, Hard, 148 BPM) et « La Cime des Jardins » (29, Master, 168 BPM), chacun avec sa musique originale. Ses haies de lumière et ses ronces de couloir poussent la mécanique des trois voies au maximum.
 
 | Monde | Nom | Difficulté | Niveaux |
 | --- | --- | --- | --- |
@@ -72,6 +74,7 @@ La campagne compte **27 niveaux faits main**, répartis dans **6 mondes** à l'i
 | IV | L'Horloge de Verre | Hard → Expert | 13–16 |
 | V | Le Cœur du Zénith | Expert → Master | 17–21 |
 | VI | Le Théâtre des Heures | Normal → Master | 22–27 |
+| VII | Les Jardins Suspendus | Hard → Master | 28–29 |
 
 Chaque niveau a été construit avec le même constructeur (`LevelBuilder`) : motifs posés sur les temps de la musique, indices contextuels affichés les premières fois, trois fragments d'aurore et une porte de fin.
 
@@ -104,6 +107,8 @@ Chaque niveau a été construit avec le même constructeur (`LevelBuilder`) : mo
 | 25 | Coulisses | Le Théâtre des Heures | Hard | 152 | Coulisses | 49,2 s |
 | 26 | La Grande Répétition | Le Théâtre des Heures | Master | 160 | La Grande Répétition | 50,6 s |
 | 27 | L'Heure de Vérité | Le Théâtre des Heures | Master | 166 | L'Heure de Vérité | 53,2 s |
+| 28 | Les Jardins Suspendus | Les Jardins Suspendus | Hard | 148 | Les Jardins Suspendus | 49,2 s |
+| 29 | La Cime des Jardins | Les Jardins Suspendus | Master | 168 | La Cime des Jardins | 46,2 s |
 
 Le niveau suivant se déverrouille dès que le précédent est terminé ; chaque niveau reste rejouable pour améliorer temps, score, précision et fragments.
 
@@ -121,10 +126,10 @@ Trois niveaux de boss s'ouvrent depuis l'onglet **Gardiens des Heures** (et depu
 
 ## 5. Modes de jeu
 
-- **Campagne** : 27 niveaux, progression par mondes, 3 étoiles par niveau (terminer, cueillir les 3 fragments, terminer sans chute), rang S/A/B/C selon étoiles et précision rythmique.
+- **Campagne** : 29 niveaux, progression par mondes, 3 étoiles par niveau (terminer, cueillir les 3 fragments, terminer sans chute), rang S/A/B/C selon étoiles et précision rythmique.
 - **Entraînement (Practice)** : tous les niveaux terminés (ou débloqués) ; pose de **jalons** (`C` ou bouton) pour reprendre à l'endroit choisi, **ralenti** activable, aucun record comptabilisé. On peut passer en entraînement depuis la pause de n'importe quelle course.
 - **Mode Endless** : course générée à partir de 18 motifs faits main, à difficulté croissante sur **5 paliers** (Hall des Murmures, Galerie des Souffles, Nef des Marées, Chœur des Aiguilles, Cœur du Zénith), avec 3 vies, Chronostase et fragments. Records de distance et de score.
-- **Contre-la-montre (Time Attack)** : les 27 niveaux de campagne, débloqués niveau par niveau une fois ceux-ci terminés. Médailles **or** (temps ≤ seuil), **argent** (≤ seuil × 1,15 + 0,4 s), **bronze** (terminé), records de temps.
+- **Contre-la-montre (Time Attack)** : les 29 niveaux de campagne, débloqués niveau par niveau une fois ceux-ci terminés. Médailles **or** (temps ≤ seuil), **argent** (≤ seuil × 1,15 + 0,4 s), **bronze** (terminé), records de temps.
 - **Défis du Veilleur (Challenge)** : 8 défis à contraintes originales — sans Chronostase, marche forcée (interdiction de reculer), sans indicateurs, fragments requis, sans ancre (pas de jalon), limites de temps :
   - `L'Éveil sans filet` (niveau 01) : sans Chronostase, sans ancre
   - `Marche forcée` (niveau 05) : marche forcée, sans indicateurs
@@ -135,9 +140,10 @@ Trois niveaux de boss s'ouvrent depuis l'onglet **Gardiens des Heures** (et depu
   - `Tempête sans répit` (niveau 18) : fragments requis, sans ancre, limite de temps
   - `Le dernier souffle` (niveau 21) : fragments requis, sans ancre, sans Chronostase
 - **Rituel du jour (Daily Challenge)** : un parcours déterministe renouvelé chaque jour à minuit UTC, dérivé de la date (`AAAA-MM-JJ`) : même course pour tout le monde le même jour, contrainte tournante (Sans Chronostase, Marche forcée, Sans indicateurs, Fragments requis), frise des 7 derniers jours et série (streak).
-- **Mode Miroir** *(nouveau)* : les 27 niveaux de campagne rejouables **inversés** — décor et obstacles réfléchis, cues ré-ancrés, forteresses et diapasons ré-accordés, rideaux d'écho re-temporisés, même musique et mêmes règles. Records, étoiles et fragments propres au miroir, et **3 succès** dédiés.
-- **Mode Chrono** *(nouveau)* : meilleur temps par niveau **et par monde** (somme des meilleurs temps), avec les mêmes médailles d'or / argent / bronze. Un monde est **bouclé** quand tous ses niveaux ont leur médaille d'or ; boucler les 5 premiers mondes décerne le **Sceau des Cinq Mondes** (le monde VI est un bonus hors sceau).
-- **Gardiens des Heures** *(nouveau)* : les 3 niveaux de boss musicaux décrits plus haut.
+- **Mode Miroir** : les 29 niveaux de campagne rejouables **inversés** — décor et obstacles réfléchis, **couloirs inversés (gauche ↔ droite)**, cues ré-ancrés, diapasons ré-accordés, rideaux d'écho re-temporisés, même musique et mêmes règles ; le tout fonctionne à l'identique dans le rendu 3D. Records, étoiles et fragments propres au miroir, et **3 succès** dédiés.
+- **Mode Chrono** : meilleur temps par niveau **et par monde** (somme des meilleurs temps), avec les mêmes médailles d'or / argent / bronze. Un monde est **bouclé** quand tous ses niveaux ont leur médaille d'or ; boucler les 5 premiers mondes décerne le **Sceau des Cinq Mondes** (les mondes VI et VII sont des bonus hors sceau).
+- **Mode Miroir et Chrono en 3D** : mêmes règles, mêmes records, même rendu WebGL (le décor reflété est reconstruit en 3D).
+- **Gardiens des Heures** : les 3 niveaux de boss musicaux décrits plus haut, avec monument 3D animé (cœur et anneau du Gardien, attaques télégraphiées en volumes).
 
 Chaque mode se lance depuis l'écran **Modes** et possède son propre HUD (titre, progression, chrono, fragments, vies, palier, contrat…).
 
@@ -145,10 +151,10 @@ Chaque mode se lance depuis l'écran **Modes** et possède son propre HUD (titre
 
 ## 6. Musique et sons
 
-**33 pistes originales** sont synthétisées en direct par le moteur Web Audio (aucun fichier audio, aucune musique protégée) :
+**35 pistes originales** sont synthétisées en direct par le moteur Web Audio (aucun fichier audio, aucune musique protégée) :
 
 - `Vestibule` — thème du menu (84 BPM)
-- 27 pistes de niveau, une par seuil : `Éveil`, `Escalier de Nuages`, `Nuages d'Opaline`, `Porte d'Aurore`, `Marée Basse`, `Lucioles`, `Miroir d'Eau`, `Lotus de Verre`, `Pages Volantes`, `Encre & Or`, `Chœur d'Encre`, `Épilogue`, `Rouages de Cristal`, `Balancier d'Argent`, `Prisme Nocturne`, `Carrousel de Verre`, `Sève d'Or`, `Éclipse I`, `Éclipse II`, `Bris de Couronne`, `La Dernière Aube`, `Le Rideau se Lève`, `Les Diapasons`, `La Scène Avance`, `Coulisses`, `La Grande Répétition`, `L'Heure de Vérité`
+- 29 pistes de niveau, une par seuil : `Éveil`, `Escalier de Nuages`, `Nuages d'Opaline`, `Porte d'Aurore`, `Marée Basse`, `Lucioles`, `Miroir d'Eau`, `Lotus de Verre`, `Pages Volantes`, `Encre & Or`, `Chœur d'Encre`, `Épilogue`, `Rouages de Cristal`, `Balancier d'Argent`, `Prisme Nocturne`, `Carrousel de Verre`, `Sève d'Or`, `Éclipse I`, `Éclipse II`, `Bris de Couronne`, `La Dernière Aube`, `Le Rideau se Lève`, `Les Diapasons`, `La Scène Avance`, `Coulisses`, `La Grande Répétition`, `L'Heure de Vérité`, `Les Jardins Suspendus`, `La Cime des Jardins`
 - 3 pistes de boss dédiées : `Le Métronome`, `La Cantatrice des Cendres`, `L'Horloger Noir` (percussions `boss` : phrase de 8 mesures, montée aux mesures 4–6, sommet 6–7, fill de transition)
 - `La Course sans Fin` — Mode Endless
 - `Le Journal du Jour` — Rituel du jour
@@ -166,13 +172,13 @@ Une campagne narrative courte entièrement en français, intégrée au menu (tui
 ## 7. Progression, succès et cosmétiques
 
 - **Score** : base selon la difficulté, bonus fragments, précision rythmique, temps, sans-faute et combo.
-- **Étoiles** : 81 au total (3 par niveau de campagne, 27 niveaux). En Miroir, mêmes règles dans une table de records séparée.
-- **Fragments d'aurore** : 81 au total, 3 par niveau, cachés hors du trajet direct.
+- **Étoiles** : 87 au total (3 par niveau de campagne, 29 niveaux). En Miroir, mêmes règles dans une table de records séparée.
+- **Fragments d'aurore** : 87 au total, 3 par niveau, cachés hors du trajet direct.
 - **Précision rythmique** : pourcentage d'actions (sauts, élans, voiles) posées dans la fenêtre du tempo.
 - **Records personnels** : meilleur score, meilleur temps, meilleure précision, meilleur pourcentage, combo max, nombre de réussites et de chutes, par niveau et par mode.
-- **Statistiques étendues** : 20 cartes (temps de jeu, niveaux 27, étoiles, fragments /81, combo, score cumulé, Endless, Contre-la-montre /27, Mode Chrono et Sceau des Cinq Mondes, Mode Miroir, Gardiens des Heures, Défis, Rituels, **Ratures** et murs effacés, **Échos**, Récit, sauts, chutes, chronostase, succès) + progression par monde (6) et par difficulté.
-- **41 succès** (30 + 11 nouveaux) : les 30 d'origine (premiers pas, chaque monde terminé, 10 et 21 niveaux, sans-faute, fragments, étoiles, combo, métronome, chronos et médailles d'or, défis, Endless, rituels, renaissances, temps de jeu) et les 11 de la v1.1 : `world_theatre` (monde VI terminé), `boss_first` (premier Gardien vaincu), `boss_all` (les trois Gardiens), `rewrite_ten` (10 Ratures), `echo_ten` (10 Échos), `chrono_world` (un monde bouclé en or), `chrono_seal` (**Sceau des Cinq Mondes**), `story_all` (10 fragments lus), `mirror_first`, `mirror_perfect` (un reflet 3 étoiles), `mirror_all` (27 reflets).
-- **36 cosmétiques** (26 + 10 nouveaux) : 11 apparences (Lumen, Aurore, Sylve, Encre, Prisme, Zénith, Chroniqueur, Veilleur, **Régisseur, Gardien, Écho**), 7 traînées (Comète, Soie, Pluie d'Or, Givre, Constellation, **Plume, Ruban**), 6 particules (Poussière d'Aube, Lucioles, Cristaux, Braises, **Confettis, Sablier**), 7 palettes (Aube, Marée, Glyphe, Verre, Éclipse, **Théâtre, Miroir**) et 5 animations de victoire (Éclosion, Constellation, Marée, Apothéose, **Rideau**).
+- **Statistiques étendues** : 20 cartes (temps de jeu, niveaux 29, étoiles /87, fragments /87, combo, score cumulé, Endless, Contre-la-montre /29, Mode Chrono et Sceau des Cinq Mondes, Mode Miroir, Gardiens des Heures, Défis, Rituels, **Ratures** et murs effacés, **Échos**, Récit, sauts, chutes, chronostase, succès) + progression par monde (7) et par difficulté.
+- **41 succès conservés** (30 + 11) : les mêmes qu'en v1.1, avec des cibles mises à jour pour la campagne étendue (`all_levels` 29 niveaux, `shards_all` et `stars_all` 87) ; aucun succès retiré, aucune sauvegarde existante n'est invalidée. les 30 d'origine (premiers pas, chaque monde terminé, 10 et 21 niveaux, sans-faute, fragments, étoiles, combo, métronome, chronos et médailles d'or, défis, Endless, rituels, renaissances, temps de jeu) et les 11 de la v1.1 : `world_theatre` (monde VI terminé), `boss_first` (premier Gardien vaincu), `boss_all` (les trois Gardiens), `rewrite_ten` (10 Ratures), `echo_ten` (10 Échos), `chrono_world` (un monde bouclé en or), `chrono_seal` (**Sceau des Cinq Mondes**), `story_all` (10 fragments lus), `mirror_first`, `mirror_perfect` (un reflet 3 étoiles), `mirror_all` (27 reflets).
+- **36 cosmétiques conservés** (26 + 10) : 11 apparences (Lumen, Aurore, Sylve, Encre, Prisme, Zénith, Chroniqueur, Veilleur, **Régisseur, Gardien, Écho**), 7 traînées (Comète, Soie, Pluie d'Or, Givre, Constellation, **Plume, Ruban**), 6 particules (Poussière d'Aube, Lucioles, Cristaux, Braises, **Confettis, Sablier**), 7 palettes (Aube, Marée, Glyphe, Verre, Éclipse, **Théâtre, Miroir**) et 5 animations de victoire (Éclosion, Constellation, Marée, Apothéose, **Rideau**).
 
 Tout se gagne en jouant : aucun achat, aucune monnaie, aucune publicité.
 
@@ -181,7 +187,7 @@ Tout se gagne en jouant : aucun achat, aucune monnaie, aucune publicité.
 ## 8. Sauvegarde
 
 - Sauvegarde automatique dans **LocalStorage** (clé `velum.save.v1`), avec repli mémoire si LocalStorage est indisponible.
-- Contenu additif (version 1 conservée, les anciennes sauvegardes restent valides) : progression des niveaux, modes, succès, cosmétiques, réglages, statistiques, rituels du jour, plus en v1.1 les records **Miroir**, les **Gardiens** vaincus, les fragments du **Récit** lus et les compteurs ratures / échos / murs effacés / courses miroir / courses boss.
+- Contenu additif (version 1 conservée, les anciennes sauvegardes restent valides) : progression des niveaux, modes, succès, cosmétiques, réglages, statistiques, rituels du jour, plus les records **Miroir**, les **Gardiens** vaincus, les fragments du **Récit** lus et les compteurs ratures / échos / murs effacés / courses miroir / courses boss. La v2.0 n'ajoute aucun champ obligatoire : une sauvegarde v1.1 se recharge telle quelle, conserve ses cosmétiques équipés, ses succès et ses 27 niveaux Miroir ; le monde VII s'ouvre naturellement après le niveau 27.
 - **Exporter la sauvegarde** : télécharge un fichier JSON `velum-sauvegarde-AAAA-MM-JJ.json` (`{ app: "velum", version: 1, exportedAt, data }`).
 - **Importer** : relit, valide et assainit le fichier ; les déblocages sont réconciliés avec les preuves de progression réelles (un cosmétique non mérité n'est pas conservé).
 - **Réinitialiser** : efface tout après confirmation dans une modale.
@@ -197,9 +203,9 @@ npm install          # installe les dépendances depuis package-lock.json
 npm run dev          # serveur de développement Vite (http://localhost:5173, réseau local activé)
 npm run build        # vérification TypeScript + build de production dans dist/
 npm run preview      # sert dist/ localement (http://localhost:4173)
-npm test             # suite Vitest (bot, physique, modes, sauvegarde, contenu, v1.1)
-npm run test:e2e     # vérification navigateur Playwright (nécessite un serveur sur BASE_URL)
-npm run test:perf    # mesures de temps de frame réelles par niveau et en Endless (BASE_URL)
+npm test             # suite Vitest (bot, physique, modes, sauvegarde, contenu, v1.1, v2.0)
+npm run test:e2e     # vérification navigateur Playwright, WebGL SwiftShader inclus (nécessite un serveur sur BASE_URL)
+npm run test:perf    # mesures de temps de frame + budget 3D par niveau (BASE_URL)
 ```
 
 Pour la vérification de bout en bout :
@@ -210,25 +216,31 @@ npm run build && npm run preview &          # ou : npm run dev
 BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 ```
 
-Le script `scripts/e2e.mjs` teste Chromium sur trois formats : **bureau 1440×900**, **tablette 820×1180 tactile** et **mobile 390×844 tactile** (accueil, jeu, pause, campagne, modes dont Chrono / Miroir / Gardiens, entraînement, personnalisation, succès, statistiques, réglages, Récit, export/import, une sauvegarde complète de démonstration avec HUD de boss et niveau miroir, rechargement, reset). Il accepte `PW_CHANNEL=chromium-headless-shell` ou `PW_EXECUTABLE=/chemin/chrome` pour un Chromium allégé. Les captures sont écrites dans `artifacts/` (ignoré par Git).
+Le script `scripts/e2e.mjs` teste Chromium sur trois formats : **bureau 1440×900**, **tablette 820×1180 tactile** et **mobile 390×844 tactile** (accueil, jeu, pause, campagne, modes dont Chrono / Miroir / Gardiens, entraînement, personnalisation, succès, statistiques, réglages, Récit, export/import, une sauvegarde complète de démonstration avec HUD de boss et niveau miroir, rechargement, reset), et vérifie en plus la v2.0 sur une page `?debug=1` : moteur WebGL Three.js actif, canvas WebGL réel, budget de rendu sur l'accueil, une course classique et le niveau 28 à trois couloirs, changement de couloir au clavier (`↑` / `↓`), écran de fin en orbite 3D, et zéro erreur console. Le lancement ajoute `--use-angle=swiftshader --enable-unsafe-swiftshader --enable-webgl --ignore-gpu-blocklist` pour donner un contexte WebGL2 réel à Chromium sans GPU. Il accepte `PW_CHANNEL=chromium-headless-shell` ou `PW_EXECUTABLE=/chemin/chrome` pour un Chromium allégé. Les captures (dont `desktop-3d-menu.png`, `desktop-3d-course.png`, `desktop-3d-jardins.png`, `desktop-3d-resultat.png`) sont écrites dans `artifacts/` (ignoré par Git).
 
-Le script `scripts/perf.mjs` ouvre le site avec `?debug=1` (hook de test `window.__velum`) et échantillonne les intervalles `requestAnimationFrame` réels (`performance.now`) sur les 27 niveaux, le mode Endless, le premier Gardien et un miroir, en maintenant la course. Deux fenêtres sont prises par scène et la plus calme est retenue ; le résultat est écrit dans `artifacts/perf.json`. Exemple de relevé local (Chromium headless sans GPU, machine partagée) : 30 scènes, p50 16,7 ms sur la plupart, moyenne 18,6–31,0 ms selon la scène, p95 33–50 ms, aucune scène au-dessus de 50 ms de p95 ; les valeurs absolues dépendent du rendu logiciel de la machine.
+Le script `scripts/perf.mjs` ouvre le site avec `?debug=1` (hook de test `window.__velum`), force le profil **haute qualité** et échantillonne les intervalles `requestAnimationFrame` réels (`performance.now`) sur les **29 niveaux**, le mode Endless, le premier Gardien et un miroir, en maintenant la course. Pour chaque scène il relève aussi le budget 3D réel de la dernière image (`getStats()` : appels de dessin, triangles, lumières, voies). Deux fenêtres sont prises par scène et la plus calme est retenue ; le résultat est écrit dans `artifacts/perf.json`. **Chiffres mesurés (Chromium headless, WebGL logiciel SwiftShader, sans GPU, machine partagée)** : profil `high` (1440×900, pixel ratio 1 en headless) : **32 scènes** (29 niveaux, Endless, boss, miroir), **36 appels de dessin au maximum** (14 à 36 ; 35 pour les niveaux 28 et 29 à trois couloirs), **67 934 triangles au maximum** (18 780 à 27 782 en campagne, 67 934 en Endless), **3 lumières** et 1 carte d'ombre ; profil `low` (mobile allégé) : 24 à 28 appels de dessin, 9 918 à 15 668 triangles, sans ombre. Les temps de frame mesurés dans cet environnement **sans GPU** (rasterisation logicielle SwiftShader sur CPU partagé) sont de 98 à 375 ms de moyenne (2,7 à 10,2 ips ; p95 de 167 à 733 ms) : ils mesurent le coût du remplissage logiciel et **ne sont pas représentatifs d'une carte graphique**. La cible de 60 ips sur un PC normal n'a pas pu être mesurée ici (voir « Limites de vérification »).
 
 ---
 
 ## 10. Tests et vérifications
 
-- **Bot de parcours** (`src/game/bot.ts`) : il joue avec la vraie physique, aux mêmes pas de temps que le jeu, en suivant les indications de tempo de chaque niveau (il gère aussi la Rature). Utilisé par les tests, il termine **les 27 niveaux de campagne** en cueillant **les 3 fragments**, avec **0 chute** et sous le seuil d'or, **les 3 Gardiens** (trois paliers brisés, 0 chute), **les 27 niveaux miroirs** (0 chute), ainsi que les 8 défis, 9 graines Endless et 6 dates de Rituel du jour.
-- **Vitest** — 6 fichiers, **85 tests** :
-  - `tests/campaign.test.ts` : bot sur les 27 niveaux (3 fragments, 0 chute, sous le seuil), cohérence des métadonnées, deux Master dans le Théâtre, Rature avant Écho ;
+- **Bot de parcours** (`src/game/bot.ts`) : il joue avec la vraie physique, aux mêmes pas de temps que le jeu, en suivant les indications de tempo de chaque niveau (il gère aussi la Rature et, sur les niveaux 28–29, les changements de couloir `lane`). Utilisé par les tests, il termine **les 29 niveaux de campagne** en cueillant **les 3 fragments**, avec **0 chute** et sous le seuil d'or, **les 3 Gardiens** (trois paliers brisés, 0 chute), **les 29 niveaux miroirs** (0 chute, couloirs inversés compris), ainsi que les 8 défis, 9 graines Endless et 6 dates de Rituel du jour.
+- **Vitest** — 7 fichiers, **93 tests** :
+  - `tests/campaign.test.ts` : bot sur les 29 niveaux (3 fragments, 0 chute, sous le seuil), cohérence des métadonnées, deux Master dans le Théâtre, Rature avant Écho, couloirs réservés au monde VII ;
   - `tests/modes.test.ts` : 8 défis, 9 graines Endless (3 fragments, montée en difficulté), 6 dates de Rituel du jour (déterminisme, contrainte) ;
   - `tests/sim.test.ts` : gravité et sauts, collisions ronces/plate-formes/vides, dash, voile, marée haute, souffles temporaires, courants, fleur de rappel, chronostase, jalons, calcul des étoiles et du rang ;
   - `tests/save.test.ts` : normalisation, export/import, assainissement, réconciliation des déblocages, statistiques, cosmétiques, reset ;
-  - `tests/content.test.ts` : 33 pistes, 6 mondes, 27 niveaux, 41 succès, 36 cosmétiques, 8 défis ;
-  - `tests/v11.test.ts` (nouveau) : Rature (retour au décollage, restauration saut/double/élan, mur effacé, fenêtre 2,4 s, mécanique absente ailleurs), Écho (délai de 126 ticks, diapason réglé par l'écho, rideau infranchissable sans écho), Gardiens (3 phases, attaques télégraphiées 4 temps, piste dédiée synchronisée, bot vainqueur, chute = début de phase, déverrouillage ordonné), Miroir (géométrie réfléchie exacte, musique conservée, bot 27/27, sol plat après chaque rideau), Chrono (monde bouclé en or, Sceau des Cinq Mondes), Récit (10 fragments, 2 personnages, déverrouillage, lecture), sauvegarde (nouveaux champs, normalisation, commitMirror, commitBoss).
-- **Playwright** (`scripts/e2e.mjs`) : **80 vérifications** sur bureau, tablette et mobile (clavier + pointeur tactile, absence de débordement horizontal, modes Chrono / Miroir / Gardiens, HUD de boss à 3 paliers, HUD Rature en miroir, Récit et son lecteur, sauvegarde, import/export, modale de reset, aucune erreur console).
-- **Performance** (`scripts/perf.mjs`) : mesures réelles de temps de frame sur les 27 niveaux + Endless + boss + miroir ; la boucle de jeu n'alloue rien pour l'Écho (tampon `Float32Array` circulaire de 144 entrées) et le rendu ne crée pas d'objets par frame dans les chemins chauds. Le bundle a été découpé en 4 morceaux (`index` ~148 kB, `render` ~85 kB, `content` ~44 kB, `audio` ~31 kB ; ~90 kB gzip au total) pour rester cacheable et léger au premier chargement.
+  - `tests/content.test.ts` : 35 pistes, 7 mondes, 29 niveaux, 41 succès, 36 cosmétiques, 8 défis ;
+  - `tests/v11.test.ts` : Rature (retour au décollage, restauration saut/double/élan, mur effacé, fenêtre 2,4 s, mécanique absente ailleurs), Écho (délai de 126 ticks, diapason réglé par l'écho, rideau infranchissable sans écho), Gardiens (3 phases, attaques télégraphiées 4 temps, piste dédiée synchronisée, bot vainqueur, chute = début de phase, déverrouillage ordonné), Miroir (géométrie réfléchie exacte, musique conservée, bot 29/29, sol plat après chaque rideau), Chrono (monde bouclé en or, Sceau des Cinq Mondes), Récit (10 fragments, 2 personnages, déverrouillage, lecture), sauvegarde (nouveaux champs, normalisation, commitMirror, commitBoss).
+  - `tests/v20.test.ts` (nouveau) : **couloirs 3D** (niveaux 28–29 seuls à 3 voies, 2 musiques originales, changement borné avec anti-rebond 0,12 s, entrées de couloir inertes sur les niveaux classiques, collision limitée aux couloirs occupés, bot sur les 2 niveaux + miroirs avec 3 fragments, inversion 0 ↔ 2 en Miroir), **progression et compatibilité** (monde VII ouvert après le niveau 27, 41 succès, 36 cosmétiques, 29 niveaux / 87 fragments / 87 étoiles, rechargement d'une sauvegarde v1.1 sans perte), **rendu 3D** (projection 2D → 3D déterministe, profondeur des voies −2 / 0 / +2, chemin courbe borné, budget `RENDER_BUDGET`, Three.js importé).
+- **Playwright** (`scripts/e2e.mjs`) : **93 vérifications** sur bureau, tablette et mobile (clavier + pointeur tactile, absence de débordement horizontal, modes Chrono / Miroir / Gardiens, HUD de boss à 3 paliers, HUD Rature en miroir, Récit et son lecteur, sauvegarde, import/export, modale de reset, **v2.0** : moteur WebGL Three.js actif, canvas WebGL, budget 3D accueil / course / niveau 28, couloirs `↑` / `↓` en jeu, écran de fin en orbite 3D, aucune erreur console).
+- **Performance** (`scripts/perf.mjs`) : mesures réelles de temps de frame et de budget 3D sur les 29 niveaux + Endless + boss + miroir, avec le profil haute qualité (profil `high`, 36 appels de dessin / 67 934 triangles / 3 lumières au maximum ; temps de frame non représentatifs sans GPU) ; la simulation n'alloue rien pour l'Écho (tampon `Float32Array` circulaire de 144 entrées) et le rendu 3D réutilise ses matrices et vecteurs temporaires. Le bundle est découpé en morceaux (`index` ~150 kB, `content` ~48 kB, `audio` ~32 kB, `render` ~627 kB incluant Three.js ; ~230 kB gzip au total).
 - **Intégration continue** : le workflow GitHub Actions rejoue `npm test`, `npm run build` avant chaque déploiement.
+
+### Limites de vérification
+
+- La VM de développement et de test n'a **pas de GPU** : le WebGL est rendu par SwiftShader (CPU). Les appels de dessin, triangles, lumières et la qualité automatique sont mesurés réellement, mais les **60 ips sur un PC normal** n'ont pas pu être constatés ; les chiffres de fps en headless (2,7 à 10,2 ips en `high`, 3,8 à 5,1 ips en `low` à 1440×900) reflètent le remplissage logiciel et ne préjugent pas des performances sur carte graphique.
+- Les tests Playwright tournent sur Chromium headless avec WebGL logiciel ; le rendu 3D, les couloirs, l'écran de fin et l'absence d'erreur console y sont vérifiés, mais aucun test n'a été fait sur un vrai téléphone, une vraie tablette ou une carte graphique matérielle.
 
 ---
 
@@ -243,13 +255,14 @@ Le script `scripts/perf.mjs` ouvre le site avec `?debug=1` (hook de test `window
 │   ├── styles.css              # thème complet, responsive bureau/tablette/mobile
 │   ├── audio/
 │   │   ├── AudioEngine.ts      # moteur Web Audio : musique, SFX, volumes, pause, ducking
-│   │   └── tracks.ts           # 33 pistes originales : motifs, gammes, séquences
+│   │   └── tracks.ts           # 35 pistes originales : motifs, gammes, séquences
 │   ├── game/
 │   │   ├── types.ts            # types partagés, difficultés, mécaniques, état de course
-│   │   ├── worlds.ts           # 5 thèmes de monde : palettes, décors, lumières
+│   │   ├── worlds.ts           # 7 thèmes de monde : palettes, décors, lumières
 │   │   ├── builder.ts          # LevelBuilder : motifs posés sur la grille rythmique
-│   │   ├── levels.ts           # 21 premiers niveaux + assemblage des 27
+│   │   ├── levels.ts           # 21 premiers niveaux + assemblage des 29
 │   │   ├── levels_theatre.ts   # 6 niveaux du Théâtre des Heures (Rature, Écho)
+│   │   ├── levels_jardins.ts   # 2 niveaux des Jardins Suspendus (3 couloirs, v2.0)
 │   │   ├── bosses.ts           # 3 Gardiens musicaux : arènes, phases, attaques
 │   │   ├── mirror.ts           # Mode Miroir : réflexion d'un niveau et ré-ancrage des cues
 │   │   ├── story.ts            # Récit : 10 fragments, 2 personnages secondaires
@@ -257,21 +270,33 @@ Le script `scripts/perf.mjs` ouvre le site avec `?debug=1` (hook de test `window
 │   │   ├── sim.ts              # physique 120 Hz, collisions, règles, score, étoiles
 │   │   ├── bot.ts              # bot déterministe qui parcourt les niveaux
 │   │   ├── input.ts            # clavier, souris, tactile multipoint
-│   │   ├── renderer.ts         # rendu Canvas : monde, Lumen, particules, HUD d'ambiance
+│   │   ├── renderer3d.ts       # rendu 3D Three.js/WebGL2 : scène, Lumen 3D, caméra, budget, stats (v2.0)
+│   │   ├── renderer.ts         # rendu Canvas 2D : portrait, repli sans WebGL, thèmes
 │   │   ├── progression.ts      # succès, cosmétiques, réconciliation des déblocages
 │   │   └── save.ts             # LocalStorage, normalisation, export/import, records
 │   ├── ui/
 │   │   ├── app.ts              # contrôleur : écrans, HUD, pause, résultats, modales, audio
 │   │   ├── icons.ts            # icônes SVG originales intégrées
 │   │   └── victory.ts          # 5 animations de victoire procédurales sur canvas
-├── tests/                      # suite Vitest
-├── scripts/e2e.mjs             # vérification navigateur Playwright (80 vérifications)
-├── scripts/perf.mjs            # mesures de temps de frame réelles (niveaux, Endless, boss, miroir)
+├── tests/                      # suite Vitest (7 fichiers, 93 tests)
+├── scripts/e2e.mjs             # vérification navigateur Playwright (E2E_NOTE vérifications)
+├── scripts/perf.mjs            # temps de frame + budget 3D (29 niveaux, Endless, boss, miroir)
 ├── .github/workflows/deploy.yml# build, tests et déploiement GitHub Pages
 └── vite.config.ts              # base: './' pour des chemins relatifs, Vitest
 ```
 
-Le jeu sépare clairement : **données** (niveaux, boss, mondes, pistes, récit, succès, cosmétiques), **simulation** (déterministe, testable sans navigateur), **rendu** (Canvas, sans logique de jeu), **audio** (Web Audio), **entrées** et **interface** (DOM + icônes SVG). Aucune image bitmap : Lumen, les décors, les particules, les halos, les Gardiens et les animations de victoire sont dessinés par code.
+Le jeu sépare clairement : **données** (niveaux, boss, mondes, pistes, récit, succès, cosmétiques), **simulation** (déterministe 120 Hz, testable sans navigateur, sur le plan 2D d'origine), **rendu** (Three.js/WebGL2, sans logique de jeu ; Canvas 2D pour le portrait et le repli), **audio** (Web Audio), **entrées** et **interface** (DOM + icônes SVG). Aucune image bitmap ni modèle importé : Lumen, les décors, les particules, les halos, les Gardiens et les animations sont générés par code.
+
+### Rendu 3D (v2.0) en détail
+
+- **Projection** : `x` (pixels vers l'avant) → +X monde (100 px = 1 unité), la hauteur au-dessus du sol → +Y, le couloir (0/1/2) → décalage Z de −2 / 0 / +2 unités. Le chemin serpente via `z = 0,95·sin(0,27x) + 0,4·sin(0,12x+1,3)` ; le sol est découpé en tranches orientées selon la pente pour suivre la courbe.
+- **Lumen 3D** : capsule et tête émissives, ailes en cônes aplatis animées (course, envol, dash, mort), halo et aura additifs, sprite de halo, traînée en ruban (34 points, dégradé `trailA → trailB`) et particules ponctuelles. Animations : rebond de course, inclinaison au saut, étirement à l'élan, chute et rotation à la mort, flottement à la victoire.
+- **Caméra** : troisième personne derrière Lumen, en léger surplomb, qui suit la courbe dans le repère local de Lumen ; roulis doux dans les virages, les changements de couloir et les chutes ; FOV qui s'ouvre avec la vitesse et l'élan ; secousse et flash à la mort ; transition « dolly » de l'orbite du menu vers la caméra de jeu.
+- **Décor** : ciel en dégradé shader (4 couleurs du monde), brouillard exponentiel `FogExp2`, étoiles et poussières additives, arches, anneaux géants, tours, escaliers et îlots suspendus répartis de façon déterministe le long du chemin, puits de lumière additifs, arche de jalon, anneau et faisceau de fin, monument de Gardien (cœur + anneau + attaques).
+- **Obstacles lisibles** : ronces en cônes à pointes, haies infranchissables en volumes rouges à contours nets (`LineSegments` fusionnés), orbes émissifs, fragments octaédriques pulsants. Code couleur constant : rouge = danger, or = fragment, turquoise = jalon/anneaux.
+- **Instancing et culling** : le sol, les plateformes, les ronces, les haies, les orbes, les fragments et chaque famille de décor sont des `InstancedMesh` (un appel de dessin par famille) ; le sol est découpé en chunks pour que le frustum culling de Three.js élimine ce qui est hors champ ; les contours sont fusionnés en un seul `LineSegments`.
+- **Qualité automatique** : `auto` choisit `low` (mobile/tactile, ≤ 6 cœurs, ≤ 2 cœurs ou ≤ 2 Go : pixel ratio 1, sans ombres, 70 particules, brouillard plus dense), `medium` (défaut bureau : pixel ratio ≤ 1,5, ombres 1024, 110 particules) ou `high` (≥ 8 cœurs, ≥ 4 Go, écran ≥ 1,5× : pixel ratio ≤ 2, ombres 2048, 140 particules). Le réglage **Qualité** (auto / haute / basse) pilote ce profil ; le mode mobile allégé est donc automatique, et un réglage « basse » force le profil léger. Sans WebGL, le jeu bascule sur l'ancien rendu Canvas 2D.
+- **Budget par scène (profil haut)** : ≤ 36 appels de dessin en jeu (≤ 48 sur les écrans de menu/fin), ≤ 90 000 triangles, 3 lumières (hémisphérique, directionnelle avec 1 ombre, ponctuelle de Lumen), 1 carte d'ombre, 60 ips visés. Valeurs mesurées : voir section 9.
 
 ---
 
@@ -296,10 +321,26 @@ Dans le dépôt : **Settings → Pages → Build and deployment → Source : Git
 - **Conception, direction artistique, code, niveaux, musiques et effets sonores** : projet original réalisé pour Alessio.
 - **Polices** : [Cormorant Garamond](https://fonts.google.com/specimen/Cormorant+Garamond) et [Outfit](https://fonts.google.com/specimen/Outfit), distribuées via `@fontsource` sous licence SIL Open Font License 1.1.
 - **Icônes** : SVG dessinées à la main, intégrées dans `src/ui/icons.ts`.
-- **Graphismes** : 100 % procéduraux (Canvas 2D), aucun visuel externe, aucun modèle 3D.
+- **Graphismes** : 100 % procéduraux (Three.js/WebGL2 pour la scène 3D, Canvas 2D pour le portrait et le repli), aucun visuel externe, aucun modèle 3D importé.
 - **Audio** : 100 % synthèse Web Audio, aucun fichier ni échantillon externe.
 - **Licence** : MIT (voir [LICENSE](LICENSE)).
 
-Version 1.1.0 « Plus vivant, plus profond » — six mondes, trois Gardiens, un Récit, un Miroir et un Chrono.
+Version 2.0.0 « VELUM en vraie 3D » — sept mondes, 29 niveaux, trois couloirs dans les Jardins Suspendus, trois Gardiens, un Récit, un Miroir, un Chrono et un rendu Three.js/WebGL2.
 
 Bon voyage à travers les architectures impossibles.
+
+
+---
+
+## 14. Notes de version 2.0.0 « VELUM en vraie 3D »
+
+- **Rendu 3D WebGL2 avec Three.js** : caméra de poursuite derrière Lumen en léger surplomb avec roulis doux (virages, couloirs, chutes), chemin 3D sinueux, profondeur, brouillard exponentiel, ciel en dégradé, étoiles et poussières, halos additifs, ombres portées (profils moyen/haut), parallaxe de décor (arches, escaliers, tours, anneaux géants, îlots, puits de lumière).
+- **Lumen 3D** : corps lumineux et tête, ailes articulées, halo, aura, ombre, traînée en ruban à dégradé et particules ; animations de course, saut, double saut, élan et mort.
+- **Obstacles lisibles** : ronces à pointes, haies de lumière rouges (1 ou 2 couloirs), orbes et fragments en volumes instanciés, contours nets.
+- **Gameplay inchangé et déterministe** : 120 Hz, même plan 2D ; 27 niveaux historiques, 3 boss, 27 miroirs identiques et validés par le bot (désormais 29 + 29).
+- **Trois couloirs** sur les niveaux 28–29 (gauche / centre / droite) avec `↑` / `↓`, glissement vertical ou boutons tactiles `Gauche` / `Droite` ; haies et ronces n'occupent qu'un ou deux couloirs ; le Miroir inverse les couloirs (0 ↔ 2) ; les anciens niveaux restent en couloir unique.
+- **Monde VII « Les Jardins Suspendus »** : niveaux 28 « Les Jardins Suspendus » (Hard, 148 BPM) et 29 « La Cime des Jardins » (Master, 168 BPM), une musique originale chacun (`Les Jardins Suspendus`, `La Cime des Jardins`), 35 pistes au total.
+- **Interface** : HUD et menus en DOM au-dessus de la scène 3D, transition de caméra menu → jeu, écran de fin avec orbite 3D autour de Lumen, didacticiel des couloirs au niveau 28, commandes et à-propos mis à jour.
+- **Performance** : instanciation, découpage du sol en chunks pour le frustum culling, qualité automatique `low` / `medium` / `high` (mobile allégé), 3 lumières, 1 ombre ; budget mesuré 36 appels de dessin et 67 934 triangles au maximum.
+- **Compatibilité** : sauvegardes v1.1 conservées, 41 succès et 36 cosmétiques conservés, Miroir et Chrono fonctionnels en 3D, repli Canvas 2D si WebGL est absent.
+- **Vérifications** : 93 tests Vitest (dont 8 nouveaux `tests/v20.test.ts`), 93 vérifications Playwright sur bureau / tablette / mobile (dont 11 dédiées à la 3D et aux couloirs), captures 3D, build de production.

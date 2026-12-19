@@ -36,7 +36,8 @@ import {
   SyncResult,
   cosmeticsByCategory,
 } from '../game/progression';
-import { RenderLook, Renderer, lookFromSelected } from '../game/renderer';
+import { RenderLook, lookFromSelected } from '../game/renderer';
+import { Renderer3D } from '../game/renderer3d';
 import {
   MEDAL_COLOR,
   MEDAL_LABEL,
@@ -66,6 +67,7 @@ import {
 import {
   canUseChrono,
   canUseDash,
+  canUseLanes,
   canUsePhase,
   canUseRewrite,
   computeResult,
@@ -92,7 +94,6 @@ import {
 } from '../game/types';
 import { WORLDS, themeForWorld } from '../game/worlds';
 import { icon } from './icons';
-import { drawVictory } from './victory';
 
 type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
 type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge';
@@ -185,7 +186,7 @@ interface HudRefs {
   pauseOverlay: HTMLElement;
 }
 
-const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask'];
+const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf'];
 const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5 };
 
 const MODIFIER_HELP: Record<string, string> = {
@@ -277,7 +278,7 @@ class VelumApp {
   private save: SaveData;
   private saveManager = new SaveManager();
   private audio = new AudioEngine();
-  private renderer: Renderer;
+  private renderer: Renderer3D;
   private input: InputManager;
   private ui: HTMLElement;
   private toastRoot: HTMLElement;
@@ -299,7 +300,7 @@ class VelumApp {
   constructor() {
     this.save = this.saveManager.load();
     const stage = document.getElementById('stage') as HTMLCanvasElement;
-    this.renderer = new Renderer(stage);
+    this.renderer = new Renderer3D(stage);
     this.look = lookFromSelected(this.save.selected);
     this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
     this.applyQuality();
@@ -352,14 +353,9 @@ class VelumApp {
   }
 
   private applyQuality(): void {
-    const q = this.save.settings.quality;
-    let low = q === 'low';
-    if (q === 'auto') {
-      const cores = navigator.hardwareConcurrency ?? 4;
-      const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
-      low = cores <= 2 && mem <= 2;
-    }
-    this.renderer.setReducedFx(low);
+    // The 3D renderer picks its own profile in auto mode (low / medium / high)
+    // from the device: cores, memory, pixel ratio and pointer type.
+    this.renderer.setQuality(this.save.settings.quality);
   }
 
   // ─────────────────────────────────────────────────────────── events
@@ -401,13 +397,15 @@ class VelumApp {
     if (this.screen === 'game' && this.session) {
       this.updateGame(dt);
     } else {
-      this.renderer.renderAttractor(ts, this.themeForScreen(), this.screen === 'result' ? 96 : 84, this.look);
       if (this.screen === 'result' && this.result) {
-        const cv = document.getElementById('victory-canvas') as HTMLCanvasElement | null;
-        if (cv) drawVictory(cv, this.look.victoryId, ts, this.look, this.result.finished);
-      } else if (this.screen === 'customize') {
-        const pc = document.getElementById('portrait-canvas') as HTMLCanvasElement | null;
-        if (pc) this.renderer.drawPortrait(pc, this.look, ts);
+        // v2.0: 3D result screen — the camera orbits Lumen.
+        this.renderer.renderResult(ts, this.themeForScreen(), 96, this.look, this.result.finished);
+      } else {
+        this.renderer.renderAttractor(ts, this.themeForScreen(), 84, this.look);
+        if (this.screen === 'customize') {
+          const pc = document.getElementById('portrait-canvas') as HTMLCanvasElement | null;
+          if (pc) this.renderer.drawPortrait(pc, this.look, ts);
+        }
       }
     }
     requestAnimationFrame(this.frame);
@@ -916,6 +914,7 @@ class VelumApp {
     this.screen = 'game';
     this.renderGameUI(this.session);
     this.input.clearQueues();
+    this.input.setLaneMode(level.lanes === 3);
     this.input.setEnabled(true);
     this.renderer.resetRun(state);
     this.audio.setDuck(1);
@@ -1574,7 +1573,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en six mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en sept mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -1588,7 +1587,7 @@ class VelumApp {
     const total = CAMPAIGN_LEVELS.length;
     const totalShards = total * 3;
     const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
-      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Six mondes, vingt-sept seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Sept mondes, vingt-neuf seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
       { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
       { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens et Défis.', meta: `${ctx.dailyCompleted} rituels · ${ctx.challengesCompleted}/8 défis` },
       { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
@@ -1612,9 +1611,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme rythmique · 6 mondes · 27 seuils · 3 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · 7 mondes · 29 seuils · 3 Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez six mondes oniriques — jusqu'au Théâtre des Heures — où chaque saut, chaque élan et chaque voile suivent la musique. Les niveaux sont faits main, les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez sept mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs — et où chaque saut, chaque élan et chaque voile suivent la musique. Les niveaux sont faits main, les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -1642,7 +1641,7 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>33</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>35</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div class="sig-row"><b>3</b><span>Gardiens musicaux au Théâtre des Heures</span></div>
             <div class="sig-row"><b>7</b><span>modes de défi, en plus de la campagne</span></div>
@@ -1733,7 +1732,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des six mondes</h1>
+          <h1>Le chemin des sept mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -2279,7 +2278,7 @@ class VelumApp {
           <div class="practice-tips">
             <div><span class="tip-ico">${icon('target', 18)}</span><b>Jalons</b><p>Touche <kbd>C</kbd> ou bouton « Jalon » en jeu : Lumen réapparaîtra à cet endroit après chaque chute.</p></div>
             <div><span class="tip-ico">${icon('hourglass', 18)}</span><b>Ralenti</b><p>Le bouton « Ralenti » passe le temps à ×0,65. Le temps ne compte plus, la musique ralentit avec toi.</p></div>
-            <div><span class="tip-ico">${icon('keyboard', 18)}</span><b>Contrôles</b><p><kbd>A</kbd>/<kbd>D</kbd> ou flèches pour courir, <kbd>Espace</kbd> pour sauter (double saut en l'air), <kbd>Maj</kbd>/<kbd>K</kbd> pour l'élan, <kbd>E</kbd> pour le voile, <kbd>Q</kbd> pour la Chronostase, <kbd>X</kbd> pour la Rature, <kbd>Échap</kbd> pour la pause.</p></div>
+            <div><span class="tip-ico">${icon('keyboard', 18)}</span><b>Contrôles</b><p><kbd>A</kbd>/<kbd>D</kbd> ou flèches pour courir, <kbd>Espace</kbd> pour sauter (double saut en l'air), <kbd>Maj</kbd>/<kbd>K</kbd> pour l'élan, <kbd>E</kbd> pour le voile, <kbd>↑</kbd>/<kbd>↓</kbd> pour changer de couloir (Jardins Suspendus), <kbd>Q</kbd> pour la Chronostase, <kbd>X</kbd> pour la Rature, <kbd>Échap</kbd> pour la pause.</p></div>
           </div>
         </section>
       </div>
@@ -2404,7 +2403,7 @@ class VelumApp {
       { ic: 'trophy', label: 'Score cumulé', value: displayScore(ctx.totalScore), sub: 'Somme des meilleurs scores' },
       { ic: 'infinity', label: 'Mode Endless', value: displayDistance(this.save.endless.bestDistance), sub: `${st.endlessRuns} courses · record ${displayScore(this.save.endless.bestScore)} pts` },
       { ic: 'hourglass', label: 'Contre-la-montre', value: `${ctx.timeAttackRecords}/${total}`, sub: `${ctx.timeAttackGold} médaille(s) d'or · ${st.timeAttackRuns} courses` },
-      { ic: 'clock', label: 'Mode Chrono', value: `${sealedWorlds}/${CHRONO_SEAL_WORLDS}`, sub: sealedWorlds >= CHRONO_SEAL_WORLDS ? 'Sceau des Cinq Mondes décroché' : `${ctx.chronoWorldsClosed}/6 mondes bouclés en or` },
+      { ic: 'clock', label: 'Mode Chrono', value: `${sealedWorlds}/${CHRONO_SEAL_WORLDS}`, sub: sealedWorlds >= CHRONO_SEAL_WORLDS ? 'Sceau des Cinq Mondes décroché' : `${ctx.chronoWorldsClosed}/7 mondes bouclés en or` },
       { ic: 'mirror', label: 'Mode Miroir', value: `${ctx.mirrorCompleted}/${total}`, sub: `${ctx.mirrorPerfects} reflet(s) parfait(s) · ${st.mirrorRuns ?? 0} courses` },
       { ic: 'mask', label: 'Gardiens des Heures', value: `${bossCount}/3`, sub: `${st.bossRuns ?? 0} affrontement(s)` },
       { ic: 'flame', label: 'Défis du Veilleur', value: `${ctx.challengesCompleted}/8`, sub: `${st.challengeRuns} tentatives` },
@@ -2513,8 +2512,9 @@ class VelumApp {
           <div class="controls-table">
             <div><span>Courir à gauche / droite</span><kbd>A</kbd> <kbd>D</kbd> ou <kbd>←</kbd> <kbd>→</kbd> <i>ou pad tactile</i></div>
             <div><span>Sauter / double saut</span><kbd>Espace</kbd> <kbd>W</kbd> <kbd>↑</kbd> <i>ou clic gauche / pad Saut (maintenir pour sauter plus haut)</i></div>
+            <div><span>Changer de couloir (niveaux 28–29)</span><kbd>↑</kbd> <kbd>↓</kbd> <i>ou glissement vertical sur la scène / pads Gauche et Droite</i></div>
             <div><span>Élan (dash)</span><kbd>Maj</kbd> <kbd>K</kbd> <i>ou clic droit / pad Élan</i></div>
-            <div><span>Basculer le Voile</span><kbd>E</kbd> <kbd>S</kbd> <kbd>↓</kbd> <i>ou pad Voile</i></div>
+            <div><span>Basculer le Voile</span><kbd>E</kbd> <kbd>S</kbd> <kbd>↓</kbd> <i>ou pad Voile (↓ sert aux couloirs sur les niveaux 28–29)</i></div>
             <div><span>Chronostase (ralentir)</span><kbd>Q</kbd> <kbd>L</kbd> <i>maintenir, ou pad Chrono</i></div>
             <div><span>Rature (dernier saut)</span><kbd>X</kbd> <i>ou bouton Rature — revient au décollage du dernier saut et efface le mur d'encre le plus proche</i></div>
             <div><span>Jalon d'entraînement</span><kbd>C</kbd> <i>ou bouton Jalon</i></div>
@@ -2524,13 +2524,13 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse six mondes d'architecture impossible — jusqu'au Théâtre des Heures et ses trois Gardiens ; la musique est composée en direct par un synthétiseur Web Audio à partir de 33 partitions originales.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse sept mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses trois Gardiens et aux Jardins Suspendus à trois couloirs ; la musique est composée en direct par un synthétiseur Web Audio à partir de 35 partitions originales.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>3</b><span>boss musicaux · 3 pistes dédiées</span></div>
             <div><b>33</b><span>pistes originales synthétisées</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div><b>27</b><span>niveaux rejouables en Miroir</span></div>
+            <div><b>29</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
           <p class="soft-note">Version 1.1.0 « Plus vivant, plus profond ». Création, design, code et direction artistique : Alessio. Rendu : Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
@@ -2651,6 +2651,7 @@ class VelumApp {
             <button class="tbtn tright" data-touch="right" aria-label="Avancer">${icon('arrow-right', 26)}</button>
           </div>
           <div class="touch-pad touch-right">
+            ${canUseLanes(st) ? `<button class="tbtn tsmall tlane tlaneup" data-touch="laneUp" aria-label="Couloir gauche">${icon('arrow-up', 19)}<span>Gauche</span></button><button class="tbtn tsmall tlane tlanedown" data-touch="laneDown" aria-label="Couloir droit">${icon('arrow-down', 19)}<span>Droite</span></button>` : ''}
             ${canUseDash(st) ? `<button class="tbtn tsmall tdash" data-touch="dash" aria-label="Élan">${icon('bolt', 19)}<span>Élan</span></button>` : ''}
             ${phaseOk ? `<button class="tbtn tsmall tphase" data-touch="phase" aria-label="Voile">${icon('moon', 19)}<span>Voile</span></button>` : ''}
             ${rewriteOk ? `<button class="tbtn tsmall twrite" data-touch="rewrite" aria-label="Rature">${icon('quill', 19)}<span>Rature</span></button>` : ''}

@@ -5,14 +5,14 @@ import { CAMPAIGN_LEVELS } from '../src/game/levels';
 import { DIFF_MULT, DIFFICULTIES, GROUND_Y, START_X } from '../src/game/types';
 import { dailySeed } from '../src/game/modes';
 
-describe('campagne : 27 niveaux créés à la main', () => {
-  it('respecte la structure annoncée (27 niveaux, 6 mondes, identifiants uniques)', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(27);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(27);
-    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 27 }, (_, i) => i));
-    const perWorld = [0, 0, 0, 0, 0, 0];
+describe('campagne : 29 niveaux créés à la main', () => {
+  it('respecte la structure annoncée (29 niveaux, 7 mondes, identifiants uniques)', () => {
+    expect(CAMPAIGN_LEVELS).toHaveLength(29);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(29);
+    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 29 }, (_, i) => i));
+    const perWorld = [0, 0, 0, 0, 0, 0, 0];
     for (const l of CAMPAIGN_LEVELS) perWorld[l.world]++;
-    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6]);
+    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2]);
     // Le Théâtre des Heures (monde VI) introduit la Rature et l'Écho.
     const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
     expect(theatre).toHaveLength(6);
@@ -23,6 +23,15 @@ describe('campagne : 27 niveaux créés à la main', () => {
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 5)) {
       expect(l.mechanics).not.toContain('rewrite');
       expect(l.mechanics).not.toContain('echo');
+    }
+    // v2.0 : les couloirs 3D n'existent que dans les deux niveaux du monde VII.
+    const jardins = CAMPAIGN_LEVELS.filter((l) => l.world === 6);
+    expect(jardins.map((l) => l.id)).toEqual(['l28', 'l29']);
+    expect(jardins.every((l) => l.lanes === 3 && l.mechanics.includes('lanes'))).toBe(true);
+    for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 6)) {
+      expect(l.lanes, `${l.id} doit rester en couloir unique`).toBeUndefined();
+      expect(l.mechanics).not.toContain('lanes');
+      expect(l.hazards.every((h) => h.lanes === undefined), `${l.id} piège de couloir interdit`).toBe(true);
     }
     for (const l of CAMPAIGN_LEVELS) {
       expect(l.finishX).toBeGreaterThan(l.startX + l.beatPx * 40);
@@ -38,7 +47,7 @@ describe('campagne : 27 niveaux créés à la main', () => {
 
   it('a des difficultés cohérentes et croissantes', () => {
     // Dans chaque monde, la difficulté ne redescend jamais.
-    for (let w = 0; w < 6; w++) {
+    for (let w = 0; w < 7; w++) {
       const ranks = CAMPAIGN_LEVELS.filter((l) => l.world === w).map((l) => DIFFICULTIES.indexOf(l.difficulty));
       expect(ranks.length, `monde ${w}`).toBeGreaterThan(0);
       for (let i = 1; i < ranks.length; i++) expect(ranks[i], `monde ${w}`).toBeGreaterThanOrEqual(ranks[i - 1]);
@@ -48,7 +57,9 @@ describe('campagne : 27 niveaux créés à la main', () => {
     // Le premier monde est le plus doux ; les deux derniers seuils du Théâtre sont Master.
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world === 0)) expect(['Easy', 'Normal']).toContain(l.difficulty);
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.index >= 17 && x.world < 5)) expect(['Expert', 'Master']).toContain(l.difficulty);
-    for (const l of CAMPAIGN_LEVELS.filter((x) => x.index >= 25)) expect(l.difficulty).toBe('Master');
+    for (const l of CAMPAIGN_LEVELS.filter((x) => x.index >= 25 && x.world < 6)) expect(l.difficulty).toBe('Master');
+    // Le monde VII : un niveau Hard puis un niveau Master.
+    expect(CAMPAIGN_LEVELS.filter((l) => l.world === 6).map((l) => l.difficulty)).toEqual(['Hard', 'Master']);
     const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
     expect(theatre.filter((l) => l.difficulty === 'Master')).toHaveLength(2);
     expect(theatre.slice(4).every((l) => l.difficulty === 'Master')).toBe(true);
@@ -61,7 +72,7 @@ describe('campagne : 27 niveaux créés à la main', () => {
 
   it('associe à chaque niveau une piste originale au bon tempo', () => {
     const ids = CAMPAIGN_LEVELS.map((l) => l.trackId);
-    expect(new Set(ids).size).toBe(27);
+    expect(new Set(ids).size).toBe(29);
     for (const l of CAMPAIGN_LEVELS) {
       const track = TRACKS[l.trackId];
       expect(track, `piste manquante pour ${l.id}`).toBeTruthy();

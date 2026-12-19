@@ -58,7 +58,7 @@ export interface ProgressContext {
   echos: number;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -199,16 +199,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 27 niveaux de la campagne.', icon: 'infinity', target: 27, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 29 niveaux de la campagne.', icon: 'infinity', target: 29, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 81 fragments d'aurore de la campagne.", icon: 'shard', target: 81, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 87 fragments d'aurore de la campagne.", icon: 'shard', target: 87, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 81 étoiles de la campagne.', icon: 'crown', target: 81, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 87 étoiles de la campagne.', icon: 'crown', target: 87, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -268,7 +268,7 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'soie', category: 'trail', name: 'Soie', description: 'Un fil de soie dorée qui flotte derrière chaque saut.', requirement: 'Obtenir 10 étoiles', preview: ['#fff2c4', '#e6b25c'], unlocked: (c) => c.stars >= 10 },
   { id: 'or', category: 'trail', name: 'Pluie d’Or', description: 'Des paillettes d’or fondu à chaque battement.', requirement: 'Obtenir 40 étoiles', preview: ['#ffe27a', '#ffae36'], unlocked: (c) => c.stars >= 40 },
   { id: 'givre', category: 'trail', name: 'Givre', description: 'Un sillage de cristaux froids qui éclate en poussière de verre.', requirement: "Terminer L'Horloge de Verre", preview: ['#e6f9ff', '#6fdcff'], unlocked: (c) => c.worldCompleted[3] },
-  { id: 'constellation', category: 'trail', name: 'Constellation', description: 'Le rêve entier tissé en une traînée d’étoiles.', requirement: 'Terminer les 27 niveaux', preview: ['#ffffff', '#b99cff', '#7ee8ff'], unlocked: (c) => c.allCompleted },
+  { id: 'constellation', category: 'trail', name: 'Constellation', description: 'Le rêve entier tissé en une traînée d’étoiles.', requirement: 'Terminer les 29 niveaux', preview: ['#ffffff', '#b99cff', '#7ee8ff'], unlocked: (c) => c.allCompleted },
 
   // Particles
   { id: 'poussiere', category: 'particles', name: 'Poussière d’Aube', description: 'Les minuscules étincelles du sillage.', requirement: 'Toujours disponible', preview: ['#ffe8bd', '#ffb37a'], unlocked: () => true },

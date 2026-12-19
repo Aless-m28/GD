@@ -57,7 +57,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -68,6 +68,7 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   updraft: 'Courants',
   bloom: 'Fleur de rappel',
   chrono: 'Chronostase',
+  lanes: 'Couloirs 3D',
   rewrite: 'Rature',
   echo: 'Écho',
 };
@@ -108,6 +109,8 @@ export interface Hazard {
   phase?: Phase;
   /** Orb-only: bobbing movement around the base centre. */
   bob?: { axis: 'x' | 'y'; amp: number; periodBeats: number; offsetBeats: number };
+  /** v2.0 lane depth: lanes this hazard occupies (0 = left, 1 = centre, 2 = right). Absent = all lanes. */
+  lanes?: number[];
 }
 
 export interface GravityZone {
@@ -141,7 +144,7 @@ export interface Shard {
 
 export interface BotCue {
   x: number;
-  type: 'jump' | 'double' | 'dash' | 'phase' | 'rewrite';
+  type: 'jump' | 'double' | 'dash' | 'phase' | 'rewrite' | 'lane';
   value?: number;
 }
 
@@ -244,6 +247,8 @@ export interface Level {
   bossAttacks?: BossAttack[];
   /** True for a Mode Miroir run: the level data and decor are reflected. */
   mirrored?: boolean;
+  /** v2.0: 3 = three lanes (left / centre / right). Absent = the classic single lane. */
+  lanes?: number;
 }
 
 export interface InputFrame {
@@ -255,6 +260,8 @@ export interface InputFrame {
   phasePressed: boolean;
   rewritePressed: boolean;
   slowHeld: boolean;
+  laneUpPressed: boolean;
+  laneDownPressed: boolean;
 }
 
 export const EMPTY_INPUT: InputFrame = {
@@ -266,6 +273,8 @@ export const EMPTY_INPUT: InputFrame = {
   phasePressed: false,
   rewritePressed: false,
   slowHeld: false,
+  laneUpPressed: false,
+  laneDownPressed: false,
 };
 
 export interface PlayerState {
@@ -297,6 +306,9 @@ export interface PlayerState {
   airTime: number;
   anim: number;
   squash: number;
+  /** v2.0 lane index: 0 = left, 1 = centre, 2 = right (always 1 on single-lane levels). */
+  lane: number;
+  laneCooldown: number;
 }
 
 export interface RunOptions {
@@ -346,6 +358,7 @@ export interface RunState {
   lastEvent: string | null;
   events: string[];
   phaseChanges: number;
+  laneChanges: number;
   bounces: number;
   timeScale: number;
   practiceSlow: boolean;

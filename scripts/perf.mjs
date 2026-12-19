@@ -1,4 +1,4 @@
-// Real frame-time measurements in Chromium (per campaign level + Endless + a boss + a mirror).
+// Real frame-time + 3D render budget measurements in Chromium (29 levels + Endless + a boss + a mirror).
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/perf.mjs
 // The app exposes its test hook when the URL has ?debug=1 (see src/ui/app.ts).
 import { chromium } from 'playwright';
@@ -9,9 +9,11 @@ const BASE = process.env.BASE_URL || 'http://127.0.0.1:4173';
 const OUT = path.resolve('artifacts');
 fs.mkdirSync(OUT, { recursive: true });
 const SAMPLE_MS = Number(process.env.PERF_MS || 2600);
-const levelIds = Array.from({ length: 27 }, (_, i) => `l${String(i + 1).padStart(2, '0')}`);
+// On a GPU a frame budget is p95 ≤ 100 ms; in software WebGL (SwiftShader CI) allow more.
+const MAX_P95 = Number(process.env.PERF_MAX_P95 || 100);
+const levelIds = Array.from({ length: 29 }, (_, i) => `l${String(i + 1).padStart(2, '0')}`);
 
-const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] };
+const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] };
 if (process.env.PW_CHANNEL) launchOptions.channel = process.env.PW_CHANNEL;
 if (process.env.PW_EXECUTABLE) launchOptions.executablePath = process.env.PW_EXECUTABLE;
 
@@ -80,6 +82,10 @@ async function measure(page, label) {
   } else {
     second = m;
   }
+  const stats = await page.evaluate(() => {
+    const r = window.__velum.renderer.getStats();
+    return { engine: r.engine, quality: r.quality, drawCalls: r.drawCalls, triangles: r.triangles, lights: r.lights, lanes: r.lanes };
+  });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(120);
   const row = {
@@ -92,13 +98,14 @@ async function measure(page, label) {
     maxMs: Math.round(m.max * 100) / 100,
     fps: Math.round((1000 / m.avg) * 10) / 10,
     over33: m.over33,
+    ...stats,
   };
   results.push(row);
   const flag = row.p95Ms > 33.4 ? '  (p95 > 33 ms)' : '';
   console.log(
-    `  ${label.padEnd(16)} avg ${row.avgMs.toFixed(2)} ms (${row.fps} fps) · p50 ${row.p50Ms.toFixed(2)} · p95 ${row.p95Ms.toFixed(2)} · p99 ${row.p99Ms.toFixed(2)} · frames ${row.frames}${flag}`,
+    `  ${label.padEnd(16)} avg ${row.avgMs.toFixed(2)} ms (${row.fps} fps) · p50 ${row.p50Ms.toFixed(2)} · p95 ${row.p95Ms.toFixed(2)} · p99 ${row.p99Ms.toFixed(2)} · ${row.drawCalls} calls · ${row.triangles} tris · ${row.lanes} voie(s)${flag}`,
   );
-  if (row.p95Ms > 100) failed++;
+  if (row.p95Ms > MAX_P95) failed++;
   return row;
 }
 
@@ -115,11 +122,14 @@ try {
   await page.waitForSelector('.home-screen');
   const hasHook = await page.evaluate(() => Boolean(window.__velum));
   if (!hasHook) throw new Error('hook __velum absent (?debug=1 requis)');
+  // Use the high profile so the budget measured is the heaviest one.
+  await page.evaluate(() => window.__velum.renderer.setQuality('high'));
   // Unlock everything so every level, the bosses and the mirrors can be measured in place.
   await page.evaluate(() => {
     const s = window.__velum.save;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 27; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 29; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    s.selected = s.selected;
     s.bosses = {
       boss1: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
       boss2: { defeated: true, bestTime: 61, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -150,11 +160,22 @@ try {
     failed++;
     console.log(`  erreurs console/page: ${errors.slice(0, 3).join(' | ')}`);
   }
+  const budgetRows = results.filter((r) => r.drawCalls > 0);
   const summary = {
     base: BASE,
     sampleMs: SAMPLE_MS,
     viewport: '1440x900',
     measuredAt: new Date().toISOString(),
+    renderer: budgetRows[0]?.engine ?? 'unknown',
+    quality: budgetRows[0]?.quality ?? 'unknown',
+    budget: {
+      maxDrawCalls: Math.max(...budgetRows.map((r) => r.drawCalls)),
+      maxTriangles: Math.max(...budgetRows.map((r) => r.triangles)),
+      lights: Math.max(...budgetRows.map((r) => r.lights)),
+      limitDrawCalls: 36,
+      limitTriangles: 90000,
+      targetFps: 60,
+    },
     levels: results.filter((r) => /^l\d+$/.test(r.label)),
     extra: results.filter((r) => !/^l\d+$/.test(r.label)),
   };
@@ -162,7 +183,15 @@ try {
   summary.worstP95Ms = all[all.length - 1];
   summary.medianP95Ms = all[Math.floor(all.length / 2)];
   fs.writeFileSync(path.join(OUT, 'perf.json'), JSON.stringify(summary, null, 2));
-  console.log(`\nBudget : p95 le plus élevé ${summary.worstP95Ms} ms · médiane des p95 ${summary.medianP95Ms} ms · ${results.length} scènes mesurées`);
+  console.log(`\nBudget 3D : max ${summary.budget.maxDrawCalls} draw calls / ${summary.budget.maxTriangles} triangles / ${summary.budget.lights} lumières · p95 le plus élevé ${summary.worstP95Ms} ms · médiane des p95 ${summary.medianP95Ms} ms · ${results.length} scènes mesurées`);
+  if (summary.renderer !== 'three') {
+    failed++;
+    console.log('  rendu 3D WebGL inactif (repli 2D)');
+  }
+  if (summary.budget.maxDrawCalls > 36 || summary.budget.maxTriangles > 90000) {
+    failed++;
+    console.log('  budget 3D dépassé');
+  }
   console.log(failed === 0 ? 'PERF OK' : `PERF FAILED (${failed})`);
 } catch (err) {
   failed++;

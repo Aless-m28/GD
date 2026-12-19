@@ -133,6 +133,8 @@ export function makePlayer(level: Level, x: number, feetY: number, phase: Phase 
     airTime: 0,
     anim: 0,
     squash: 0,
+    lane: 1,
+    laneCooldown: 0,
   };
 }
 
@@ -176,6 +178,7 @@ export function createRun(level: Level, options: RunOptions): RunState {
     lastEvent: null,
     events: [],
     phaseChanges: 0,
+    laneChanges: 0,
     bounces: 0,
     timeScale: 1,
     practiceSlow: false,
@@ -233,6 +236,15 @@ export function canUseRewrite(state: RunState): boolean {
   return state.level.mechanics.includes('rewrite');
 }
 
+/** Number of playable lanes: 3 on the v2.0 lane levels, 1 everywhere else. */
+export function laneCount(state: RunState): number {
+  return state.level.lanes === 3 ? 3 : 1;
+}
+
+export function canUseLanes(state: RunState): boolean {
+  return state.level.lanes === 3;
+}
+
 export function canDoubleJump(state: RunState): boolean {
   return state.level.mechanics.includes('double') || state.level.mechanics.includes('jump');
 }
@@ -285,6 +297,8 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   p.airTime = 0;
   p.squash = 0;
   p.phase = phase;
+  p.lane = 1;
+  p.laneCooldown = 0;
   p.chronoActive = false;
   if (Number.isFinite(state.lives)) p.chrono = Math.max(p.chrono, 60);
   state.dead = false;
@@ -441,6 +455,23 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   p.anim += sdt * 10;
   state.missingShardNotice = Math.max(0, state.missingShardNotice - dtReal);
   state.bossHitFlash = Math.max(0, state.bossHitFlash - dtReal);
+
+  // --- Lane depth (v2.0): up/down changes the lane on 3-lane levels only.
+  if (level.lanes === 3) {
+    p.laneCooldown = Math.max(0, p.laneCooldown - dtReal);
+    if (input.laneUpPressed || input.laneDownPressed) {
+      const step = input.laneUpPressed ? -1 : 1;
+      const nextLane = Math.max(0, Math.min(2, p.lane + step));
+      if (nextLane !== p.lane && p.laneCooldown <= 0) {
+        p.lane = nextLane;
+        p.laneCooldown = 0.12;
+        state.laneChanges++;
+        emit(state, 'lane');
+      }
+    }
+  } else if (p.lane !== 1) {
+    p.lane = 1;
+  }
 
   // --- Rature: rewrite the last jump (return to take-off, erase the next wall of ink).
   if (input.rewritePressed && canUseRewrite(state) && state.lastJump && state.time - state.lastJump.time <= REWRITE_WINDOW) {
@@ -845,6 +876,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   if (p.invuln <= 0) {
     for (const h of level.hazards) {
       if (h.phase !== undefined && h.phase !== p.phase) continue;
+      if (h.lanes && !h.lanes.includes(p.lane)) continue;
       if (h.kind === 'thorn') {
         const c = thornCollider(h);
         if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, c.x, c.y, c.w, c.h)) {

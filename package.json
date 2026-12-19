@@ -1,7 +1,7 @@
 {
   "name": "velum-gd",
   "private": true,
-  "version": "1.1.0",
+  "version": "2.0.0",
   "type": "module",
   "description": "VELUM — a hand-crafted rhythmic platformer through impossible architectures.",
   "license": "MIT",
@@ -16,9 +16,11 @@
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.2.8",
-    "@fontsource/outfit": "^5.2.8"
+    "@fontsource/outfit": "^5.2.8",
+    "three": "^0.170.0"
   },
   "devDependencies": {
+    "@types/three": "^0.170.0",
     "playwright": "^1.58.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",

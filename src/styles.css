@@ -2061,3 +2061,14 @@ button.story-card:hover { transform: translateY(-2px); border-color: rgba(255, 2
   .boss-hud-phase { font-size: 10px; white-space: normal; }
   .boss-pips i { width: 18px; }
 }
+
+
+/* ────────────────────────────────────────────── v2.0 — true 3D renderer */
+#stage { background: #0b0a18; }
+.result-screen .result-hero .victory-canvas { display: none; }
+.result-screen .result-hero {
+  background: linear-gradient(180deg, rgba(8, 7, 22, 0.08) 0%, rgba(8, 7, 22, 0.5) 62%, rgba(10, 8, 26, 0.86) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.result-screen .result-hero-copy { max-width: 62%; }
+.touch-ui .tlane { min-width: 54px; }

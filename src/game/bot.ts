@@ -71,6 +71,8 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
       phasePressed: false,
       rewritePressed: false,
       slowHeld: false,
+      laneUpPressed: false,
+      laneDownPressed: false,
     };
 
     // Fire every cue that is due, in order, if Lumen is able to perform it.
@@ -109,6 +111,16 @@ export function simulateBot(level: Level, options: BotOptions = {}): BotResult {
         inp.rewritePressed = true;
         cueIndex++;
         progressed = true;
+      } else if (c.type === 'lane') {
+        const target = c.value ?? 1;
+        if (p.lane === target) {
+          cueIndex++;
+          progressed = true;
+        } else if (p.laneCooldown <= 0) {
+          if (p.lane < target) inp.laneDownPressed = true;
+          else inp.laneUpPressed = true;
+          // The cue stays pending until the lane is reached (two steps max).
+        }
       }
     }
     inp.jumpDown = inp.jumpPressed || state.time < holdUntil;

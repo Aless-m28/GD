@@ -368,6 +368,26 @@ export const TRACKS: Record<string, TrackDef> = {
     drums: 'boss', leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
     leadVolume: 0.12, padVolume: 0.08, arpVolume: 0.09, leadOctave: 3, brightness: 0.42, swing: 0.04,
   },
+  jardins: {
+    id: 'jardins', title: 'Les Jardins Suspendus', subtitle: 'Monde VII · Les Jardins Suspendus',
+    bpm: 148, root: 50, scale: [0, 2, 3, 5, 7, 9, 10],
+    progression: [{ deg: 0 }, { deg: 4, minor: true }, { deg: 5 }, { deg: 3, minor: true }],
+    lead: [0, 2, 4, null, 5, 4, 2, null, 3, 5, 7, null, 6, 4, 2, null],
+    bass: [0, null, 0, 0, null, 4, null, 0, 5, null, 5, 5, null, 3, null, 4],
+    arp: [null, 0, 2, 4, null, 2, 4, null, null, 1, 3, 5, null, 3, 5, null],
+    drums: 'garden', leadWave: 'triangle', bassWave: 'sine', padWave: 'sawtooth', arpWave: 'sine',
+    leadVolume: 0.12, padVolume: 0.075, arpVolume: 0.09, leadOctave: 2, brightness: 0.55, swing: 0.06,
+  },
+  cime: {
+    id: 'cime', title: 'La Cime des Jardins', subtitle: 'Monde VII · Les Jardins Suspendus',
+    bpm: 168, root: 52, scale: [0, 2, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 5 }, { deg: 3 }, { deg: 6, minor: true }],
+    lead: [0, 3, 5, 7, null, 5, 3, null, 4, 6, 7, null, 5, 3, 2, null],
+    bass: [0, 0, null, 0, 5, null, 0, null, 3, 3, null, 3, 6, null, 5, null],
+    arp: [0, 2, null, 4, 2, null, 5, null, 0, 3, null, 5, 3, null, 4, null],
+    drums: 'zenith', leadWave: 'sawtooth', bassWave: 'triangle', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.12, padVolume: 0.075, arpVolume: 0.095, leadOctave: 3, brightness: 0.48, swing: 0.03,
+  },
 };
 
 export const TRACK_IDS = Object.keys(TRACKS);

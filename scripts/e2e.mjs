@@ -1,4 +1,4 @@
-// End-to-end verification of VELUM v1.1 in real Chromium (desktop, tablet, mobile).
+// End-to-end verification of VELUM v2.0 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/e2e.mjs
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -58,7 +58,7 @@ async function desktop(browser) {
   const tileCount = await page.locator('.home-tiles .tile').count();
   check('Accueil : 9 tuiles de menu (dont Récit)', tileCount === 9, `tuiles=${tileCount}`);
   const heroChips0 = await page.locator('.hero-chips').innerText();
-  check('Accueil : 6 mondes · 27 seuils annoncés', /\/27 niveaux/.test(heroChips0) && /\/81 fragments/.test(heroChips0), heroChips0.replace(/\s+/g, ' '));
+  check('Accueil : 7 mondes · 29 seuils annoncés', /\/29 niveaux/.test(heroChips0) && /\/87 fragments/.test(heroChips0), heroChips0.replace(/\s+/g, ' '));
   const title = await page.locator('.wordmark').innerText();
   check('Accueil : mot-symbole VELUM', title.trim() === 'VELUM');
 
@@ -76,9 +76,9 @@ async function desktop(browser) {
 
   // Courir, sauter, vérifier la progression et le temps.
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(1800);
   await page.keyboard.press('Space');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(1400);
   await page.keyboard.up('KeyD');
   const pct = await page.locator('[data-hud="pct"]').innerText();
   const time = await page.locator('[data-hud="time"]').innerText();
@@ -124,11 +124,11 @@ async function desktop(browser) {
   // Sélection des niveaux.
   await page.locator('.nav-item[data-screen="levels"]').click();
   await page.waitForSelector('.levels-screen');
-  check('Niveaux : grille de 27 niveaux', (await page.locator('.grid-card').count()) === 27);
+  check('Niveaux : grille de 29 niveaux', (await page.locator('.grid-card').count()) === 29);
   await page.locator('.filter-chip[data-filter="Master"]').click();
   await page.waitForTimeout(200);
   const masterCount = await page.locator('.grid-card').count();
-  check('Niveaux : filtre Master', masterCount >= 2 && masterCount < 27, `${masterCount} niveaux`);
+  check('Niveaux : filtre Master', masterCount >= 2 && masterCount < 29, `${masterCount} niveaux`);
   await page.locator('.filter-chip[data-filter="all"]').click();
   await page.waitForTimeout(150);
 
@@ -142,16 +142,16 @@ async function desktop(browser) {
   check('Modes : Endless (5 paliers)', (await page.locator('.tier-list li').count()) === 5);
   await page.locator('.seg-tab[data-tab="timeattack"]').click();
   await page.waitForSelector('.ta-list');
-  check('Modes : Contre-la-montre (27 lignes)', (await page.locator('.ta-row').count()) === 27);
+  check('Modes : Contre-la-montre (29 lignes)', (await page.locator('.ta-row').count()) === 29);
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
-  check('Modes : Chrono — 6 mondes et 6 badges', (await page.locator('.chrono-seal-chip').count()) === 6 && (await page.locator('.chrono-world').count()) === 6);
+  check('Modes : Chrono — 7 mondes et 7 badges', (await page.locator('.chrono-seal-chip').count()) === 7 && (await page.locator('.chrono-world').count()) === 7);
   check('Modes : Chrono — Sceau des Cinq Mondes non décroché à zéro', (await page.locator('.chain-seal').getAttribute('data-chrono-seal')) === 'false');
-  check('Modes : Chrono — 27 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 27);
+  check('Modes : Chrono — 29 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 29);
   await page.screenshot({ path: path.join(OUT, 'desktop-chrono.png') });
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
-  check('Modes : Miroir — 27 niveaux listés', (await page.locator('.mirror-row').count()) === 27);
+  check('Modes : Miroir — 29 niveaux listés', (await page.locator('.mirror-row').count()) === 29);
   check('Modes : Miroir — verrouillé sans niveau ouvert', (await page.locator('.mirror-row.locked').count()) > 0, `${await page.locator('.mirror-row.locked').count()} verrouillés`);
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
@@ -191,7 +191,7 @@ async function desktop(browser) {
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(300);
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(1500);
   await page.keyboard.up('KeyD');
   await page.locator('.practice-bar [data-action="practice-checkpoint"]').click();
   await page.waitForTimeout(120);
@@ -228,7 +228,7 @@ async function desktop(browser) {
   // Statistiques.
   await page.locator('.nav-item[data-screen="stats"]').click();
   await page.waitForSelector('.stats-screen');
-  check('Statistiques : 20 cartes et 6 mondes', (await page.locator('.stat-card').count()) === 20 && (await page.locator('.world-stat').count()) === 6, `${await page.locator('.stat-card').count()} cartes`);
+  check('Statistiques : 20 cartes et 7 mondes', (await page.locator('.stat-card').count()) === 20 && (await page.locator('.world-stat').count()) === 7, `${await page.locator('.stat-card').count()} cartes`);
   const statsText = await page.locator('.stat-grid').innerText();
   check('Statistiques étendues : ratures, échos, Gardiens, Miroir, Chrono, Récit', /Ratures/.test(statsText) && /Échos/.test(statsText) && /Gardiens des Heures/.test(statsText) && /Mode Miroir/.test(statsText) && /Mode Chrono/.test(statsText) && /Récit/.test(statsText));
 
@@ -288,7 +288,7 @@ async function desktop(browser) {
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('.home-screen');
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('Persistance : progression rechargée après reload', /4\/27/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('Persistance : progression rechargée après reload', /4\/29/.test(heroChips), heroChips.replace(/\s+/g, ' '));
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(300);
@@ -403,7 +403,7 @@ async function tablet(browser) {
   await page.locator('.hero-cta .btn.primary').tap();
   await page.waitForSelector('.ui-game.touch-on .hud');
   await page.waitForTimeout(400);
-  await holdTouch(page, '.touch-ui [data-touch="right"]', 700);
+  await holdTouch(page, '.touch-ui [data-touch="right"]', 2400);
   await page.waitForTimeout(250);
   const pctT = await page.locator('[data-hud="pct"]').innerText();
   check('Tablette : course tactile fonctionnelle', parseInt(pctT, 10) > 0, `progression=${pctT}`);
@@ -431,7 +431,7 @@ async function showcase(browser) {
   await dl.saveAs(tmp);
   const env = JSON.parse(fs.readFileSync(tmp, 'utf8'));
   const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-  for (let i = 1; i <= 27; i++) env.data.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+  for (let i = 1; i <= 29; i++) env.data.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
   for (const id of ['l01', 'l02', 'l03', 'l04', 'l05', 'l09', 'l14', 'l18', 'l22']) env.data.timeAttack[id] = { bestTime: 40, medal: 'or' };
   env.data.bosses = {
     boss1: { defeated: true, bestTime: 58.2, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -455,11 +455,11 @@ async function showcase(browser) {
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   const mirrorBtns = await page.locator('.mirror-row [data-action="mirror-start"]').count();
-  check('Miroir : 27 niveaux lançables sur une sauvegarde complète', mirrorBtns === 27, `${mirrorBtns} boutons`);
+  check('Miroir : 29 niveaux lançables sur une sauvegarde complète', mirrorBtns === 29, `${mirrorBtns} boutons`);
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
   const goldChips = await page.locator('.chrono-seal-chip.on').count();
-  check('Chrono : un monde bouclé en or (Aubes) sur 6 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 6, `${goldChips} monde(s) bouclé(s)`);
+  check('Chrono : un monde bouclé en or (Aubes) sur 7 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 7, `${goldChips} monde(s) bouclé(s)`);
 
   // Lancer un niveau miroir du Théâtre : HUD avec Rature.
   await page.locator('.seg-tab[data-tab="mirror"]').click();
@@ -515,13 +515,109 @@ async function showcase(browser) {
   check('Récit : lecture enregistrée après fermeture', (await page.locator('.story-card .done-badge').count()) === 9, `${await page.locator('.story-card .done-badge').count()} lus`);
   await page.screenshot({ path: path.join(OUT, 'desktop-story-full.png') });
 
-  check('Showcase v1.1 : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  // v2.0 : les Jardins Suspendus (monde VII) sont jouables et listés.
+  await page.locator('.nav-item[data-screen="levels"]').click();
+  await page.waitForSelector('.levels-screen');
+  check('Niveaux : monde VII (Les Jardins Suspendus) présent', /Les Jardins Suspendus/.test(await page.locator('.levels-screen').innerText()));
+  check('Showcase v1.1/v2.0 : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
 }
 
 // PW_CHANNEL / PW_EXECUTABLE allow running against the lightweight headless shell
 // or a custom Chromium build when full Chromium's system libraries are missing.
-const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] };
+// v2.0 — true 3D renderer, lane depth and 3D result orbit (debug hook for stats).
+async function v20three(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await page.waitForTimeout(1200);
+  const home = await page.evaluate(() => window.__velum.renderer.getStats());
+  check('3D : moteur WebGL Three.js actif (pas de repli 2D)', home.engine === 'three', `engine=${home.engine} quality=${home.quality}`);
+  check('3D : accueil — appels de dessin et triangles dans le budget', home.drawCalls > 0 && home.drawCalls <= 48 && home.triangles <= 90000, `${home.drawCalls} draw calls, ${home.triangles} triangles, ${home.lights} lumières`);
+  check('3D : qualité auto choisie selon l’appareil', ['low', 'medium', 'high'].includes(home.quality), home.quality);
+  const glOk = await page.evaluate(() => {
+    const c = document.getElementById('stage');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    return Boolean(gl);
+  });
+  check('3D : canvas WebGL effectif', glOk);
+  await page.screenshot({ path: path.join(OUT, 'desktop-3d-menu.png') });
+
+  // Force le profil haute qualité pour mesurer le budget le plus lourd.
+  await page.evaluate(() => window.__velum.renderer.setQuality('high'));
+  await page.evaluate(async () => { await window.__velum.startSpec({ mode: 'campaign', levelId: 'l01' }); });
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(2400);
+  await page.evaluate(() => { const r = window.__velum.renderer; r.transT = 1; r.camReady = false; });
+  await page.waitForTimeout(1200);
+  const g1 = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), x: Math.round(window.__velum.session.state.player.x) }));
+  check('3D : course classique — Lumen avance dans la scène', g1.x > 300, `x=${g1.x}`);
+  check('3D : course classique — budget haute qualité respecté', g1.s.drawCalls > 0 && g1.s.drawCalls <= 36 && g1.s.triangles <= 90000 && g1.s.lights === 3, `${g1.s.drawCalls} draw calls, ${g1.s.triangles} triangles, ${g1.s.lights} lumières, ${g1.s.programmes ?? g1.s.programs} programmes`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-3d-course.png') });
+  await page.keyboard.up('KeyD');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  await page.locator('.pause-overlay [data-action="quit"]').click();
+  await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(300);
+
+  // Monde VII : débloquer les 27 premiers niveaux, lancer le niveau 28 à trois couloirs.
+  await page.evaluate(() => {
+    const app = window.__velum;
+    for (let i = 1; i <= 27; i++) {
+      const k = `l${String(i).padStart(2, '0')}`;
+      app.save.levels[k] = { ...(app.save.levels[k] ?? {}), completed: true, stars: 3, fragmentsMask: 7, bestPercent: 100, bestTime: 40, bestAccuracy: 95, maxCombo: 20, perfect: true, completions: 1, deaths: 0 };
+    }
+    app.go('home');
+  });
+  await page.waitForTimeout(300);
+  await page.evaluate(async () => { await window.__velum.startSpec({ mode: 'campaign', levelId: 'l28' }); });
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(1400);
+  await page.evaluate(() => { const r = window.__velum.renderer; r.transT = 1; r.camReady = false; });
+  await page.waitForTimeout(1000);
+  const g28a = await page.evaluate(() => ({ s: window.__velum.renderer.getStats(), lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges, title: document.querySelector('.hud-title b')?.textContent ?? '' }));
+  check('Couloirs : niveau 28 « Les Jardins Suspendus » en 3 couloirs', /Les Jardins Suspendus/.test(g28a.title) && g28a.s.lanes === 3, `${g28a.title} · lanes=${g28a.s.lanes}`);
+  check('Couloirs : budget 3 couloirs respecté', g28a.s.drawCalls > 0 && g28a.s.drawCalls <= 36 && g28a.s.triangles <= 90000, `${g28a.s.drawCalls} draw calls, ${g28a.s.triangles} triangles`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-3d-jardins.png') });
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(900);
+  const g28b = await page.evaluate(() => ({ lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges }));
+  check('Couloirs : ↑ change de couloir en jeu (3 → 2 → 1)', g28b.lane === 0 && g28b.ch === 1, `lane=${g28b.lane} changements=${g28b.ch}`);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(900);
+  const g28c = await page.evaluate(() => ({ lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges }));
+  check('Couloirs : ↓ revient au couloir central', g28c.lane === 1 && g28c.ch === 2, `lane=${g28c.lane} changements=${g28c.ch}`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-3d-jardins-couloir.png') });
+  await page.keyboard.up('KeyD');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  await page.locator('.pause-overlay [data-action="quit"]').click();
+  await page.waitForSelector('.home-screen, .campaign-screen', { timeout: 8000 }).catch(() => {});
+  await page.waitForTimeout(300);
+
+  // Écran de fin : la caméra orbite Lumen en 3D (le canvas de scène reste actif derrière le panneau).
+  await page.evaluate(() => {
+    const app = window.__velum;
+    app.go('home');
+    app.result = { worldId: 6, finished: true };
+    app.screen = 'result';
+  });
+  await page.waitForTimeout(900);
+  const res = await page.evaluate(() => window.__velum.renderer.getStats());
+  check('3D : écran de fin — orbite 3D active (draw calls > 0)', res.engine === 'three' && res.drawCalls > 0, `${res.drawCalls} draw calls, ${res.triangles} triangles`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-3d-resultat.png') });
+  check('3D / couloirs : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+// SwiftShader gives headless Chromium a real WebGL2 context for the 3D renderer.
+const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] };
 if (process.env.PW_CHANNEL) launchOptions.channel = process.env.PW_CHANNEL;
 if (process.env.PW_EXECUTABLE) launchOptions.executablePath = process.env.PW_EXECUTABLE;
 const browser = await chromium.launch(launchOptions);
@@ -531,6 +627,7 @@ try {
   await showcase(browser);
   await mobile(browser);
   await tablet(browser);
+  await v20three(browser);
 } catch (err) {
   failed++;
   results.push(`  FAIL exception: ${err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : err}`);

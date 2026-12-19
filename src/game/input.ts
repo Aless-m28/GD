@@ -9,7 +9,7 @@ export interface InputCallbacks {
   onRestart?: () => void;
 }
 
-type TouchControl = 'left' | 'right' | 'jump' | 'dash' | 'phase' | 'rewrite' | 'slow';
+type TouchControl = 'left' | 'right' | 'jump' | 'dash' | 'phase' | 'rewrite' | 'slow' | 'laneUp' | 'laneDown';
 
 export class InputManager {
   private keys = new Set<string>();
@@ -19,6 +19,10 @@ export class InputManager {
   private queueDash = false;
   private queuePhase = false;
   private queueRewrite = false;
+  private queueLaneUp = false;
+  private queueLaneDown = false;
+  private laneMode = false;
+  private swipeStart = new Map<number, number>();
   private pointerControls = new Map<number, TouchControl>();
   private enabledFlag = false;
   private target: HTMLElement | Document;
@@ -32,6 +36,7 @@ export class InputManager {
       window.addEventListener('keyup', (e) => this.onKeyUp(e));
       window.addEventListener('blur', () => this.clearHeld());
       document.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+      document.addEventListener('pointermove', (e) => this.onPointerMove(e));
       document.addEventListener('pointerup', (e) => this.onPointerUp(e));
       document.addEventListener('pointercancel', (e) => this.onPointerUp(e));
       window.addEventListener('contextmenu', (e) => {
@@ -44,6 +49,12 @@ export class InputManager {
   setEnabled(v: boolean): void {
     this.enabledFlag = v;
     if (!v) this.clearHeld();
+  }
+
+  /** On 3-lane levels, ArrowUp/ArrowDown (and vertical swipes) change lane instead of jumping/toggling phase. */
+  setLaneMode(v: boolean): void {
+    this.laneMode = v;
+    this.queueLaneUp = this.queueLaneDown = false;
   }
 
   get enabled(): boolean {
@@ -66,7 +77,9 @@ export class InputManager {
       e.preventDefault();
       if (e.repeat) return;
       this.keys.add(code);
-      if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') this.queueJump = true;
+      if (code === 'ArrowUp' && this.laneMode) this.queueLaneUp = true;
+      else if (code === 'ArrowDown' && this.laneMode) this.queueLaneDown = true;
+      else if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') this.queueJump = true;
       else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyK') this.queueDash = true;
       else if (code === 'KeyE' || code === 'KeyS' || code === 'ArrowDown') this.queuePhase = true;
       else if (code === 'KeyX') this.queueRewrite = true;
@@ -101,6 +114,8 @@ export class InputManager {
       else if (control === 'dash') this.queueDash = true;
       else if (control === 'phase') this.queuePhase = true;
       else if (control === 'rewrite') this.queueRewrite = true;
+      else if (control === 'laneUp') this.queueLaneUp = true;
+      else if (control === 'laneDown') this.queueLaneDown = true;
       try {
         el.setPointerCapture?.(e.pointerId);
       } catch {
@@ -109,6 +124,11 @@ export class InputManager {
       return;
     }
     if (this.enabledFlag && (e.target as Element | null)?.id === 'stage') {
+      if (e.pointerType !== 'mouse') {
+        // Vertical swipe on the scene changes lane.
+        this.swipeStart.set(e.pointerId, e.clientY);
+        return;
+      }
       if (e.pointerType === 'mouse') {
         if (e.button === 0) {
           e.preventDefault();
@@ -122,7 +142,18 @@ export class InputManager {
     }
   }
 
+  private onPointerMove(e: PointerEvent): void {
+    if (!this.enabledFlag || !this.swipeStart.has(e.pointerId)) return;
+    const startY = this.swipeStart.get(e.pointerId)!;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) < 26) return;
+    if (dy < 0) this.queueLaneUp = true;
+    else this.queueLaneDown = true;
+    this.swipeStart.set(e.pointerId, e.clientY);
+  }
+
   private onPointerUp(e: PointerEvent): void {
+    this.swipeStart.delete(e.pointerId);
     const control = this.pointerControls.get(e.pointerId);
     if (!control) return;
     this.pointerControls.delete(e.pointerId);
@@ -138,7 +169,9 @@ export class InputManager {
     this.touch.clear();
     this.pointerControls.clear();
     this.mouseJump = false;
+    this.swipeStart.clear();
     this.queueJump = this.queueDash = this.queuePhase = this.queueRewrite = false;
+    this.queueLaneUp = this.queueLaneDown = false;
   }
 
   private held(...codes: string[]): boolean {
@@ -151,17 +184,21 @@ export class InputManager {
     const frame: InputFrame = {
       left: this.held('KeyA', 'ArrowLeft') || this.touch.has('left'),
       right: this.held('KeyD', 'ArrowRight') || this.touch.has('right'),
-      jumpDown: this.held('Space', 'KeyW', 'ArrowUp') || this.touch.has('jump') || this.mouseJump,
+      jumpDown: this.held('Space', 'KeyW', ...(this.laneMode ? [] : ['ArrowUp'])) || this.touch.has('jump') || this.mouseJump,
       jumpPressed: this.queueJump,
       dashPressed: this.queueDash,
       phasePressed: this.queuePhase,
       rewritePressed: this.queueRewrite,
       slowHeld: this.held('KeyQ', 'KeyL') || this.touch.has('slow'),
+      laneUpPressed: this.queueLaneUp,
+      laneDownPressed: this.queueLaneDown,
     };
     this.queueJump = false;
     this.queueDash = false;
     this.queuePhase = false;
     this.queueRewrite = false;
+    this.queueLaneUp = false;
+    this.queueLaneDown = false;
     return frame;
   }
 
@@ -172,5 +209,6 @@ export class InputManager {
 
   clearQueues(): void {
     this.queueJump = this.queueDash = this.queuePhase = this.queueRewrite = false;
+    this.queueLaneUp = this.queueLaneDown = false;
   }
 }

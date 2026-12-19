@@ -24,7 +24,7 @@ export interface WorldTheme {
   collect: string;
   player: string;
   playerGlow: string;
-  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre';
+  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre' | 'jardins';
 }
 
 export const WORLDS: WorldTheme[] = [
@@ -183,6 +183,32 @@ export const WORLDS: WorldTheme[] = [
     player: '#fff3dd',
     playerGlow: '#ffb45a',
     art: 'theatre',
+  },
+  {
+    id: 6,
+    roman: 'VII',
+    name: 'Les Jardins Suspendus',
+    short: 'Les Jardins',
+    tagline: 'Trois couloirs pour une seule lumière.',
+    blurb:
+      "Des jardins en terrasses flottent au-dessus du vide, reliés par des arches de verdure, des escaliers de pierre claire et des anneaux géants. La voie s'ouvre sur trois couloirs : haies de lumière, ronces basses et passerelles se répondent jusqu'à la cime.",
+    music: 'Harpe cristalline, cordes de verdure, percussions de pluie',
+    sky: ['#071a2c', '#12404a', '#2a7c68', '#ffe0a0'],
+    ink: '#051018',
+    far: '#0f3240',
+    mid: '#1f6a5c',
+    near: '#0a2230',
+    stone: '#d8f0d8',
+    stoneLight: '#f2fff0',
+    stoneEdge: '#6ac89a',
+    accent: '#ffd36a',
+    accent2: '#5fe0b0',
+    glow: '#eaffd0',
+    danger: '#ff5e6a',
+    collect: '#ffe9a0',
+    player: '#f6ffe8',
+    playerGlow: '#9cf0b8',
+    art: 'jardins',
   },
 ];
 

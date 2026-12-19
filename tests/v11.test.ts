@@ -305,7 +305,7 @@ describe('Gardiens des Heures : trois boss musicaux', () => {
 
 // ─────────────────────────────────────────────────────────── Miroir
 
-describe('Mode Miroir : 27 niveaux inversés', () => {
+describe('Mode Miroir : 29 niveaux inversés', () => {
   it('réfléchit la géométrie, garde la musique et les règles', () => {
     for (const level of CAMPAIGN_LEVELS) {
       const m = mirrorLevel(level);
@@ -337,7 +337,7 @@ describe('Mode Miroir : 27 niveaux inversés', () => {
     }
   });
 
-  it('le bot termine les 27 niveaux miroirs sans chute', () => {
+  it('le bot termine les 29 niveaux miroirs sans chute', () => {
     for (const base of CAMPAIGN_LEVELS) {
       const m = mirrorLevel(base);
       const r = simulateBot(m, { mode: 'mirror' });
@@ -368,7 +368,7 @@ describe('Mode Chrono et Sceau des Cinq Mondes', () => {
       save.timeAttack[l.id] = { bestTime: l.parTime * 0.95, medal: 'or' };
     }
     const worlds = chronoWorlds(save);
-    expect(worlds).toHaveLength(6);
+    expect(worlds).toHaveLength(7);
     for (let w = 0; w < 5; w++) {
       expect(worlds[w].closed, `monde ${w}`).toBe(true);
       expect(worlds[w].recorded).toBe(worlds[w].levels);

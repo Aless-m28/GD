@@ -1,0 +1,1657 @@
+// VELUM v2.0 — real-time 3D renderer (Three.js / WebGL2).
+//
+// The simulation stays 2D on its original plane (same x / y, 120 Hz, fully
+// deterministic). This renderer maps that plane to a 3D world:
+//   • x (pixels forward) → +X world units (100 px = 1 unit)
+//   • height above ground  → +Y
+//   • lane (0 / 1 / 2)     → depth offset along Z, on a gently winding path
+// Nothing here feeds back into the simulation: it only reads RunState / Level.
+//
+// Performance model: the static level is merged into a handful of InstancedMesh
+// (one per hazard / decor family), ground slabs are split into chunks so the
+// frustum culler can drop them, and the per-frame work is limited to Lumen, the
+// trail ribbon, the particle points and the camera. Budget per scene (high):
+// ≤ 40 draw calls, ≤ 60 k triangles, 3 lights, 1 shadow map. getStats() returns
+// the measured counters of the last frame.
+
+import * as THREE from 'three';
+import { Renderer as Renderer2D, RenderLook } from './renderer';
+import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X } from './types';
+import { themeForWorld, WorldTheme } from './worlds';
+
+export interface Renderer3DStats {
+  engine: 'three' | 'canvas2d-fallback';
+  quality: Quality;
+  drawCalls: number;
+  triangles: number;
+  lights: number;
+  geometries: number;
+  textures: number;
+  programs: number;
+  pixelRatio: number;
+  lanes: number;
+}
+
+export type Quality = 'low' | 'medium' | 'high';
+
+/** Render budget per gameplay scene (high profile): checked by tests and scripts/perf.mjs. */
+export const RENDER_BUDGET = {
+  maxDrawCalls: 48,
+  maxDrawCallsGameplay: 36,
+  maxTrianglesHigh: 90000,
+  lights: 3,
+  shadowMaps: 1,
+  targetFps: 60,
+} as const;
+
+const S = 0.01; // pixels → world units
+const LANE_Z = 2.0; // lateral distance between two lanes (world units)
+const UP = new THREE.Vector3(0, 1, 0);
+const COLORS = {
+  danger: '#ff4d6a',
+  danger2: '#ff9a5c',
+};
+
+function clamp(v: number, a: number, b: number): number {
+  return v < a ? a : v > b ? b : v;
+}
+
+function curveZ(xu: number): number {
+  return 0.95 * Math.sin(xu * 0.27) + 0.4 * Math.sin(xu * 0.12 + 1.3);
+}
+
+function curveSlope(xu: number): number {
+  return 0.95 * 0.27 * Math.cos(xu * 0.27) + 0.4 * 0.12 * Math.cos(xu * 0.12 + 1.3);
+}
+
+/** Pure mapping helpers shared with the tests (no WebGL needed). */
+export function worldXOf(px: number): number {
+  return (px - START_X) * S;
+}
+export function worldYOf(py: number): number {
+  return (GROUND_Y - py) * S;
+}
+export function laneDepthOf(lane: number, lanes3: boolean): number {
+  return lanes3 ? (lane - 1) * LANE_Z : 0;
+}
+export function pathZOf(worldX: number): number {
+  return curveZ(worldX);
+}
+export function pathYawOf(worldX: number): number {
+  return -Math.atan(curveSlope(worldX));
+}
+
+/** Deterministic pseudo-random generator for decor placement. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+interface Instance {
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  ry?: number;
+  rz?: number;
+  color?: THREE.Color;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  max: number;
+  size: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface GameScene {
+  levelId: string;
+  group: THREE.Group;
+  disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[];
+  shards: THREE.InstancedMesh | null;
+  orbs: { mesh: THREE.InstancedMesh; base: { x: number; y: number; z: number; s: number; amp: number; period: number; offset: number; axis: 'x' | 'y' }[] } | null;
+  bossCore: THREE.Mesh | null;
+  bossRing: THREE.Mesh | null;
+  bossAttacks: THREE.InstancedMesh | null;
+  finishRing: THREE.Mesh | null;
+  checkpointRing: THREE.Mesh | null;
+  lane: number;
+}
+
+let spriteTexture: THREE.Texture | null = null;
+function glowTexture(): THREE.Texture {
+  if (spriteTexture) return spriteTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.25, 'rgba(255,255,255,0.65)');
+  g.addColorStop(0.6, 'rgba(255,255,255,0.18)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  spriteTexture = new THREE.CanvasTexture(c);
+  return spriteTexture;
+}
+
+export class Renderer3D {
+  readonly canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer | null = null;
+  private fallback: Renderer2D | null = null;
+  private portrait: Renderer2D | null = null;
+
+  private cssW = 1;
+  private cssH = 1;
+  private quality: Quality = 'medium';
+  private forcedLow = false;
+  private qualityOverride: Quality | 'auto' = 'auto';
+
+  private gameScene: GameScene | null = null;
+  private gameGroup: THREE.Group | null = null;
+  private showcaseGroup: THREE.Group | null = null;
+  private showcaseTheme = -1;
+  private disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
+  private showcaseDisposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
+
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private hemi: THREE.HemisphereLight;
+  private sun: THREE.DirectionalLight;
+  private playerLight: THREE.PointLight;
+
+  private skyMat: THREE.ShaderMaterial | null = null;
+  private skyMesh: THREE.Mesh | null = null;
+  private fog: THREE.FogExp2;
+  private stars: THREE.Points | null = null;
+
+  // Lumen
+  private lumen = new THREE.Group();
+  private lumenBody: THREE.Mesh;
+  private lumenInner: THREE.Mesh;
+  private wingL = new THREE.Group();
+  private wingR = new THREE.Group();
+  private halo: THREE.Mesh;
+  private lumenSprite: THREE.Sprite;
+  private bodyMat: THREE.MeshStandardMaterial;
+  private innerMat: THREE.MeshBasicMaterial;
+  private glowMat: THREE.MeshBasicMaterial;
+  private haloMat: THREE.MeshBasicMaterial;
+  private spriteMat: THREE.SpriteMaterial;
+
+  // Trail ribbon
+  private trailPts: { x: number; y: number; z: number }[] = [];
+  private trailGeo: THREE.BufferGeometry;
+  private trailPos: Float32Array;
+  private trailCol: Float32Array;
+  private trailMax = 34;
+
+  // Particles
+  private particles: Particle[] = [];
+  private pGeo: THREE.BufferGeometry;
+  private pPos: Float32Array;
+  private pCol: Float32Array;
+  private pMax = 140;
+
+  private time = 0;
+  private lastMs = 0;
+  private runTime = 0;
+  private animT = 0;
+  private camPos = new THREE.Vector3(0, 3, 8);
+  private camLook = new THREE.Vector3(0, 1, 0);
+  private camRoll = 0;
+  private camReady = false;
+  private laneZSmoothed = 0;
+  private laneVel = 0;
+  private transT = 1;
+  private transFrom = new THREE.Vector3();
+  private transFromQuat = new THREE.Quaternion();
+  private gameplayActive = false;
+  private lastLook: RenderLook | null = null;
+  private lastState: RunState | null = null;
+  private deathT = 0;
+  private fovKick = 0;
+  private flash = 0;
+  private flashCol = new THREE.Color('#ffffff');
+  private eventTimer = 0;
+  private menuPose = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  private reducedShadow = false;
+  private tmpObj = new THREE.Object3D();
+  private tmpColor = new THREE.Color();
+  private tmpCam = new THREE.PerspectiveCamera();
+  private tmpMat = new THREE.Matrix4();
+  private tmpQuat = new THREE.Quaternion();
+  private lastStats: Renderer3DStats = {
+    engine: 'three',
+    quality: 'medium',
+    drawCalls: 0,
+    triangles: 0,
+    lights: 3,
+    geometries: 0,
+    textures: 0,
+    programs: 0,
+    pixelRatio: 1,
+    lanes: 1,
+  };
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance',
+        stencil: false,
+      });
+      this.renderer = renderer;
+    } catch {
+      // No WebGL: keep the game playable with the classic 2D renderer.
+      this.fallback = new Renderer2D(canvas);
+      this.quality = 'low';
+    }
+    this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 320);
+    this.scene.fog = new THREE.FogExp2('#1a1632', 0.017);
+    this.fog = this.scene.fog as THREE.FogExp2;
+    this.hemi = new THREE.HemisphereLight('#ffd9b0', '#221a3a', 0.95);
+    this.sun = new THREE.DirectionalLight('#ffe8c8', 1.7);
+    this.sun.position.set(10, 18, 8);
+    this.playerLight = new THREE.PointLight('#ffaf68', 3.2, 8, 1.8);
+
+    // ── Lumen model
+    this.bodyMat = new THREE.MeshStandardMaterial({
+      color: '#fff0d2',
+      emissive: '#ffaf68',
+      emissiveIntensity: 0.5,
+      roughness: 0.38,
+      metalness: 0.05,
+    });
+    this.innerMat = new THREE.MeshBasicMaterial({ color: '#fff7e0' });
+    this.glowMat = new THREE.MeshBasicMaterial({ color: '#ffe3b0', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.haloMat = new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.spriteMat = new THREE.SpriteMaterial({ map: glowTexture(), color: '#ffcf8a', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+
+    const bodyGeo = new THREE.CapsuleGeometry(0.24, 0.3, 5, 12);
+    this.lumenBody = new THREE.Mesh(bodyGeo, this.bodyMat);
+    this.lumenBody.castShadow = true;
+    this.lumen.add(this.lumenBody);
+    const headGeo = new THREE.SphereGeometry(0.2, 16, 12);
+    const head = new THREE.Mesh(headGeo, this.bodyMat);
+    head.position.y = 0.42;
+    head.castShadow = false;
+    this.lumen.add(head);
+    const innerGeo = new THREE.SphereGeometry(0.13, 12, 10);
+    this.lumenInner = new THREE.Mesh(innerGeo, this.innerMat);
+    this.lumenInner.position.y = 0.12;
+    this.lumen.add(this.lumenInner);
+
+    const wingGeo = new THREE.ConeGeometry(0.3, 0.95, 4);
+    wingGeo.rotateZ(Math.PI / 2);
+    wingGeo.scale(1, 0.16, 1);
+    wingGeo.translate(-0.44, 0, 0);
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: '#fff4dc',
+      emissive: '#ffd9a0',
+      emissiveIntensity: 0.85,
+      roughness: 0.4,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+    });
+    const wl = new THREE.Mesh(wingGeo, wingMat);
+    wl.position.set(0.02, 0.14, 0.16);
+    wl.rotation.y = 0.5;
+    this.wingL.add(wl);
+    const wr = new THREE.Mesh(wingGeo, wingMat);
+    wr.position.set(0.02, 0.14, -0.16);
+    wr.rotation.y = -0.5;
+    wr.rotation.x = Math.PI;
+    this.wingR.add(wr);
+    this.lumen.add(this.wingL, this.wingR);
+
+    const haloGeo = new THREE.TorusGeometry(0.5, 0.035, 8, 32);
+    this.halo = new THREE.Mesh(haloGeo, this.haloMat);
+    this.halo.position.set(-0.12, 0.18, 0);
+    this.halo.rotation.y = Math.PI / 2;
+    this.lumen.add(this.halo);
+
+    const auraGeo = new THREE.SphereGeometry(0.62, 16, 12);
+    const aura = new THREE.Mesh(auraGeo, this.glowMat);
+    this.lumen.add(aura);
+    this.lumenSprite = new THREE.Sprite(this.spriteMat);
+    this.lumenSprite.scale.set(2.0, 2.0, 1);
+    this.lumen.add(this.lumenSprite);
+
+    // ── Trail ribbon
+    this.trailPos = new Float32Array(this.trailMax * 2 * 3);
+    this.trailCol = new Float32Array(this.trailMax * 2 * 3);
+    this.trailGeo = new THREE.BufferGeometry();
+    this.trailGeo.setAttribute('position', new THREE.BufferAttribute(this.trailPos, 3));
+    this.trailGeo.setAttribute('color', new THREE.BufferAttribute(this.trailCol, 3));
+    const idx: number[] = [];
+    for (let i = 0; i < this.trailMax - 1; i++) {
+      const a = i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+    this.trailGeo.setIndex(idx);
+    const trailMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const trailMesh = new THREE.Mesh(this.trailGeo, trailMat);
+    trailMesh.frustumCulled = false;
+    this.scene.add(trailMesh);
+
+    // ── Particles
+    this.pPos = new Float32Array(this.pMax * 3);
+    this.pCol = new Float32Array(this.pMax * 3);
+    this.pGeo = new THREE.BufferGeometry();
+    this.pGeo.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
+    this.pGeo.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3));
+    const pMat = new THREE.PointsMaterial({ size: 0.22, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+    const points = new THREE.Points(this.pGeo, pMat);
+    points.frustumCulled = false;
+    this.scene.add(points);
+
+    this.scene.add(this.lumen);
+    this.lumen.visible = false;
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.playerLight);
+
+    if (this.renderer) {
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 0.98;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.autoQuality();
+      this.resize();
+    }
+  }
+
+  // ───────────────────────────────────────────────────────── quality / resize
+
+  private autoQuality(): Quality {
+    if (this.qualityOverride !== 'auto') return this.qualityOverride;
+    if (this.forcedLow) return 'low';
+    const nav = navigator as Navigator & { deviceMemory?: number; maxTouchPoints?: number };
+    const cores = nav.hardwareConcurrency ?? 4;
+    const mem = nav.deviceMemory ?? 4;
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    let q: Quality = 'medium';
+    if (mobileUa || (coarse && cores <= 6) || cores <= 2 || mem <= 2) q = 'low';
+    else if (cores >= 8 && mem >= 4 && dpr >= 1.5) q = 'high';
+    return q;
+  }
+
+  private applyQuality(q: Quality): void {
+    this.quality = q;
+    const r = this.renderer;
+    if (!r) return;
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const pr = q === 'low' ? Math.min(dpr, 1) : q === 'medium' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+    r.setPixelRatio(pr);
+    this.pMax = q === 'low' ? 70 : q === 'medium' ? 110 : 140;
+    const shadows = q !== 'low';
+    if (r.shadowMap.enabled !== shadows) {
+      r.shadowMap.enabled = shadows;
+      this.sun.castShadow = shadows;
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if (m) m.needsUpdate = true;
+      });
+    }
+    this.sun.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+    this.fog.density = q === 'low' ? 0.02 : q === 'medium' ? 0.016 : 0.013;
+    r.toneMappingExposure = q === 'low' ? 1.02 : 0.98;
+    if (this.renderer) {
+      this.renderer.setSize(this.cssW, this.cssH, false);
+    }
+  }
+
+  setReducedFx(v: boolean): void {
+    this.forcedLow = v;
+    if (this.fallback) {
+      this.fallback.setReducedFx(v);
+      return;
+    }
+    this.applyQuality(this.autoQuality());
+  }
+
+  setQuality(q: Quality | 'auto'): void {
+    this.qualityOverride = q;
+    if (this.fallback) {
+      if (q !== 'auto') this.fallback.setReducedFx(q === 'low');
+      return;
+    }
+    this.applyQuality(this.autoQuality());
+  }
+
+  resize(): void {
+    if (this.fallback) {
+      this.fallback.resize();
+      return;
+    }
+    const w = Math.max(320, window.innerWidth || 1200);
+    const h = Math.max(240, window.innerHeight || 680);
+    if (this.cssW === w && this.cssH === h && this.canvas.clientWidth === w) {
+      // Still make sure the aspect matches.
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+    this.cssW = w;
+    this.cssH = h;
+    if (this.renderer) {
+      this.renderer.setSize(w, h, false);
+    }
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  getSceneRect(): { x: number; y: number; w: number; h: number } {
+    if (this.fallback) return this.fallback.getSceneRect();
+    return { x: 0, y: 0, w: this.cssW, h: this.cssH };
+  }
+
+  // ───────────────────────────────────────────────────────── stats
+
+  getStats(): Renderer3DStats {
+    if (this.fallback) {
+      return { engine: 'canvas2d-fallback', quality: 'low', drawCalls: 0, triangles: 0, lights: 0, geometries: 0, textures: 0, programs: 0, pixelRatio: 1, lanes: this.gameScene?.lane ?? 1 };
+    }
+    const r = this.renderer!;
+    const info = r.info;
+    const pr = r.getPixelRatio();
+    return {
+      engine: 'three',
+      quality: this.quality,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      lights: 3,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      pixelRatio: pr,
+      lanes: this.gameScene?.lane ?? 1,
+    };
+  }
+
+  // ───────────────────────────────────────────────────────── scene helpers
+
+  private clearShowcase(): void {
+    if (this.showcaseGroup) {
+      this.scene.remove(this.showcaseGroup);
+      this.showcaseGroup = null;
+    }
+    for (const d of this.showcaseDisposables) d.dispose();
+    this.showcaseDisposables = [];
+    this.showcaseTheme = -1;
+  }
+
+  private clearGame(): void {
+    if (this.gameGroup) {
+      this.scene.remove(this.gameGroup);
+      this.gameGroup = null;
+    }
+    for (const d of this.gameScene?.disposables ?? []) d.dispose();
+    for (const d of this.disposables) d.dispose();
+    this.disposables = [];
+    this.gameScene = null;
+  }
+
+  private setSky(theme: WorldTheme, group: THREE.Group, disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[], radius = 160, center = new THREE.Vector3(0, 0, 0)): THREE.Mesh {
+    const geo = new THREE.SphereGeometry(radius, 20, 14);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        cTop: { value: new THREE.Color(theme.sky[0]) },
+        cMid: { value: new THREE.Color(theme.sky[2]) },
+        cLow: { value: new THREE.Color(theme.sky[3]) },
+        cInk: { value: new THREE.Color(theme.ink) },
+      },
+      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `
+        varying vec3 vP; uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cLow; uniform vec3 cInk;
+        void main(){
+          float h = clamp((normalize(vP).y + 0.25) / 1.15, 0.0, 1.0);
+          vec3 col = mix(cInk, cLow, smoothstep(0.0, 0.35, h));
+          col = mix(col, cMid, smoothstep(0.35, 0.62, h));
+          col = mix(col, cTop, smoothstep(0.62, 1.0, h));
+          gl_FragColor = vec4(col, 1.0);
+        }`,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.copy(center);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -10;
+    group.add(mesh);
+    disposables.push(geo, mat);
+    return mesh;
+  }
+
+  private addStars(theme: WorldTheme, group: THREE.Group, disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[], center: THREE.Vector3, spread: number, count: number): void {
+    const rand = rng(4242);
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const c1 = new THREE.Color(theme.glow);
+    const c2 = new THREE.Color(theme.accent);
+    for (let i = 0; i < count; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = spread * (0.45 + rand() * 0.55);
+      const y = 4 + rand() * spread * 0.8;
+      pos[i * 3] = center.x + Math.cos(a) * r;
+      pos[i * 3 + 1] = y;
+      pos[i * 3 + 2] = center.z + Math.sin(a) * r * 0.8;
+      const c = rand() < 0.5 ? c1 : c2;
+      const b = 0.35 + rand() * 0.65;
+      col[i * 3] = c.r * b;
+      col[i * 3 + 1] = c.g * b;
+      col[i * 3 + 2] = c.b * b;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = new THREE.PointsMaterial({ size: 0.28, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, sizeAttenuation: true });
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    group.add(pts);
+    disposables.push(geo, mat);
+  }
+
+  private instanced(geom: THREE.BufferGeometry, mat: THREE.Material, items: Instance[], parent: THREE.Group, disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[], castShadow: boolean, receiveShadow: boolean, withColor: boolean): THREE.InstancedMesh | null {
+    if (items.length === 0) return null;
+    const mesh = new THREE.InstancedMesh(geom, mat, items.length);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      this.tmpObj.position.set(it.x, it.y, it.z);
+      this.tmpObj.rotation.set(0, it.ry ?? 0, it.rz ?? 0);
+      this.tmpObj.scale.set(it.sx, it.sy, it.sz);
+      this.tmpObj.updateMatrix();
+      mesh.setMatrixAt(i, this.tmpObj.matrix);
+      if (withColor) {
+        this.tmpColor.copy(it.color ?? new THREE.Color('#ffffff'));
+        mesh.setColorAt(i, this.tmpColor);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (withColor && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.frustumCulled = true;
+    parent.add(mesh);
+    disposables.push(geom, mat);
+    return mesh;
+  }
+
+  private boxEdges(items: Instance[], color: string, opacity: number, parent: THREE.Group, disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[]): void {
+    if (items.length === 0) return;
+    const positions: number[] = [];
+    const basis = [
+      [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5],
+      [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5],
+    ];
+    const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+    const corners: THREE.Vector3[] = basis.map(() => new THREE.Vector3());
+    for (const it of items) {
+      this.tmpObj.position.set(it.x, it.y, it.z);
+      this.tmpObj.rotation.set(0, it.ry ?? 0, it.rz ?? 0);
+      this.tmpObj.scale.set(it.sx, it.sy, it.sz);
+      this.tmpObj.updateMatrix();
+      for (let i = 0; i < 8; i++) {
+        corners[i].set(basis[i][0], basis[i][1], basis[i][2]).applyMatrix4(this.tmpObj.matrix);
+      }
+      for (const [a, b] of edges) {
+        positions.push(corners[a].x, corners[a].y, corners[a].z, corners[b].x, corners[b].y, corners[b].z);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.frustumCulled = true;
+    parent.add(lines);
+    disposables.push(geo, mat);
+  }
+
+  // ───────────────────────────────────────────────────────── game scene build
+
+  private ensureGameScene(level: Level, theme: WorldTheme): void {
+    if (this.gameScene && this.gameScene.levelId === level.id && this.gameScene.group) {
+      return;
+    }
+    this.clearGame();
+    const group = new THREE.Group();
+    this.gameGroup = group;
+    const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
+    this.disposables = disposables;
+    const lanes = level.lanes === 3 ? 3 : 1;
+    const laneListFor = (hLanes?: number[]): number[] => {
+      if (lanes === 1) return [0];
+      return hLanes && hLanes.length > 0 ? hLanes : [0, 1, 2];
+    };
+    const laneOffset = (lane: number): number => (lanes === 3 ? (lane - 1) * LANE_Z : 0);
+    const depthGround = lanes === 3 ? 3 * LANE_Z + 2.4 : 3.6;
+    const wx = (px: number): number => (px - START_X) * S;
+    const wy = (py: number): number => (GROUND_Y - py) * S;
+    const place = (px: number, py: number, lane = 1): { x: number; y: number; z: number; ry: number } => {
+      const x = wx(px);
+      const z = curveZ(x) + laneOffset(lane);
+      return { x, y: wy(py), z, ry: -Math.atan(curveSlope(x)) };
+    };
+
+    // Sky + fog colours of the world.
+    const skyCenter = new THREE.Vector3(wx((level.startX + level.finishX) / 2), 0, 0);
+    this.setSky(theme, group, disposables, 210, skyCenter);
+    this.scene.background = new THREE.Color(theme.ink);
+    this.fog.color.set(theme.mid).lerp(new THREE.Color(theme.ink), 0.35);
+    this.hemi.color.set(theme.sky[2]);
+    this.hemi.groundColor.set(theme.near);
+    this.hemi.intensity = 0.85;
+    this.sun.color.set(theme.glow);
+    this.sun.intensity = 1.35;
+    this.addStars(theme, group, disposables, skyCenter, 120, this.quality === 'low' ? 220 : 520);
+
+    // ── Ground / platforms: sliced along the winding path, chunked for culling.
+    const groundItems: Instance[] = [];
+    const slabItems: Instance[] = [];
+    const SLICE_PX = 95;
+    const CHUNK_PX = 5200;
+    const stone = new THREE.Color(theme.stone);
+    const stoneDark = new THREE.Color(theme.mid);
+    for (const s of level.solids) {
+      const slices = Math.max(1, Math.round(s.w / SLICE_PX));
+      const sw = s.w / slices;
+      const thickness = s.kind === 'ground' ? Math.max(0.3, Math.min(0.85, s.h * S)) : 0.34;
+      const topY = wy(s.y);
+      const target = s.kind === 'ground' ? groundItems : slabItems;
+      for (let i = 0; i < slices; i++) {
+        const cx = s.x + sw * (i + 0.5);
+        const p = place(cx, s.y, 1);
+        const t = ((i + Math.round(cx / 97)) % 5) / 5;
+        const color = stone.clone().lerp(stoneDark, 0.06 + 0.12 * t);
+        target.push({
+          x: p.x,
+          y: topY - thickness / 2 - 0.005,
+          z: p.z,
+          sx: sw * S + 0.24,
+          sy: thickness,
+          sz: s.kind === 'slab' ? Math.min(depthGround, 3.8) : depthGround,
+          ry: p.ry,
+          color,
+        });
+      }
+    }
+    // Chunked ground instances (frustum culling drops the chunks out of view).
+    const chunks = new Map<number, Instance[]>();
+    for (const it of groundItems) {
+      const key = Math.floor((it.x + 40) / (CHUNK_PX * S));
+      const arr = chunks.get(key) ?? [];
+      arr.push(it);
+      chunks.set(key, arr);
+    }
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    disposables.push(unitBox);
+    const groundMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.82, metalness: 0.04, vertexColors: false });
+    const slabMat = new THREE.MeshStandardMaterial({ color: theme.stoneLight, roughness: 0.65, metalness: 0.08, emissive: theme.accent, emissiveIntensity: 0.06 });
+    for (const arr of chunks.values()) {
+      if (arr.length === 0) continue;
+      const g = new THREE.Group();
+      const mesh = this.instanced(unitBox.clone(), groundMat.clone(), arr, g, disposables, false, true, true);
+      if (mesh) {
+        mesh.frustumCulled = true;
+      }
+      group.add(g);
+    }
+    if (slabItems.length > 0) {
+      const slabMesh = this.instanced(unitBox.clone(), slabMat, slabItems, group, disposables, true, true, false);
+      if (slabMesh) slabMesh.frustumCulled = true;
+    }
+    // Clean outlines on ground slabs (merged line segments = 1 draw call).
+    this.boxEdges(slabItems.slice(0, this.quality === 'low' ? 120 : 400), theme.stoneLight, 0.45, group, disposables);
+
+    // ── Hazards
+    const spikeGeo = new THREE.ConeGeometry(0.5, 1, 5);
+    spikeGeo.translate(0, 0.5, 0);
+    const hedgeGeo = new THREE.BoxGeometry(1, 1, 1);
+    const orbGeo = new THREE.SphereGeometry(0.5, 14, 10);
+    const spikeMat = new THREE.MeshStandardMaterial({ color: COLORS.danger, emissive: COLORS.danger, emissiveIntensity: 0.55, roughness: 0.4, metalness: 0.2 });
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: COLORS.danger2, emissive: COLORS.danger, emissiveIntensity: 0.42, roughness: 0.55, metalness: 0.1 });
+    const orbMat = new THREE.MeshStandardMaterial({ color: COLORS.danger, emissive: '#ff2d55', emissiveIntensity: 1.4, roughness: 0.25 });
+    const spikes: Instance[] = [];
+    const hedges: Instance[] = [];
+    const orbsBase: { x: number; y: number; z: number; s: number; amp: number; period: number; offset: number; axis: 'x' | 'y' }[] = [];
+    const beatPx = level.beatPx;
+    const addLaneVisuals = (h: Level['hazards'][number]): void => {
+      const ls = laneListFor(h.lanes);
+      const useLanes = lanes === 3 && h.lanes && h.lanes.length > 0 ? h.lanes : ls;
+      if (h.kind === 'orb') {
+        const cx = h.x + h.w / 2;
+        for (const l of useLanes) {
+          const p = place(cx, h.y + h.h / 2, lanes === 3 ? l : 1);
+          const bob = h.bob;
+          orbsBase.push({
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            s: Math.max(0.5, (h.w * S) * 1.15),
+            amp: bob ? bob.amp * S : 0,
+            period: bob ? bob.periodBeats * (60 / level.bpm) : 1,
+            offset: bob ? bob.offsetBeats * (60 / level.bpm) : 0,
+            axis: bob?.axis ?? 'y',
+          });
+        }
+        return;
+      }
+      const isWall = h.h > 90 || (lanes === 3 && !!h.lanes && h.h > 70);
+      for (const l of useLanes) {
+        const cx = h.x + h.w / 2;
+        const cy = h.y + h.h / 2;
+        const p = place(cx, cy, lanes === 3 ? l : 1);
+        if (h.dir === 'down') {
+          spikes.push({ x: p.x, y: wy(h.y), z: p.z, sx: h.w * S, sy: -h.h * S, sz: h.w * S, ry: p.ry, rz: Math.PI });
+        } else if (isWall) {
+          const hw = h.w * S;
+          const hh = h.h * S;
+          hedges.push({ x: p.x, y: wy(h.y) - hh / 2, z: p.z, sx: hw, sy: hh, sz: 1.55, ry: p.ry });
+        } else {
+          const count = Math.max(1, Math.round(h.w / 26));
+          const sw = h.w / count;
+          for (let i = 0; i < count; i++) {
+            const sx = h.x + sw * (i + 0.5);
+            const sp = place(sx, h.y + h.h, lanes === 3 ? l : 1);
+            spikes.push({ x: sp.x, y: sp.y, z: sp.z, sx: sw * S * 1.25, sy: h.h * S, sz: sw * S * 1.25, ry: p.ry + (i % 2) * 0.4 });
+          }
+        }
+      }
+    };
+    for (const h of level.hazards) {
+      if (h.phase !== undefined) continue; // phase barriers are shown as "veils" below
+      addLaneVisuals(h);
+    }
+    const spikeMesh = this.instanced(spikeGeo, spikeMat, spikes, group, disposables, false, false, false);
+    if (spikeMesh) spikeMesh.frustumCulled = true;
+    const hedgeMesh = this.instanced(hedgeGeo, hedgeMat, hedges, group, disposables, true, true, false);
+    if (hedgeMesh) hedgeMesh.frustumCulled = true;
+    this.boxEdges(hedges, '#fff0e0', 0.7, group, disposables);
+    const orbMesh = this.instanced(orbGeo, orbMat, orbsBase.map((o) => ({ x: o.x, y: o.y, z: o.z, sx: o.s, sy: o.s, sz: o.s })), group, disposables, false, false, false);
+    const orbs = orbMesh ? { mesh: orbMesh, base: orbsBase } : null;
+
+    // ── Shards
+    const shardGeo = new THREE.OctahedronGeometry(0.5, 0);
+    const shardMat = new THREE.MeshStandardMaterial({ color: theme.collect, emissive: theme.collect, emissiveIntensity: 1.5, roughness: 0.2, metalness: 0.3 });
+    const shardItems: Instance[] = level.shards.map((sh) => {
+      const p = place(sh.x, sh.y, 1);
+      return { x: p.x, y: p.y, z: p.z, sx: 0.5, sy: 0.72, sz: 0.5 };
+    });
+    const shardMesh = this.instanced(shardGeo, shardMat, shardItems, group, disposables, false, false, false);
+
+    // ── Checkpoint arch and finish ring
+    let checkpointRing: THREE.Mesh | null = null;
+    if (level.checkpoint) {
+      const p = place(level.checkpoint.x, level.checkpoint.feetY, 1);
+      const geo = new THREE.TorusGeometry(1.9, 0.1, 8, 32);
+      const mat = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 1.1, roughness: 0.3 });
+      checkpointRing = new THREE.Mesh(geo, mat);
+      checkpointRing.position.set(p.x, p.y + 1.9, p.z);
+      checkpointRing.rotation.y = p.ry + Math.PI / 2;
+      group.add(checkpointRing);
+      disposables.push(geo, mat);
+    }
+    const fp = place(level.finishX, GROUND_Y - 200, 1);
+    const finishGeo = new THREE.TorusGeometry(3.4, 0.16, 10, 44);
+    const finishMat = new THREE.MeshStandardMaterial({ color: theme.accent, emissive: theme.accent, emissiveIntensity: 1.35, roughness: 0.25, metalness: 0.4 });
+    const finishRing = new THREE.Mesh(finishGeo, finishMat);
+    finishRing.position.set(fp.x, fp.y + 0.4, fp.z);
+    finishRing.rotation.y = fp.ry + Math.PI / 2;
+    group.add(finishRing);
+    disposables.push(finishGeo, finishMat);
+    // Finish beacon shaft (additive, volumetric feel).
+    const beaconGeo = new THREE.CylinderGeometry(2.2, 3.2, 16, 16, 1, true);
+    const beaconMat = new THREE.MeshBasicMaterial({ color: theme.accent, transparent: true, opacity: 0.1, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+    const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+    beacon.position.set(fp.x, fp.y + 6, fp.z);
+    group.add(beacon);
+    disposables.push(beaconGeo, beaconMat);
+
+    // ── Boss monument (3 bosses: giant clockwork core + orbiting ring).
+    let bossCore: THREE.Mesh | null = null;
+    let bossRing: THREE.Mesh | null = null;
+    let bossAttacks: THREE.InstancedMesh | null = null;
+    if (level.boss) {
+      const phase = level.boss.phases[level.boss.phases.length - 1];
+      const bx = level.startX + phase.coreBeat * beatPx;
+      const p = place(bx, GROUND_Y - 230, 1);
+      const coreGeo = new THREE.IcosahedronGeometry(1.35, 1);
+      const coreMat = new THREE.MeshStandardMaterial({ color: level.boss.palette[0], emissive: level.boss.palette[1], emissiveIntensity: 1.2, roughness: 0.3, metalness: 0.4 });
+      bossCore = new THREE.Mesh(coreGeo, coreMat);
+      bossCore.position.set(p.x, p.y + 0.2, p.z);
+      group.add(bossCore);
+      const ringGeo = new THREE.TorusGeometry(2.5, 0.14, 8, 40);
+      const ringMat = new THREE.MeshStandardMaterial({ color: level.boss.palette[2], emissive: level.boss.palette[2], emissiveIntensity: 1.0, roughness: 0.3, metalness: 0.5 });
+      bossRing = new THREE.Mesh(ringGeo, ringMat);
+      bossRing.position.copy(bossCore.position);
+      group.add(bossRing);
+      disposables.push(coreGeo, coreMat, ringGeo, ringMat);
+      const atkGeo = new THREE.OctahedronGeometry(0.5, 0);
+      const atkMat = new THREE.MeshStandardMaterial({ color: COLORS.danger, emissive: '#ff2d55', emissiveIntensity: 1.2, roughness: 0.3 });
+      bossAttacks = new THREE.InstancedMesh(atkGeo, atkMat, Math.max(1, level.bossAttacks?.length ?? 1));
+      bossAttacks.count = 0;
+      bossAttacks.frustumCulled = false;
+      group.add(bossAttacks);
+      disposables.push(atkGeo, atkMat);
+    }
+
+    // ── Decor: impossible architecture along the path (arches, stairs, towers, giant rings).
+    const rand = rng(1000 + level.world * 77 + (level.mirrored ? 31 : 0));
+    const decorDensity = this.quality === 'low' ? 1.45 : this.quality === 'high' ? 0.85 : 1.0;
+    const arches: Instance[] = [];
+    const rings: Instance[] = [];
+    const towers: Instance[] = [];
+    const islands: Instance[] = [];
+    const stairs: Instance[] = [];
+    const shafts: Instance[] = [];
+    const archGeo = new THREE.TorusGeometry(2.8, 0.2, 8, 26, Math.PI);
+    const ringGeo = new THREE.TorusGeometry(4.6, 0.16, 8, 44);
+    const towerGeo = new THREE.CylinderGeometry(0.7, 1.25, 1, 8);
+    const islandGeo = new THREE.BoxGeometry(1, 1, 1);
+    const stepGeo = new THREE.BoxGeometry(1, 1, 1);
+    const shaftGeo = new THREE.PlaneGeometry(1, 1);
+    const archMat = new THREE.MeshStandardMaterial({ color: theme.stoneLight, roughness: 0.6, metalness: 0.1, emissive: theme.accent, emissiveIntensity: 0.12 });
+    const ringMatDeco = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.4 });
+    const towerMat = new THREE.MeshStandardMaterial({ color: theme.mid, roughness: 0.8, metalness: 0.08 });
+    const islandMat = new THREE.MeshStandardMaterial({ color: theme.far, roughness: 0.9, metalness: 0.05 });
+    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const startXu = wx(level.startX) - 6;
+    const endXu = wx(level.finishX) + 14;
+    const skipDecorUntil = wx(level.startX) + 7;
+    let nextArch = startXu + 4;
+    let nextRing = startXu + 9;
+    let nextTower = startXu + 2;
+    let nextIsland = startXu + 5;
+    let nextStairs = startXu + 7;
+    let nextShaft = startXu + 3;
+    const step = 6.2 * decorDensity;
+    for (let xu = startXu; xu < endXu; xu += 1.1) {
+      const zc = curveZ(xu);
+      if (xu >= nextArch) {
+        nextArch += step * (1.2 + rand() * 0.8);
+        if (xu < skipDecorUntil) continue;
+        const side = rand() < 0.5 ? -1 : 1;
+        const laneSpread = lanes === 3 ? 8.2 : 5.6;
+        arches.push({ x: xu, y: 0.2 + rand() * 0.6, z: zc + side * (laneSpread + rand() * 3.2), sx: 0.55 + rand() * 0.35, sy: 0.55 + rand() * 0.35, sz: 1, ry: -Math.atan(curveSlope(xu)) + (rand() - 0.5) * 0.3 });
+      }
+      if (xu >= nextRing) {
+        nextRing += step * (2.3 + rand() * 1.3);
+        if (xu < skipDecorUntil) continue;
+        const side = rand() < 0.5 ? -1 : 1;
+        rings.push({
+          x: xu,
+          y: 4.2 + rand() * 5.0,
+          z: zc + side * ((lanes === 3 ? 9.5 : 6.8) + rand() * 5.0),
+          sx: 0.45 + rand() * 0.7,
+          sy: 0.45 + rand() * 0.7,
+          sz: 0.45 + rand() * 0.7,
+          ry: rand() * Math.PI,
+          rz: rand() * Math.PI,
+        });
+      }
+      if (xu >= nextTower) {
+        nextTower += step * (1.3 + rand() * 0.8);
+        const side = rand() < 0.5 ? -1 : 1;
+        const h = 9 + rand() * 13;
+        towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: 0.8 + rand() * 0.9, sy: h, sz: 0.8 + rand() * 0.9, ry: rand() * 3 });
+      }
+      if (xu >= nextIsland) {
+        nextIsland += step * (1.4 + rand() * 0.8);
+        const side = rand() < 0.5 ? -1 : 1;
+        islands.push({ x: xu, y: -1.6 - rand() * 2.2, z: zc + side * ((lanes === 3 ? 5.4 : 3.6) + rand() * 2.5), sx: 3 + rand() * 4, sy: 0.4 + rand() * 0.3, sz: 2.4 + rand() * 3, ry: -Math.atan(curveSlope(xu)) });
+      }
+      if (xu >= nextStairs) {
+        nextStairs += step * (1.8 + rand() * 1.2);
+        const side = rand() < 0.5 ? -1 : 1;
+        const bx = xu;
+        const bz = zc + side * ((lanes === 3 ? 6.8 : 4.6) + rand() * 2.4);
+        const dir = rand() < 0.5 ? 1 : -1;
+        const steps = 7;
+        for (let i = 0; i < steps; i++) {
+          stairs.push({ x: bx + i * 0.42, y: 0.4 + i * 0.36, z: bz + dir * i * 0.25, sx: 0.6, sy: 0.32, sz: 1.8, ry: side * 0.25 });
+        }
+      }
+      if (xu >= nextShaft) {
+        nextShaft += step * (1.6 + rand() * 1.0);
+        if (xu < skipDecorUntil) continue;
+        const side = rand() < 0.5 ? -1 : 1;
+        shafts.push({ x: xu, y: 5.5, z: zc + side * ((lanes === 3 ? 5.8 : 3.8) + rand() * 3), sx: 2.6 + rand() * 2.4, sy: 15, sz: 1, ry: -Math.atan(curveSlope(xu)) + side * 0.5 });
+      }
+    }
+    // Three draw families for the decor; each frustum-culled as a whole chunk set.
+    const archMesh = this.instanced(archGeo, archMat, arches, group, disposables, false, false, false);
+    const ringMeshD = this.instanced(ringGeo, ringMatDeco, rings, group, disposables, false, false, false);
+    const towerMesh = this.instanced(towerGeo, towerMat, towers, group, disposables, false, false, false);
+    const islandMesh = this.instanced(islandGeo, islandMat, islands, group, disposables, false, false, false);
+    const stairsMesh = this.instanced(stepGeo, islandMat.clone(), stairs, group, disposables, false, false, false);
+    const shaftMesh = this.instanced(shaftGeo, shaftMat, shafts, group, disposables, false, false, false);
+    for (const m of [archMesh, ringMeshD, towerMesh, islandMesh, stairsMesh, shaftMesh]) {
+      if (m) m.frustumCulled = true;
+    }
+    // Make sure unused geos are disposed too.
+    disposables.push(hedgeGeo, orbGeo);
+    if (!spikeMesh) disposables.push(spikeGeo, spikeMat);
+    if (!hedgeMesh) disposables.push(hedgeMat);
+    if (!orbs) disposables.push(orbMat);
+    if (!shardMesh) disposables.push(shardGeo, shardMat);
+
+    this.scene.add(group);
+    this.gameScene = {
+      levelId: level.id,
+      group,
+      disposables,
+      shards: shardMesh,
+      orbs,
+      bossCore,
+      bossRing,
+      bossAttacks,
+      finishRing,
+      checkpointRing,
+      lane: lanes,
+    };
+    this.trailPts = [];
+    this.camReady = false;
+    this.deathT = 0;
+  }
+
+  // ───────────────────────────────────────────────────────── showcase (menu / result)
+
+  private ensureShowcase(theme: WorldTheme, themeIndex: number, look: RenderLook): void {
+    if (this.showcaseGroup && this.showcaseTheme === themeIndex) return;
+    this.clearShowcase();
+    const group = new THREE.Group();
+    const disposables: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
+    this.setSky(theme, group, disposables, 120, new THREE.Vector3(0, 0, 0));
+    this.scene.background = new THREE.Color(theme.ink);
+    this.fog.color.set(theme.mid).lerp(new THREE.Color(theme.ink), 0.4);
+    this.hemi.color.set(theme.sky[2]);
+    this.hemi.groundColor.set(theme.near);
+    this.sun.color.set(theme.glow);
+    this.addStars(theme, group, disposables, new THREE.Vector3(0, 0, 0), 60, this.quality === 'low' ? 180 : 420);
+
+    const rand = rng(777 + themeIndex * 13);
+    const arches: Instance[] = [];
+    const rings: Instance[] = [];
+    const towers: Instance[] = [];
+    const islands: Instance[] = [];
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + rand() * 0.4;
+      const r = 6.5 + rand() * 4.5;
+      arches.push({ x: Math.cos(a) * r, y: 0.4 + rand() * 1.2, z: Math.sin(a) * r, sx: 1 + rand() * 0.8, sy: 1 + rand() * 0.8, sz: 1, ry: -a + Math.PI / 2 });
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.5 + rand() * 0.4;
+      const r = 4.5 + rand() * 5;
+      rings.push({ x: Math.cos(a) * r, y: 2.5 + rand() * 5.5, z: Math.sin(a) * r, sx: 0.6 + rand() * 0.9, sy: 0.6 + rand() * 0.9, sz: 0.6 + rand() * 0.9, ry: rand() * 3, rz: rand() * 3 });
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + rand();
+      const r = 8 + rand() * 4;
+      const h = 10 + rand() * 10;
+      towers.push({ x: Math.cos(a) * r, y: -h / 2 - 2, z: Math.sin(a) * r, sx: 1 + rand() * 0.7, sy: h, sz: 1 + rand() * 0.7, ry: rand() * 3 });
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + rand() * 0.6;
+      const r = 4.5 + rand() * 3;
+      islands.push({ x: Math.cos(a) * r, y: -1.5 - rand() * 1.6, z: Math.sin(a) * r, sx: 2.4 + rand() * 2, sy: 0.4, sz: 2 + rand() * 2, ry: rand() * 2 });
+    }
+    const archGeo = new THREE.TorusGeometry(2.8, 0.2, 8, 26, Math.PI);
+    const ringGeo = new THREE.TorusGeometry(4.6, 0.16, 8, 44);
+    const towerGeo = new THREE.CylinderGeometry(0.7, 1.25, 1, 8);
+    const islandGeo = new THREE.BoxGeometry(1, 1, 1);
+    const archMat = new THREE.MeshStandardMaterial({ color: theme.stoneLight, roughness: 0.6, emissive: theme.accent, emissiveIntensity: 0.14 });
+    const ringMat = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 0.8, roughness: 0.35, metalness: 0.4 });
+    const towerMat = new THREE.MeshStandardMaterial({ color: theme.mid, roughness: 0.8 });
+    const islandMat = new THREE.MeshStandardMaterial({ color: theme.far, roughness: 0.9 });
+    this.instanced(archGeo, archMat, arches, group, disposables, false, false, false);
+    this.instanced(ringGeo, ringMat, rings, group, disposables, false, false, false);
+    this.instanced(towerGeo, towerMat, towers, group, disposables, false, false, false);
+    this.instanced(islandGeo, islandMat, islands, group, disposables, false, false, false);
+
+    // Floating pedestal under Lumen.
+    const pedGeo = new THREE.CylinderGeometry(1.1, 1.5, 0.35, 24);
+    const pedMat = new THREE.MeshStandardMaterial({ color: theme.stone, roughness: 0.55, metalness: 0.1, emissive: theme.accent, emissiveIntensity: 0.1 });
+    const ped = new THREE.Mesh(pedGeo, pedMat);
+    ped.position.y = -0.2;
+    ped.receiveShadow = true;
+    group.add(ped);
+    const pedRingGeo = new THREE.TorusGeometry(1.75, 0.05, 8, 40);
+    const pedRingMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(look.paletteAccent), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false });
+    const pedRing = new THREE.Mesh(pedRingGeo, pedRingMat);
+    pedRing.rotation.x = Math.PI / 2;
+    pedRing.position.y = 0.02;
+    group.add(pedRing);
+    disposables.push(pedGeo, pedMat, pedRingGeo, pedRingMat);
+    group.visible = false;
+    this.scene.add(group);
+    this.showcaseGroup = group;
+    this.showcaseDisposables = disposables;
+    this.showcaseTheme = themeIndex;
+  }
+
+  private applyLook(look: RenderLook): void {
+    this.bodyMat.color.set(look.core);
+    this.bodyMat.emissive.set(look.glow);
+    this.innerMat.color.set(look.core);
+    this.glowMat.color.set(look.glow);
+    this.haloMat.color.set(look.accent);
+    this.spriteMat.color.set(look.glow);
+    this.playerLight.color.set(look.glow);
+    this.lastLook = look;
+  }
+
+  // ───────────────────────────────────────────────────────── attract / result
+
+  private renderShowcase(timeMs: number, themeIndex: number, bpm: number, look: RenderLook, mode: 'menu' | 'result', finished: boolean): void {
+    if (this.fallback) {
+      this.fallback.renderAttractor(timeMs, themeIndex, bpm, look);
+      return;
+    }
+    if (!this.renderer) return;
+    this.resize();
+    const theme = themeForWorld(themeIndex);
+    this.ensureShowcase(theme, themeIndex, look);
+    this.applyLook(look);
+    const t = timeMs / 1000;
+    this.lastMs = timeMs;
+    // Hide the game world, show the showcase diorama.
+    if (this.gameGroup) this.gameGroup.visible = false;
+    if (this.showcaseGroup) this.showcaseGroup.visible = true;
+    this.gameplayActive = false;
+
+    this.lumen.visible = true;
+    this.lumen.position.set(0, 1.15 + Math.sin(t * 1.3) * 0.12, 0);
+    this.lumen.rotation.set(0, Math.sin(t * 0.5) * 0.35 + (mode === 'result' ? t * 0.35 : 0), 0);
+    this.lumen.scale.setScalar(mode === 'result' && finished ? 1.22 : 1.05);
+    const flap = mode === 'result' && finished ? 0.75 + Math.sin(t * 5) * 0.35 : 0.35 + Math.sin(t * 2.2) * 0.3;
+    this.wingL.rotation.z = flap;
+    this.wingR.rotation.z = -flap;
+    this.wingL.rotation.x = Math.sin(t * 1.1) * 0.12;
+    this.wingR.rotation.x = -Math.sin(t * 1.1) * 0.12;
+    this.halo.rotation.x = t * 0.8;
+    this.bodyMat.emissiveIntensity = 0.52 + Math.sin(t * 2.4) * 0.08;
+    this.spriteMat.opacity = 0.46 + Math.sin(t * 2.4) * 0.07;
+    this.lumenSprite.scale.setScalar(2.0 + Math.sin(t * 2.4) * 0.16);
+
+    // Camera orbit (elegant, slow for the menu, closer for the result orbit).
+    let ang: number;
+    let radius: number;
+    let height: number;
+    if (mode === 'result') {
+      ang = t * 0.42 + 0.6;
+      radius = 5.4;
+      height = 1.9 + Math.sin(t * 0.35) * 0.45;
+    } else {
+      ang = t * 0.16 + 0.9;
+      radius = 8.4 + Math.sin(t * 0.22) * 0.9;
+      height = 2.9 + Math.sin(t * 0.31) * 0.6;
+    }
+    const cx = Math.cos(ang) * radius;
+    const cz = Math.sin(ang) * radius;
+    this.camera.position.set(cx, height, cz);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(0, mode === 'result' ? 1.25 : 1.4, 0);
+    if (this.camera.fov !== 42) {
+      this.camera.fov = 42;
+      this.camera.updateProjectionMatrix();
+    }
+    this.menuPose.pos.copy(this.camera.position);
+    this.menuPose.quat.copy(this.camera.quaternion);
+
+    this.sun.position.set(cx * 0.8 + 5, 13, cz * 0.8 + 5);
+    this.sun.target.position.set(0, 1, 0);
+    this.playerLight.position.set(0, 1.5, 0.8);
+    this.sun.castShadow = !this.reducedShadow && this.quality !== 'low';
+
+    // Idle sparkles drifting around Lumen.
+    this.eventTimer -= 0.016;
+    if (this.eventTimer <= 0) {
+      this.eventTimer = 0.09;
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.5 + Math.random() * 1.1;
+      const col = new THREE.Color(mode === 'result' ? look.paletteAccent : look.glow);
+      this.spawnParticle(Math.cos(a) * r, 1.0 + Math.random() * 1.2, Math.sin(a) * r, 0.12, 0.55, 8, col);
+    }
+    this.trailPts = [];
+    this.updateTrail(0.016, true);
+    this.updateParticles(0.016);
+    this.renderer.render(this.scene, this.camera);
+    this.captureStats();
+  }
+
+  renderAttractor(timeMs: number, themeIndex: number, bpm: number, look: RenderLook): void {
+    this.renderShowcase(timeMs, themeIndex, bpm, look, 'menu', true);
+  }
+
+  /** v2.0 result screen: the camera orbits Lumen in 3D. */
+  renderResult(timeMs: number, themeIndex: number, _bpm: number, look: RenderLook, finished: boolean): void {
+    this.renderShowcase(timeMs, themeIndex, 84, look, 'result', finished);
+  }
+
+  // ───────────────────────────────────────────────────────── gameplay
+
+  resetRun(state: RunState): void {
+    if (this.fallback) {
+      this.fallback.resetRun(state);
+      return;
+    }
+    // Start the camera from the current menu orbit for a smooth menu → game dolly.
+    this.transFrom.copy(this.camera.position);
+    this.transFromQuat.copy(this.camera.quaternion);
+    this.transT = 0;
+    this.camReady = false;
+    this.runTime = 0;
+    this.deathT = 0;
+    this.animT = 0;
+    this.fovKick = 0;
+    this.trailPts = [];
+    this.particles = [];
+    this.laneZSmoothed = 0;
+    this.laneVel = 0;
+    this.camRoll = 0;
+    this.lastState = state;
+    this.gameplayActive = true;
+    if (this.showcaseGroup) this.showcaseGroup.visible = false;
+  }
+
+  handleEvents(events: string[], state: RunState, look: RenderLook): void {
+    if (this.fallback) {
+      this.fallback.handleEvents(events, state, look);
+      return;
+    }
+    if (!this.gameplayActive) return;
+    const p = state.player;
+    const lx = (p.x + p.w / 2 - state.level.startX) * S;
+    const ly = (GROUND_Y - (p.y + p.h / 2)) * S;
+    const lz = curveZ(lx) + this.laneWorldZ(p.lane, state.level);
+    for (const ev of events) {
+      if (ev === 'jump') {
+        this.burst(lx, ly - 0.1, lz, 8, 1.6, new THREE.Color(look.glow), 0.4);
+        this.fovKick = Math.min(this.fovKick + 1.5, 5);
+      } else if (ev === 'double') {
+        this.burst(lx, ly, lz, 16, 2.6, new THREE.Color(look.accent), 0.55);
+        this.fovKick = Math.min(this.fovKick + 2.5, 7);
+      } else if (ev === 'dash') {
+        this.burst(lx - 0.3, ly, lz, 18, 3.4, new THREE.Color(look.trailA), 0.5);
+        this.fovKick = Math.min(this.fovKick + 6, 10);
+      } else if (ev === 'death') {
+        this.burst(lx, ly, lz, 30, 4.2, new THREE.Color(COLORS.danger), 0.7);
+        this.flash = 0.55;
+        this.flashCol.set(COLORS.danger);
+        this.deathT = 0;
+      } else if (ev === 'shard') {
+        this.burst(lx, ly + 0.2, lz, 12, 2.2, new THREE.Color(state.level ? themeForWorld(state.level.world).collect : '#ffe9a0'), 0.5);
+      } else if (ev === 'lane') {
+        this.burst(lx, ly, lz, 7, 1.4, new THREE.Color(look.accent), 0.35);
+      } else if (ev === 'finish' || ev === 'victory') {
+        this.burst(lx, ly + 0.4, lz, 36, 4.5, new THREE.Color(look.paletteAccent), 0.9);
+        this.flash = 0.4;
+        this.flashCol.set(look.paletteAccent);
+      } else if (ev === 'checkpoint') {
+        this.burst(lx, ly + 0.5, lz, 14, 2.2, new THREE.Color(themeForWorld(state.level.world).accent2), 0.6);
+      } else if (ev === 'land') {
+        this.burst(lx, ly - 0.25, lz, 5, 1.0, new THREE.Color(look.glow), 0.3);
+      }
+    }
+  }
+
+  private laneWorldZ(lane: number, level: Level): number {
+    return level.lanes === 3 ? (lane - 1) * LANE_Z : 0;
+  }
+
+  private spawnParticle(x: number, y: number, z: number, vx: number, vy: number, vz: number, col: THREE.Color, life = 0.5, size = 0.2): void {
+    if (this.particles.length >= this.pMax) this.particles.shift();
+    this.particles.push({
+      x, y, z, vx, vy, vz,
+      life, max: life, size,
+      r: col.r, g: col.g, b: col.b,
+    });
+  }
+
+  private burst(x: number, y: number, z: number, n: number, speed: number, col: THREE.Color, life: number): void {
+    const count = this.quality === 'low' ? Math.max(4, Math.round(n * 0.5)) : n;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const e = (Math.random() - 0.2) * 1.4;
+      const sp = speed * (0.35 + Math.random() * 0.85);
+      this.spawnParticle(x, y, z, Math.cos(a) * sp * 0.7, e * sp + 0.6, Math.sin(a) * sp * 0.7, col, life * (0.6 + Math.random() * 0.6), 0.16 + Math.random() * 0.16);
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    const arr = this.particles;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      const p = arr[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        arr.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.vy -= 2.4 * dt;
+    }
+    const n = Math.min(arr.length, this.pMax);
+    for (let i = 0; i < this.pMax; i++) {
+      if (i < n) {
+        const p = arr[i];
+        const k = Math.max(0, p.life / p.max);
+        this.pPos[i * 3] = p.x;
+        this.pPos[i * 3 + 1] = p.y;
+        this.pPos[i * 3 + 2] = p.z;
+        this.pCol[i * 3] = p.r * k;
+        this.pCol[i * 3 + 1] = p.g * k;
+        this.pCol[i * 3 + 2] = p.b * k;
+      } else {
+        this.pPos[i * 3] = 0;
+        this.pPos[i * 3 + 1] = -999;
+        this.pPos[i * 3 + 2] = 0;
+        this.pCol[i * 3] = 0;
+        this.pCol[i * 3 + 1] = 0;
+        this.pCol[i * 3 + 2] = 0;
+      }
+    }
+    this.pGeo.setDrawRange(0, n);
+    (this.pGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.pGeo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private updateTrail(dt: number, showcase: boolean): void {
+    const look = this.lastLook;
+    if (!look) return;
+    if (!showcase && this.lastState) {
+      const s = this.lastState;
+      const p = s.player;
+      const lx = (p.x + p.w / 2) * S - START_X * S;
+      const ly = (GROUND_Y - (p.y + p.h / 2)) * S;
+      const lz = curveZ(lx) + this.laneWorldZ(p.lane, s.level);
+      const head = this.trailPts[0];
+      if (!head || Math.abs(head.x - lx) + Math.abs(head.y - ly) + Math.abs(head.z - lz) > 0.05) {
+        this.trailPts.unshift({ x: lx, y: ly, z: lz });
+      }
+      while (this.trailPts.length > this.trailMax) this.trailPts.pop();
+    } else if (showcase) {
+      // Soft idle ribbon behind Lumen.
+      const t = this.time;
+      const lx = 0;
+      const ly = 1.15 + Math.sin(t * 1.3) * 0.12 + 0.1;
+      const lz = 0;
+      const head = this.trailPts[0];
+      if (!head || Math.abs(head.x - lx) + Math.abs(head.y - ly) + Math.abs(head.z - lz) > 0.04) {
+        this.trailPts.unshift({ x: lx - 0.2, y: ly, z: lz + Math.sin(t * 2.2) * 0.08 });
+      }
+      while (this.trailPts.length > this.trailMax) this.trailPts.pop();
+    }
+    const n = Math.min(this.trailPts.length, this.trailMax);
+    const cA = new THREE.Color(look.trailA);
+    const cB = new THREE.Color(look.trailB);
+    const width = 0.2;
+    for (let i = 0; i < this.trailMax; i++) {
+      const k = i / (this.trailMax - 1);
+      const pt = this.trailPts[Math.min(i, n - 1)];
+      if (!pt || i >= n) {
+        this.trailPos[i * 6] = this.trailPos[i * 6 + 3] = 0;
+        this.trailPos[i * 6 + 1] = this.trailPos[i * 6 + 4] = -999;
+        this.trailPos[i * 6 + 2] = this.trailPos[i * 6 + 5] = 0;
+        this.trailCol[i * 6] = this.trailCol[i * 6 + 3] = 0;
+        this.trailCol[i * 6 + 1] = this.trailCol[i * 6 + 4] = 0;
+        this.trailCol[i * 6 + 2] = this.trailCol[i * 6 + 5] = 0;
+        continue;
+      }
+      const w = width * (1 - k * 0.75);
+      // Ribbon lies flat behind Lumen (width across the lane axis), so the
+      // chase camera sees it as a luminous wake on the path.
+      this.trailPos[i * 6] = pt.x;
+      this.trailPos[i * 6 + 1] = pt.y - 0.05;
+      this.trailPos[i * 6 + 2] = pt.z + w;
+      this.trailPos[i * 6 + 3] = pt.x;
+      this.trailPos[i * 6 + 4] = pt.y - 0.05;
+      this.trailPos[i * 6 + 5] = pt.z - w;
+      const fade = (1 - k) * (1 - k);
+      const r = (cA.r + (cB.r - cA.r) * k) * fade;
+      const g = (cA.g + (cB.g - cA.g) * k) * fade;
+      const b = (cA.b + (cB.b - cA.b) * k) * fade;
+      this.trailCol[i * 6] = this.trailCol[i * 6 + 3] = r;
+      this.trailCol[i * 6 + 1] = this.trailCol[i * 6 + 4] = g;
+      this.trailCol[i * 6 + 2] = this.trailCol[i * 6 + 5] = b;
+    }
+    this.trailGeo.setDrawRange(0, Math.max(0, n - 1) * 6);
+    (this.trailGeo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (this.trailGeo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  renderGame(state: RunState, look: RenderLook, dtRaw: number): void {
+    if (this.fallback) {
+      this.fallback.renderGame(state, look, dtRaw);
+      return;
+    }
+    if (!this.renderer) return;
+    this.resize();
+    const dt = Math.min(0.05, Math.max(0.001, dtRaw));
+    this.time += dt;
+    this.runTime += dt;
+    this.lastState = state;
+    const level = state.level;
+    const theme = themeForWorld(level.world);
+    if (!this.gameplayActive) {
+      // Coming from the menu on a direct jump: no transition source.
+      this.transT = 1;
+      this.gameplayActive = true;
+    }
+    this.ensureGameScene(level, theme);
+    this.applyLook(look);
+    if (this.showcaseGroup) this.showcaseGroup.visible = false;
+    if (this.gameGroup) this.gameGroup.visible = true;
+    const sc = this.gameScene!;
+    const p = state.player;
+    const lanes = sc.lane;
+    const laneZ = this.laneWorldZ(p.lane, level);
+    const px = p.x + p.w / 2;
+    const lx = (px - START_X) * S;
+    const ly = (GROUND_Y - (p.y + p.h / 2)) * S;
+    const lz = curveZ(lx) + laneZ;
+
+    // Lane smoothing for the camera (gives the soft tilt in lane changes).
+    const dz = laneZ - this.laneZSmoothed;
+    this.laneZSmoothed += dz * Math.min(1, dt * 11);
+    this.laneVel += ((dz / Math.max(dt, 0.001)) - this.laneVel) * Math.min(1, dt * 9);
+
+    // ── Lumen
+    this.lumen.visible = true;
+    const dead = state.dead && !state.finished;
+    if (dead) this.deathT = Math.min(this.deathT + dt, 1.4);
+    else if (!state.dead) this.deathT = 0;
+    const air = !p.grounded;
+    const jumping = air && p.vy < -20;
+    const falling = air && p.vy > -20;
+    const dashing = p.dashTimer > 0;
+    const finished = state.finished;
+    this.animT += dt * (p.grounded ? 13.5 : dashing ? 20 : 7);
+    const runBob = p.grounded ? Math.abs(Math.sin(this.animT)) * 0.07 : 0;
+    const squash = clamp(p.squash, -0.5, 0.6);
+    let lxOff = 0;
+    let lyOff = ly + runBob + 0.02;
+    let rotZ = 0;
+    let rotY = -Math.atan(curveSlope(lx)) + Math.sin(this.animT * 0.5) * 0.05;
+    let scaleX = 1;
+    let scaleY = 1 + squash * 0.25;
+    let scaleZ = 1;
+    if (dead) {
+      const k = this.deathT;
+      lyOff = Math.max(0.1, ly - k * k * 9);
+      rotZ = k * 6.5;
+      rotY += k * 3.2;
+      scaleX = Math.max(0.2, 1 - k * 0.45);
+      scaleY = scaleX;
+      this.spriteMat.opacity = Math.max(0, 0.5 - k * 0.45);
+    } else {
+      this.spriteMat.opacity = 0.48 + Math.sin(this.time * 5) * 0.07;
+      if (jumping) {
+        rotZ = -0.18 - clamp(-p.vy / 900, 0, 0.25);
+        scaleY = 1.08;
+        scaleX = 0.96;
+      } else if (falling) {
+        rotZ = 0.12;
+        scaleY = 0.95;
+      }
+      if (dashing) {
+        scaleX = 1.75;
+        scaleY = 0.82;
+        scaleZ = 0.9;
+        lxOff = 0.15;
+      }
+      if (finished) {
+        lyOff += Math.abs(Math.sin(this.runTime * 4)) * 0.2;
+        rotY += Math.sin(this.runTime * 3) * 0.4;
+      }
+    }
+    this.lumen.position.set(lx + lxOff, lyOff, lz);
+    this.lumen.rotation.set(0, rotY, rotZ);
+    this.lumen.scale.set(scaleX, scaleY, scaleZ);
+    const flapBase = dead ? -0.9 : dashing ? -0.9 : jumping ? -0.5 + Math.sin(this.animT * 1.4) * 0.45 : falling ? 0.75 + Math.sin(this.animT) * 0.25 : 0.28 + Math.sin(this.animT) * 0.42;
+    this.wingL.rotation.z = flapBase;
+    this.wingR.rotation.z = -flapBase;
+    this.wingL.rotation.x = Math.sin(this.animT * 0.5) * 0.08;
+    this.wingR.rotation.x = -Math.sin(this.animT * 0.5) * 0.08;
+    this.halo.rotation.x = this.time * 2.2;
+    this.bodyMat.emissiveIntensity = dashing ? 1.05 : dead ? 0.25 : 0.52 + Math.sin(this.time * 5) * 0.08;
+    this.innerMat.color.set(look.core);
+    this.lumenSprite.scale.setScalar(dashing ? 2.6 : 1.95 + Math.sin(this.time * 5) * 0.12);
+    this.playerLight.position.set(lx, ly + 0.4, lz + 0.7);
+    this.playerLight.intensity = dead ? 0.8 : dashing ? 6.5 : 3.2;
+
+    // ── Animated scene bits
+    if (sc.shards) {
+      sc.shards.rotation.y = this.time * 1.9;
+      const pulse = 1.1 + Math.sin(this.time * 4) * 0.25;
+      (sc.shards.material as THREE.MeshStandardMaterial).emissiveIntensity = pulse;
+    }
+    if (sc.orbs) {
+      const t = this.runTime;
+      const base = sc.orbs.base;
+      for (let i = 0; i < base.length; i++) {
+        const b = base[i];
+        const ph = (t / b.period) * Math.PI * 2 + b.offset;
+        const off = b.amp > 0 ? Math.sin(ph) * b.amp : 0;
+        this.tmpObj.position.set(b.x + (b.axis === 'x' ? off : 0), b.y + (b.axis === 'y' ? off : 0), b.z);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.setScalar(b.s);
+        this.tmpObj.updateMatrix();
+        sc.orbs.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sc.orbs.mesh.instanceMatrix.needsUpdate = true;
+    }
+    if (sc.bossCore) {
+      sc.bossCore.rotation.y = this.time * 0.9;
+      sc.bossCore.rotation.x = Math.sin(this.time * 0.6) * 0.3;
+      if (sc.bossRing) {
+        sc.bossRing.rotation.y = this.time * 0.7;
+        sc.bossRing.rotation.x = Math.PI / 2 + Math.sin(this.time * 0.9) * 0.35;
+      }
+    }
+    if (sc.bossAttacks && level.bossAttacks && state.options.mode === 'boss') {
+      let n = 0;
+      for (const a of level.bossAttacks) {
+        if (state.beat < a.tellBeat || state.beat > a.hitBeat + a.activeBeats / 2) continue;
+        const active = state.beat >= a.hitBeat - a.activeBeats / 2 && state.beat <= a.hitBeat + a.activeBeats / 2;
+        const ax = (a.x + a.w / 2 - START_X) * S;
+        const ay = (GROUND_Y - (a.y + a.h / 2)) * S;
+        const az = curveZ(ax);
+        const s = active ? 1 : 0.45;
+        this.tmpObj.position.set(ax, ay, az);
+        this.tmpObj.rotation.set(this.time, this.time * 1.3, 0);
+        this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), s * (a.w * S));
+        this.tmpObj.updateMatrix();
+        if (n < sc.bossAttacks.instanceMatrix.count) {
+          sc.bossAttacks.setMatrixAt(n, this.tmpObj.matrix);
+          n++;
+        }
+      }
+      sc.bossAttacks.count = n;
+      sc.bossAttacks.instanceMatrix.needsUpdate = true;
+    }
+    if (sc.finishRing) {
+      const mat = sc.finishRing.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = 1.1 + Math.sin(this.time * 3) * 0.35;
+    }
+    if (sc.checkpointRing) {
+      const mat = sc.checkpointRing.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = state.checkpointReached ? 0.5 : 1.1 + Math.sin(this.time * 3.4) * 0.35;
+    }
+
+    // ── Trail & particles
+    this.updateTrail(dt, false);
+    this.eventTimer -= dt;
+    if (this.eventTimer <= 0 && !dead && !finished) {
+      this.eventTimer = 0.075;
+      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux') {
+        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : '#ffd36a';
+        this.spawnParticle(lx - 0.25 + (Math.random() - 0.5) * 0.3, ly + (Math.random() - 0.5) * 0.4, lz + (Math.random() - 0.5) * 0.3, -0.5 - Math.random() * 0.6, 0.2 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, new THREE.Color(col), 0.55, 0.14);
+      }
+    }
+    this.updateParticles(dt);
+
+    // ── Camera: behind Lumen, slight elevation, soft tilt in turns and falls.
+    const speed = clamp(Math.abs(p.vx) / 380, 0, 2.4);
+    const back = 5.4;
+    const camX = lx - back;
+    const camBaseY = 2.55 + ly * 0.2;
+    const laneTrack = this.laneZSmoothed;
+    // The camera rides the winding path in Lumen's local frame, so Lumen stays
+    // centred while the world visibly snakes ahead; lane depth shifts the view.
+    const camTarget = new THREE.Vector3(
+      camX,
+      camBaseY + (p.grounded ? 0 : clamp(ly - 1.6, -1.2, 2.2) * 0.25),
+      curveZ(lx) + laneTrack * 0.8 + (curveZ(camX) - curveZ(lx)),
+    );
+    const lookTarget = new THREE.Vector3(lx + 1.9, ly + 1.0 + (lanes === 3 ? 0.15 : 0), curveZ(lx) + laneTrack * 0.9 + (curveZ(lx + 1.9) - curveZ(lx)));
+    if (!this.camReady) {
+      this.camPos.copy(camTarget);
+      this.camLook.copy(lookTarget);
+      this.camReady = true;
+    } else {
+      const kPos = 1 - Math.exp(-dt * 7.5);
+      const kLook = 1 - Math.exp(-dt * 11);
+      this.camPos.lerp(camTarget, kPos);
+      this.camLook.lerp(lookTarget, kLook);
+    }
+    // Roll: turns (path slope), lane changes, falls.
+    const slope = curveSlope(lx);
+    const fallTilt = dead ? clamp(this.deathT * 0.3, 0, 0.3) : air ? clamp(p.vy / 1400, -0.14, 0.16) : 0;
+    const rollTarget = clamp(-slope * 0.16 - this.laneVel * 0.045 + fallTilt, -0.2, 0.2);
+    this.camRoll += (rollTarget - this.camRoll) * Math.min(1, dt * 5.5);
+
+    this.camera.position.copy(this.camPos);
+    this.camera.up.set(0, 1, 0);
+    this.tmpCam.position.copy(this.camPos);
+    this.tmpCam.up.set(0, 1, 0);
+    this.tmpCam.lookAt(this.camLook);
+    this.camera.quaternion.copy(this.tmpCam.quaternion);
+    this.camera.rotateZ(this.camRoll);
+
+    // Menu → game dolly transition.
+    if (this.transT < 1) {
+      this.transT = Math.min(1, this.transT + dt / 1.15);
+      const e = this.transT < 0.5 ? 4 * this.transT ** 3 : 1 - Math.pow(-2 * this.transT + 2, 3) / 2;
+      const tx = this.camera.position.x;
+      const ty = this.camera.position.y;
+      const tz = this.camera.position.z;
+      this.camera.position.set(
+        this.transFrom.x + (tx - this.transFrom.x) * e,
+        this.transFrom.y + (ty - this.transFrom.y) * e,
+        this.transFrom.z + (tz - this.transFrom.z) * e,
+      );
+      this.camera.quaternion.copy(this.transFromQuat).slerp(this.camera.quaternion, e);
+    }
+
+    // FOV breathing: wider with speed and dashes, tighter on death.
+    this.fovKick *= Math.exp(-dt * 4.5);
+    const fovTarget = 53 + clamp((speed - 1) * 4, 0, 8) + this.fovKick - (dead ? 6 : 0);
+    this.camera.fov += (fovTarget - this.camera.fov) * Math.min(1, dt * 6);
+    this.camera.updateProjectionMatrix();
+
+    // Camera shake on death / finish.
+    this.flash = Math.max(0, this.flash - dt * 1.8);
+    if (this.flash > 0.01) {
+      const s = this.flash * 0.22;
+      this.camera.position.x += (Math.random() - 0.5) * s;
+      this.camera.position.y += (Math.random() - 0.5) * s;
+      this.renderer.toneMappingExposure = 1.05 + this.flash * 0.8;
+    } else {
+      this.renderer.toneMappingExposure = this.quality === 'low' ? 1.1 : 1.05;
+    }
+
+    // Sun follows the runner so shadows stay crisp around Lumen.
+    this.sun.position.set(lx + 6, 14, curveZ(lx) + 7);
+    this.sun.target.position.set(lx + 2, 0.5, curveZ(lx + 2));
+    this.sun.target.updateMatrixWorld();
+    this.sun.shadow.camera.left = -16;
+    this.sun.shadow.camera.right = 16;
+    this.sun.shadow.camera.top = 16;
+    this.sun.shadow.camera.bottom = -16;
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 60;
+    this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.castShadow = !this.reducedShadow && this.quality !== 'low';
+
+    // Fog hugs the world theme.
+    this.fog.color.set(theme.mid).lerp(new THREE.Color(theme.ink), 0.35);
+
+    this.renderer.render(this.scene, this.camera);
+    this.captureStats();
+  }
+
+  private captureStats(): void {
+    if (!this.renderer) return;
+    const info = this.renderer.info;
+    this.lastStats = {
+      engine: 'three',
+      quality: this.quality,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      lights: 3,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      programs: info.programs?.length ?? 0,
+      pixelRatio: this.renderer.getPixelRatio(),
+      lanes: this.gameplayActive ? this.gameScene?.lane ?? 1 : 1,
+    };
+  }
+
+  // ───────────────────────────────────────────────────────── portraits
+
+  drawPortrait(target: HTMLCanvasElement, look: RenderLook, timeMs: number, opts: { skinOnly?: boolean } = {}): void {
+    if (!this.portrait) {
+      const c = document.createElement('canvas');
+      c.width = 4;
+      c.height = 4;
+      this.portrait = new Renderer2D(c);
+    }
+    this.portrait.drawPortrait(target, look, timeMs, opts);
+  }
+
+  dispose(): void {
+    if (this.fallback) return;
+    this.clearGame();
+    this.clearShowcase();
+    const r = this.renderer;
+    if (r) {
+      this.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose?.();
+        const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+        else mat?.dispose?.();
+      });
+      r.dispose();
+    }
+  }
+}

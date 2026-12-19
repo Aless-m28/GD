@@ -59,7 +59,7 @@ export function mirrorLevel(level: Level): Level {
   solids.sort((a, b) => a.x - b.x || a.y - b.y);
 
   const hazards = level.hazards
-    .map((h) => ({ ...h, x: mx(h.x + h.w) }))
+    .map((h) => ({ ...h, x: mx(h.x + h.w), ...(h.lanes ? { lanes: h.lanes.map((l) => 2 - l).sort() } : {}) }))
     .sort((a, b) => a.x - b.x);
 
   const cues = level.cues.map((c) => {
@@ -85,7 +85,7 @@ export function mirrorLevel(level: Level): Level {
   // cue per bed: a single jump clears the thorns and lands before the flower,
   // which then bounces the runner as usual.
   const loose = hazards.filter((h) => {
-    if (h.phase !== undefined || h.h > 48) return false;
+    if (h.phase !== undefined || h.h > 48 || h.lanes) return false;
     return !cues.some((c) => c.type === 'jump' && c.x >= h.x - 140 && c.x <= h.x + 14);
   });
   const beds: typeof loose[] = [];
@@ -99,6 +99,10 @@ export function mirrorLevel(level: Level): Level {
     cues.push({ x: first.x - 120, type: 'jump' });
   }
   cues.sort((a, b) => a.x - b.x);
+  // Lane changes keep the same lead but target the mirrored lane.
+  for (const c of cues) {
+    if (c.type === 'lane') c.value = 2 - (c.value ?? 1);
+  }
 
   // Curtains of echo are reflected like every obstacle. Their diapason is
   // re-tuned so it sits on the flat ground just before the reflected curtain

@@ -39,6 +39,8 @@ export interface LevelMeta {
   trackId: string;
   mechanics: Mechanic[];
   generated?: { kind: 'endless' | 'daily'; seed: number };
+  /** v2.0: 3 = three lanes (left / centre / right). */
+  lanes?: number;
 }
 
 export type GapMode = 'single' | 'double' | 'dash' | 'doubleDash';
@@ -501,6 +503,57 @@ export class LevelBuilder {
     return this;
   }
 
+  // ---------------------------------------------------------------- world VII (3D lanes)
+
+  /** Pick a free lane for the autopilot: prefer the centre, otherwise the lowest free lane. */
+  private freeLane(blocked: number[], prefer?: number): number {
+    const free = [0, 1, 2].filter((l) => !blocked.includes(l));
+    if (prefer !== undefined && free.includes(prefer)) return prefer;
+    if (free.includes(1)) return 1;
+    return free[0] ?? 1;
+  }
+
+  /**
+   * Lane wall (v2.0): a tall hedge that blocks one, two or three of the three
+   * lanes. It cannot be jumped; the autopilot gets one lane-change cue toward
+   * `to` (or a free lane chosen by the builder). The hazard only exists in the
+   * lanes it lists, so Lumen passes safely in any other lane.
+   */
+  laneWall(beat: number, lanes: number[], opts: { to?: number; w?: number; h?: number; lead?: number; dx?: number } = {}): this {
+    const w = opts.w ?? 58;
+    const h = opts.h ?? 168;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const x = Math.round(xC - w / 2);
+    this.addHazard({ kind: 'thorn', x, y: GROUND_Y - h, w, h, dir: 'up', lanes: [...lanes].sort() });
+    const free = [0, 1, 2].filter((l) => !lanes.includes(l));
+    if (free.length > 0) {
+      const target = this.freeLane(lanes, opts.to);
+      this.cues.push({ x: x - (opts.lead ?? 190), type: 'lane', value: target });
+    }
+    return this;
+  }
+
+  /** Lane thorns (v2.0): low thorns on one or two lanes; jumped if asked (default), or avoided by lane. */
+  laneThorn(beat: number, lanes: number[], opts: { jump?: boolean; w?: number; h?: number; lead?: number; dx?: number; to?: number } = {}): this {
+    const w = opts.w ?? 72;
+    const h = opts.h ?? 32;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const x = Math.round(xC - w / 2);
+    this.addHazard({ kind: 'thorn', x, y: GROUND_Y - h, w, h, dir: 'up', lanes: [...lanes].sort() });
+    if (opts.jump !== false) {
+      this.cues.push({ x: x - (opts.lead ?? 88), type: 'jump' });
+    } else if (lanes.length < 3) {
+      this.cues.push({ x: x - (opts.lead ?? 190), type: 'lane', value: this.freeLane(lanes, opts.to) });
+    }
+    return this;
+  }
+
+  /** Scripted lane change for the autopilot (no obstacle). */
+  laneSwitch(beat: number, to: number, dx = 0): this {
+    this.cues.push({ x: this.X(beat) + dx, type: 'lane', value: Math.max(0, Math.min(2, to)) });
+    return this;
+  }
+
   // ---------------------------------------------------------------- build
 
   private floorIntervals(): BeatRange[] {
@@ -561,6 +614,7 @@ export class LevelBuilder {
       ...(this.inkWalls.length ? { inkWalls: this.inkWalls } : {}),
       ...(this.diapasons.length ? { diapasons: this.diapasons, echoGates: this.echoGates } : {}),
       ...(this.bossSpec ? { boss: this.bossSpec, bossAttacks: this.bossAttacks } : {}),
+      ...(this.meta.lanes ? { lanes: this.meta.lanes } : {}),
     };
   }
 }
