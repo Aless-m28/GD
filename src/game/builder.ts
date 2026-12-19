@@ -1,0 +1,492 @@
+// Level authoring toolkit. Campaign levels call these motif helpers by hand;
+// the same helpers emit geometry and the autopilot cues used by the bot tests.
+
+import {
+  BLOOM_POWER,
+  BotCue,
+  Difficulty,
+  GROUND_Y,
+  Hazard,
+  Hint,
+  Level,
+  Mechanic,
+  Phase,
+  RUN_SPEED,
+  Shard,
+  Solid,
+  START_X,
+  TempSpec,
+  Bloom,
+  GravityZone,
+  Updraft,
+} from './types';
+
+export interface LevelMeta {
+  id: string;
+  index: number;
+  world: number;
+  name: string;
+  subtitle: string;
+  difficulty: Difficulty;
+  bpm: number;
+  lengthBeats: number;
+  trackId: string;
+  mechanics: Mechanic[];
+  generated?: { kind: 'endless' | 'daily'; seed: number };
+}
+
+export type GapMode = 'single' | 'double' | 'dash' | 'doubleDash';
+
+export interface HopItem {
+  /** Platform length in beats. */
+  len: number;
+  /** Gap before this platform, in beats. */
+  gap?: number;
+  /** Platform height above the main floor. */
+  h?: number;
+  /** How a gap before this platform is crossed. */
+  mode?: GapMode;
+}
+
+interface BeatRange {
+  a: number;
+  b: number;
+}
+
+const FLOOR_THICKNESS = 300;
+const SLAB_THICKNESS = 26;
+
+export class LevelBuilder {
+  readonly meta: LevelMeta;
+  readonly bpx: number;
+  finishBeat: number;
+  finishX: number;
+  private pits: BeatRange[] = [];
+  private solids: Solid[] = [];
+  private hazards: Hazard[] = [];
+  private gravityZones: GravityZone[] = [];
+  private updrafts: Updraft[] = [];
+  private blooms: Bloom[] = [];
+  private shards: Shard[] = [];
+  private cues: BotCue[] = [];
+  private hints: Hint[] = [];
+  private checkpointSpec: { x: number; feetY: number } | null = null;
+  private nextId = 1;
+
+  constructor(meta: LevelMeta) {
+    this.meta = meta;
+    this.bpx = (RUN_SPEED * 60) / meta.bpm;
+    this.finishBeat = meta.lengthBeats;
+    this.finishX = Math.round(START_X + meta.lengthBeats * this.bpx);
+  }
+
+  /** Absolute world x for a beat. */
+  X(beat: number): number {
+    return START_X + beat * this.bpx;
+  }
+
+  /** Set the final length after laying out a generated course. */
+  setLength(beats: number): void {
+    this.meta.lengthBeats = beats;
+    this.finishBeat = beats;
+    this.finishX = Math.round(START_X + beats * this.bpx);
+  }
+
+  get endX(): number {
+    return this.finishX;
+  }
+
+  // ---------------------------------------------------------------- primitives
+
+  private addSolid(s: Omit<Solid, 'id'>): Solid {
+    const solid = { ...s, id: this.nextId++ };
+    this.solids.push(solid);
+    return solid;
+  }
+
+  private addHazard(h: Omit<Hazard, 'id'>): Hazard {
+    const hazard = { ...h, id: this.nextId++ };
+    this.hazards.push(hazard);
+    return hazard;
+  }
+
+  private addShardAt(x: number, y: number): void {
+    if (this.shards.length >= 3) return;
+    this.shards.push({ x: Math.round(x), y: Math.round(y), index: this.shards.length });
+  }
+
+  /** Place a shard at an absolute beat and height above the main floor. */
+  shardAt(beat: number, height: number, dx = 0): this {
+    this.addShardAt(this.X(beat) + dx, GROUND_Y - height);
+    return this;
+  }
+
+  cue(beat: number, type: BotCue['type'], dx = 0, value?: number): this {
+    this.cues.push({ x: this.X(beat) + dx, type, value });
+    return this;
+  }
+
+  hint(beat: number, text: string, keys?: string): this {
+    this.hints.push({ beat, text, keys });
+    return this;
+  }
+
+  checkpoint(beat: number): this {
+    this.checkpointSpec = { x: Math.round(this.X(beat)), feetY: GROUND_Y };
+    return this;
+  }
+
+  // ---------------------------------------------------------------- terrain
+
+  /** Remove the main floor over a range of beats. */
+  pit(beat: number, beats: number): this {
+    this.pits.push({ a: beat, b: beat + beats });
+    return this;
+  }
+
+  /** A solid slab whose top is `height` px above the main floor. */
+  slab(beat: number, beats: number, height = 0, opts: { phase?: Phase; kind?: 'slab' | 'souffle'; temp?: TempSpec } = {}): Solid {
+    return this.addSolid({
+      x: Math.round(this.X(beat)),
+      y: GROUND_Y - height,
+      w: Math.round(beats * this.bpx),
+      h: SLAB_THICKNESS,
+      kind: opts.kind ?? 'slab',
+      phase: opts.phase,
+      temp: opts.temp,
+    });
+  }
+
+  // ---------------------------------------------------------------- hazards
+
+  thorn(
+    beat: number,
+    opts: {
+      dx?: number;
+      surfaceY?: number;
+      dir?: 'up' | 'down';
+      phase?: Phase;
+      w?: number;
+      h?: number;
+      jump?: boolean;
+      lead?: number;
+    } = {},
+  ): this {
+    const w = opts.w ?? 42;
+    const h = opts.h ?? 32;
+    const dir = opts.dir ?? 'up';
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const surfaceY = opts.surfaceY ?? GROUND_Y;
+    const y = dir === 'up' ? surfaceY - h : surfaceY;
+    this.addHazard({ kind: 'thorn', x: Math.round(xC - w / 2), y, w, h, dir, phase: opts.phase });
+    if (opts.jump !== false) {
+      this.cues.push({ x: xC - w / 2 - (opts.lead ?? 88), type: 'jump' });
+    }
+    return this;
+  }
+
+  /** A row of floor thorns starting at `beat`. */
+  thorns(
+    beat: number,
+    count: number,
+    spacingBeats: number,
+    opts: { phase?: Phase; startOffset?: number; jump?: boolean; lead?: number } = {},
+  ): this {
+    for (let i = 0; i < count; i++) {
+      this.thorn(beat + i * spacingBeats + (opts.startOffset ?? 0), {
+        phase: opts.phase,
+        jump: opts.jump,
+        lead: opts.lead,
+      });
+    }
+    return this;
+  }
+
+  /** A row of thorns hanging from a ceiling whose underside is at GROUND_Y - ceilH. */
+  ceilingThorns(wellBeat: number, ceilH: number, offsets: number[], opts: { phase?: Phase } = {}): this {
+    for (const off of offsets) {
+      this.thorn(wellBeat + off, {
+        dir: 'down',
+        surfaceY: GROUND_Y - ceilH,
+        phase: opts.phase,
+      });
+    }
+    return this;
+  }
+
+  /** A bobbing bell orb. The autopilot passes underneath when it is placed high enough. */
+  orb(
+    beat: number,
+    height: number,
+    opts: { dx?: number; phase?: Phase; phaseOffset?: number; amp?: number; period?: number; radius?: number } = {},
+  ): this {
+    const r = opts.radius ?? 17;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const yC = GROUND_Y - height;
+    this.addHazard({
+      kind: 'orb',
+      x: Math.round(xC - r),
+      y: Math.round(yC - r),
+      w: r * 2,
+      h: r * 2,
+      phase: opts.phase,
+      bob: {
+        axis: 'y',
+        amp: opts.amp ?? 11,
+        periodBeats: opts.period ?? 2,
+        offsetBeats: opts.phaseOffset ?? 0,
+      },
+    });
+    return this;
+  }
+
+  // ---------------------------------------------------------------- melodic motifs
+
+  /** A clean pit crossed with one jump, a double jump, a dash, or a double jump + dash. */
+  gap(beat: number, beats: number, mode: GapMode = 'single', opts: { shards?: number; lead?: number } = {}): this {
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    this.pit(beat, beats);
+    const lead = opts.lead ?? 24;
+    this.cues.push({ x: x0 - lead, type: 'jump' });
+    if (mode === 'double') {
+      this.cues.push({ x: x0 + w * 0.34, type: 'double' });
+    } else if (mode === 'dash') {
+      this.cues.push({ x: x0 + Math.min(40, w * 0.2), type: 'dash' });
+    } else if (mode === 'doubleDash') {
+      this.cues.push({ x: x0 + w * 0.24, type: 'double' });
+      this.cues.push({ x: x0 + w * 0.55, type: 'dash' });
+    }
+    const want = opts.shards ?? 0;
+    const spots: Record<GapMode, { fx: number; h: number }[]> = {
+      single: [{ fx: 0.45, h: 112 }],
+      double: [
+        { fx: 0.29, h: 122 },
+        { fx: 0.5, h: 124 },
+      ],
+      dash: [{ fx: 0.52, h: 96 }],
+      doubleDash: [
+        { fx: 0.24, h: 126 },
+        { fx: 0.6, h: 140 },
+      ],
+    };
+    for (let i = 0; i < Math.min(want, spots[mode].length); i++) {
+      const s = spots[mode][i];
+      this.addShardAt(x0 + w * s.fx, GROUND_Y - s.h);
+    }
+    return this;
+  }
+
+  /**
+   * A run of raised slabs over a pit. Each slab starts at the current beat,
+   * optionally after a gap that is crossed before landing on it.
+   */
+  hops(beat: number, items: HopItem[]): number {
+    let cb = beat;
+    let prevH = 0;
+    const startBeat = beat;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const h = it.h ?? 0;
+      const gapBeats = it.gap ?? 0;
+      const mode = it.mode ?? 'single';
+      if (i === 0) {
+        if (h > 0) this.cues.push({ x: this.X(cb) - 64, type: 'jump' });
+      } else if (gapBeats > 0) {
+        const xg = this.X(cb);
+        const wg = gapBeats * this.bpx;
+        const lead = 24 + Math.max(0, h - prevH) * 0.7;
+        this.cues.push({ x: xg - lead, type: 'jump', });
+        if (mode === 'double') this.cues.push({ x: xg + wg * 0.34, type: 'double' });
+        if (mode === 'dash') this.cues.push({ x: xg + Math.min(38, wg * 0.2), type: 'dash' });
+        if (mode === 'doubleDash') {
+          this.cues.push({ x: xg + wg * 0.24, type: 'double' });
+          this.cues.push({ x: xg + wg * 0.55, type: 'dash' });
+        }
+      } else if (h > prevH) {
+        // Adjacent step up: small hop right before the wall.
+        this.cues.push({ x: this.X(cb) - 58, type: 'jump' });
+      }
+      cb += gapBeats;
+      this.addSolid({
+        x: Math.round(this.X(cb)),
+        y: GROUND_Y - h,
+        w: Math.round(it.len * this.bpx),
+        h: SLAB_THICKNESS,
+        kind: 'slab',
+      });
+      cb += it.len;
+      prevH = h;
+    }
+    this.pits.push({ a: startBeat, b: cb });
+    return cb;
+  }
+
+  /**
+   * A pit covered by a breathing (temporary) bridge. Unless an explicit offset
+   * is given, the bridge wakes just before the runner's nominal arrival.
+   */
+  tempGap(
+    beat: number,
+    beats: number,
+    opts: { period?: number; active?: number; offset?: number; shards?: number; xSync?: boolean } = {},
+  ): this {
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    const period = opts.period ?? 6;
+    const active = Math.min(opts.active ?? 4.2, period - 0.4);
+    let temp: TempSpec;
+    if (opts.xSync) {
+      // Generated courses: the bridge wakes as Lumen approaches and stays
+      // solid until the far edge is reached, whatever the dash momentum.
+      temp = { period, active: beats + 1.25, offset: 0, xSyncBeat: beat };
+    } else {
+      let offset = opts.offset;
+      if (offset === undefined) {
+        const arriveBeat = ((x0 - 24 - START_X) / RUN_SPEED) * (this.meta.bpm / 60);
+        // Wake the bridge a quarter beat after the nominal arrival, then keep it
+        // solid through the crossing window.
+        offset = ((-(arriveBeat + 0.25 - Math.min(0.25, 0.15 * active))) % period + period) % period;
+      }
+      temp = { period, active, offset };
+    }
+    this.pit(beat, beats);
+    this.addSolid({
+      x: Math.round(x0),
+      y: GROUND_Y,
+      w: Math.round(w),
+      h: SLAB_THICKNESS,
+      kind: 'souffle',
+      temp,
+    });
+    this.cues.push({ x: x0 - 24, type: 'jump' });
+    for (let i = 0; i < (opts.shards ?? 0); i++) {
+      // The runner lands about 234 px after the take-off cue; put the shard on
+      // the bridge, just after that landing point, so it is always reachable.
+      const sx = Math.min(x0 + w - 22, Math.max(x0 + w * 0.68, x0 + 252));
+      this.addShardAt(sx, GROUND_Y - 34);
+    }
+    return this;
+  }
+
+  /** A chasm kept aloft by an updraft. */
+  updraftGap(beat: number, beats: number, opts: { shards?: number; strength?: number } = {}): this {
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    this.pit(beat, beats);
+    this.updrafts.push({
+      x: Math.round(x0 - 14),
+      y: GROUND_Y - 300,
+      w: Math.round(w + 28),
+      h: 420,
+      strength: opts.strength ?? 2950,
+    });
+    this.cues.push({ x: x0 - 24, type: 'jump' });
+    for (let i = 0; i < (opts.shards ?? 0); i++) {
+      this.addShardAt(x0 + w * 0.5, GROUND_Y - (280 + i * 34));
+    }
+    return this;
+  }
+
+  /** A gravity tide: inside the band, gravity points upward and the ceiling is the floor. */
+  well(beat: number, beats: number, opts: { ceilH?: number; thorns?: number[]; phase?: Phase } = {}): this {
+    const ceilH = opts.ceilH ?? 150;
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    this.gravityZones.push({
+      x: Math.round(x0),
+      y: Math.round(GROUND_Y - ceilH - 500),
+      w: Math.round(w),
+      h: ceilH + 720,
+      dir: -1,
+    });
+    this.addSolid({
+      x: Math.round(x0 - 18),
+      y: Math.round(GROUND_Y - ceilH - 28),
+      w: Math.round(w + 36),
+      h: 28,
+      kind: 'slab',
+    });
+    if (opts.thorns) this.ceilingThorns(beat, ceilH, opts.thorns, { phase: opts.phase });
+    return this;
+  }
+
+  /** A recall flower: touching it launches Lumen upward and restores air abilities. */
+  bloom(beat: number, opts: { dx?: number; power?: number } = {}): this {
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    this.blooms.push({ x: Math.round(xC), y: GROUND_Y - 15, r: 18, power: opts.power ?? BLOOM_POWER });
+    return this;
+  }
+
+  /**
+   * Automatic bounce over a bed of thorns. No jump cue is emitted: the flower
+   * does the work while the runner keeps moving right.
+   */
+  bloomBed(beat: number, count = 2, spacingBeats = 0.48): this {
+    this.bloom(beat);
+    for (let i = 0; i < count; i++) {
+      this.thorn(beat + 0.58 + i * spacingBeats, { jump: false });
+    }
+    return this;
+  }
+
+  // ---------------------------------------------------------------- build
+
+  private floorIntervals(): BeatRange[] {
+    let intervals: BeatRange[] = [{ a: -2, b: this.finishBeat + 5 }];
+    for (const pit of this.pits) {
+      const next: BeatRange[] = [];
+      for (const iv of intervals) {
+        if (pit.b <= iv.a || pit.a >= iv.b) {
+          next.push(iv);
+          continue;
+        }
+        if (pit.a > iv.a) next.push({ a: iv.a, b: pit.a });
+        if (pit.b < iv.b) next.push({ a: pit.b, b: iv.b });
+      }
+      intervals = next;
+    }
+    return intervals.filter((iv) => (iv.b - iv.a) * this.bpx > 2);
+  }
+
+  build(): Level {
+    const floor: Solid[] = this.floorIntervals().map((iv) => ({
+      id: this.nextId++,
+      x: Math.round(this.X(iv.a)),
+      y: GROUND_Y,
+      w: Math.round((iv.b - iv.a) * this.bpx),
+      h: FLOOR_THICKNESS,
+      kind: 'ground' as const,
+    }));
+    const solids = [...floor, ...this.solids].sort((a, b) => a.x - b.x || a.y - b.y);
+    const cues = [...this.cues].sort((a, b) => a.x - b.x);
+    const pureRun = this.meta.lengthBeats * (60 / this.meta.bpm);
+    return {
+      id: this.meta.id,
+      index: this.meta.index,
+      world: this.meta.world,
+      name: this.meta.name,
+      subtitle: this.meta.subtitle,
+      difficulty: this.meta.difficulty,
+      bpm: this.meta.bpm,
+      lengthBeats: this.meta.lengthBeats,
+      parTime: Math.round((pureRun + 3) * 10) / 10,
+      startX: START_X,
+      finishX: this.finishX,
+      groundY: GROUND_Y,
+      beatPx: this.bpx,
+      trackId: this.meta.trackId,
+      mechanics: [...this.meta.mechanics],
+      hints: [...this.hints].sort((a, b) => a.beat - b.beat),
+      solids,
+      hazards: this.hazards,
+      gravityZones: this.gravityZones,
+      updrafts: this.updrafts,
+      blooms: this.blooms,
+      shards: this.shards,
+      checkpoint: this.checkpointSpec,
+      cues,
+      generated: this.meta.generated,
+    };
+  }
+}

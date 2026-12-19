@@ -1,0 +1,602 @@
+// Persistent progression. LocalStorage is the primary store; export/import
+// produces a portable JSON envelope. Every commit function is pure and
+// deterministic, which keeps it easy to test in Node.
+
+import { CAMPAIGN_LEVELS, getLevel } from './levels';
+import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
+import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
+import { Difficulty, GameMode, Level, RunResult, RunState } from './types';
+import { starsFor } from './sim';
+
+export type Medal = 'or' | 'argent' | 'bronze' | 'none';
+
+export const MEDAL_LABEL: Record<Medal, string> = {
+  or: 'Or',
+  argent: 'Argent',
+  bronze: 'Bronze',
+  none: '—',
+};
+
+export const MEDAL_COLOR: Record<Medal, string> = {
+  or: '#ffd36a',
+  argent: '#d7e2f2',
+  bronze: '#e2a276',
+  none: '#7d7b92',
+};
+
+export interface LevelRecord {
+  completed: boolean;
+  bestPercent: number;
+  stars: number;
+  fragmentsMask: number;
+  bestScore: number;
+  bestTime: number | null;
+  bestAccuracy: number;
+  maxCombo: number;
+  completions: number;
+  deaths: number;
+  perfect: boolean;
+}
+
+export interface TimeAttackRecord {
+  bestTime: number;
+  medal: Medal;
+}
+
+export interface DailyRecord {
+  completed: boolean;
+  bestTime: number | null;
+  score: number;
+}
+
+export interface Settings {
+  music: number;
+  sfx: number;
+  shake: boolean;
+  hints: boolean;
+  touch: 'auto' | 'on' | 'off';
+  quality: 'auto' | 'high' | 'low';
+}
+
+export interface SelectedCosmetics {
+  skin: string;
+  trail: string;
+  particles: string;
+  palette: string;
+  victory: string;
+  [key: string]: string;
+}
+
+export interface StatsData {
+  playSeconds: number;
+  jumps: number;
+  dashes: number;
+  deaths: number;
+  maxCombo: number;
+  phases: number;
+  chronoSeconds: number;
+  bounces: number;
+  endlessRuns: number;
+  timeAttackRuns: number;
+  challengeRuns: number;
+  dailyRuns: number;
+}
+
+export interface SaveData {
+  version: 1;
+  createdAt: number;
+  updatedAt: number;
+  levels: Record<string, LevelRecord>;
+  stats: StatsData;
+  achievements: Record<string, number>;
+  cosmeticsUnlocked: string[];
+  selected: SelectedCosmetics;
+  timeAttack: Record<string, TimeAttackRecord>;
+  challenges: Record<string, { completed: boolean; bestTime: number | null }>;
+  daily: Record<string, DailyRecord>;
+  endless: { bestDistance: number; bestScore: number };
+  settings: Settings;
+}
+
+export const SAVE_KEY = 'velum.save.v1';
+
+export function emptyLevelRecord(): LevelRecord {
+  return {
+    completed: false,
+    bestPercent: 0,
+    stars: 0,
+    fragmentsMask: 0,
+    bestScore: 0,
+    bestTime: null,
+    bestAccuracy: 0,
+    maxCombo: 0,
+    completions: 0,
+    deaths: 0,
+    perfect: false,
+  };
+}
+
+export function defaultSave(): SaveData {
+  return {
+    version: 1,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    levels: {},
+    stats: {
+      playSeconds: 0,
+      jumps: 0,
+      dashes: 0,
+      deaths: 0,
+      maxCombo: 0,
+      phases: 0,
+      chronoSeconds: 0,
+      bounces: 0,
+      endlessRuns: 0,
+      timeAttackRuns: 0,
+      challengeRuns: 0,
+      dailyRuns: 0,
+    },
+    achievements: {},
+    cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
+    selected: { skin: 'lumen', trail: 'comete', particles: 'poussiere', palette: 'aube', victory: 'eclosion' },
+    timeAttack: {},
+    challenges: {},
+    daily: {},
+    endless: { bestDistance: 0, bestScore: 0 },
+    settings: {
+      music: 0.65,
+      sfx: 0.8,
+      shake: true,
+      hints: true,
+      touch: 'auto',
+      quality: 'auto',
+    },
+  };
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function num(v: unknown, fallback: number, lo = -Infinity, hi = Infinity): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+}
+
+function bool(v: unknown, fallback: boolean): boolean {
+  return typeof v === 'boolean' ? v : fallback;
+}
+
+const VALID_LEVEL_IDS = new Set(CAMPAIGN_LEVELS.map((l) => l.id));
+const VALID_CHALLENGE_IDS = new Set(CHALLENGES.map((c) => c.id));
+
+/** Validate and merge an unknown object onto a fresh save. */
+export function normalizeSave(raw: unknown): SaveData {
+  const base = defaultSave();
+  if (!isObj(raw)) return base;
+  const src = isObj(raw.data) && raw.app === 'velum' ? raw.data : raw;
+  base.createdAt = num(src.createdAt, base.createdAt, 0);
+  base.updatedAt = num(src.updatedAt, Date.now(), 0);
+
+  if (isObj(src.levels)) {
+    for (const [id, value] of Object.entries(src.levels)) {
+      if (!VALID_LEVEL_IDS.has(id) || !isObj(value)) continue;
+      base.levels[id] = {
+        completed: bool(value.completed, false),
+        bestPercent: num(value.bestPercent, 0, 0, 100),
+        stars: Math.floor(num(value.stars, 0, 0, 3)),
+        fragmentsMask: Math.floor(num(value.fragmentsMask, 0, 0, 7)),
+        bestScore: num(value.bestScore, 0, 0, 10_000_000),
+        bestTime: value.bestTime === null || value.bestTime === undefined ? null : num(value.bestTime, 0, 0.01, 100000),
+        bestAccuracy: num(value.bestAccuracy, 0, 0, 100),
+        maxCombo: Math.floor(num(value.maxCombo, 0, 0, 100000)),
+        completions: Math.floor(num(value.completions, 0, 0, 100000)),
+        deaths: Math.floor(num(value.deaths, 0, 0, 10_000_000)),
+        perfect: bool(value.perfect, false),
+      };
+    }
+  }
+  if (isObj(src.stats)) {
+    const s = src.stats;
+    base.stats = {
+      playSeconds: num(s.playSeconds, 0, 0, 1e9),
+      jumps: Math.floor(num(s.jumps, 0, 0, 1e9)),
+      dashes: Math.floor(num(s.dashes, 0, 0, 1e9)),
+      deaths: Math.floor(num(s.deaths, 0, 0, 1e9)),
+      maxCombo: Math.floor(num(s.maxCombo, 0, 0, 1e6)),
+      phases: Math.floor(num(s.phases, 0, 0, 1e9)),
+      chronoSeconds: num(s.chronoSeconds, 0, 0, 1e9),
+      bounces: Math.floor(num(s.bounces, 0, 0, 1e9)),
+      endlessRuns: Math.floor(num(s.endlessRuns, 0, 0, 1e6)),
+      timeAttackRuns: Math.floor(num(s.timeAttackRuns, 0, 0, 1e6)),
+      challengeRuns: Math.floor(num(s.challengeRuns, 0, 0, 1e6)),
+      dailyRuns: Math.floor(num(s.dailyRuns, 0, 0, 1e6)),
+    };
+  }
+  if (isObj(src.achievements)) {
+    for (const [id, ts] of Object.entries(src.achievements)) {
+      if (ACHIEVEMENT_MAP[id] && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) base.achievements[id] = ts;
+    }
+  }
+  if (Array.isArray(src.cosmeticsUnlocked)) {
+    base.cosmeticsUnlocked = Array.from(new Set(src.cosmeticsUnlocked.filter((x): x is string => typeof x === 'string' && Boolean(COSMETIC_MAP[x]))));
+  }
+  if (isObj(src.selected)) {
+    for (const key of ['skin', 'trail', 'particles', 'palette', 'victory']) {
+      if (typeof src.selected[key] === 'string') base.selected[key] = src.selected[key] as string;
+    }
+  }
+  if (isObj(src.timeAttack)) {
+    for (const [id, value] of Object.entries(src.timeAttack)) {
+      if (!VALID_LEVEL_IDS.has(id) || !isObj(value)) continue;
+      const medal = value.medal;
+      if (typeof value.bestTime === 'number' && Number.isFinite(value.bestTime)) {
+        base.timeAttack[id] = {
+          bestTime: num(value.bestTime, 0, 0.01, 100000),
+          medal: medal === 'or' || medal === 'argent' || medal === 'bronze' ? medal : 'bronze',
+        };
+      }
+    }
+  }
+  if (isObj(src.challenges)) {
+    for (const [id, value] of Object.entries(src.challenges)) {
+      if (!VALID_CHALLENGE_IDS.has(id) || !isObj(value)) continue;
+      base.challenges[id] = {
+        completed: bool(value.completed, false),
+        bestTime: typeof value.bestTime === 'number' ? num(value.bestTime, 0, 0.01, 100000) : null,
+      };
+    }
+  }
+  if (isObj(src.daily)) {
+    for (const [date, value] of Object.entries(src.daily)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isObj(value)) continue;
+      base.daily[date] = {
+        completed: bool(value.completed, false),
+        bestTime: typeof value.bestTime === 'number' ? num(value.bestTime, 0, 0.01, 100000) : null,
+        score: num(value.score, 0, 0, 10_000_000),
+      };
+    }
+  }
+  if (isObj(src.endless)) {
+    base.endless = {
+      bestDistance: Math.floor(num(src.endless.bestDistance, 0, 0, 1e7)),
+      bestScore: Math.floor(num(src.endless.bestScore, 0, 0, 1e8)),
+    };
+  }
+  if (isObj(src.settings)) {
+    const st = src.settings;
+    base.settings = {
+      music: num(st.music, base.settings.music, 0, 1),
+      sfx: num(st.sfx, base.settings.sfx, 0, 1),
+      shake: bool(st.shake, true),
+      hints: bool(st.hints, true),
+      touch: st.touch === 'on' || st.touch === 'off' || st.touch === 'auto' ? st.touch : 'auto',
+      quality: st.quality === 'high' || st.quality === 'low' || st.quality === 'auto' ? st.quality : 'auto',
+    };
+  }
+  // The import may contain unlocked tables that are older than the records.
+  syncUnlocks(base);
+  return base;
+}
+
+export interface KVStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+class MemoryStorage implements KVStorage {
+  private map = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+}
+
+function browserStorage(): KVStorage {
+  try {
+    const ls = window.localStorage;
+    const probe = '__velum_probe__';
+    ls.setItem(probe, '1');
+    ls.removeItem(probe);
+    return ls;
+  } catch {
+    return new MemoryStorage();
+  }
+}
+
+export interface SaveEnvelope {
+  app: 'velum';
+  version: 1;
+  exportedAt: string;
+  data: SaveData;
+}
+
+export class SaveManager {
+  readonly storage: KVStorage;
+  private memoryFallback = false;
+
+  constructor(storage?: KVStorage) {
+    this.storage = storage ?? (typeof window !== 'undefined' ? browserStorage() : new MemoryStorage());
+  }
+
+  load(): SaveData {
+    try {
+      const text = this.storage.getItem(SAVE_KEY);
+      if (!text) return defaultSave();
+      return normalizeSave(JSON.parse(text));
+    } catch {
+      this.memoryFallback = true;
+      return defaultSave();
+    }
+  }
+
+  save(data: SaveData): void {
+    data.updatedAt = Date.now();
+    try {
+      this.storage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch {
+      this.memoryFallback = true;
+    }
+  }
+
+  get isMemoryOnly(): boolean {
+    return this.memoryFallback;
+  }
+
+  reset(): SaveData {
+    try {
+      this.storage.removeItem(SAVE_KEY);
+    } catch {
+      this.memoryFallback = true;
+    }
+    const fresh = defaultSave();
+    this.save(fresh);
+    return fresh;
+  }
+
+  exportString(data: SaveData): string {
+    const env: SaveEnvelope = { app: 'velum', version: 1, exportedAt: new Date().toISOString(), data };
+    return JSON.stringify(env, null, 2);
+  }
+
+  importString(text: string): SaveData {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error('Fichier illisible : ce n’est pas du JSON valide.');
+    }
+    if (!isObj(parsed)) throw new Error('Sauvegarde invalide : objet attendu.');
+    if (parsed.app !== undefined && parsed.app !== 'velum') throw new Error("Ce fichier n'est pas une sauvegarde VELUM.");
+    if (parsed.version !== undefined && parsed.version !== 1) throw new Error('Version de sauvegarde non prise en charge.');
+    const inner = isObj(parsed.data) ? parsed.data : parsed;
+    if (!isObj(inner.settings) && !isObj(inner.levels) && !isObj(inner.stats)) {
+      throw new Error('Sauvegarde incomplète : niveaux, statistiques ou réglages manquants.');
+    }
+    const save = normalizeSave(parsed);
+    this.save(save);
+    return save;
+  }
+}
+
+// ────────────────────────────────────────────────────────────── progression helpers
+
+export function isLevelUnlocked(save: SaveData, index: number): boolean {
+  if (index <= 0) return true;
+  return Boolean(save.levels[CAMPAIGN_LEVELS[index - 1]?.id]?.completed);
+}
+
+export function isLevelRecordUnlocked(save: SaveData, levelId: string): boolean {
+  const index = CAMPAIGN_LEVELS.findIndex((l) => l.id === levelId);
+  return index >= 0 && isLevelUnlocked(save, index);
+}
+
+export function nextLevelIndex(save: SaveData): number {
+  for (let i = 0; i < CAMPAIGN_LEVELS.length; i++) {
+    if (isLevelUnlocked(save, i) && !save.levels[CAMPAIGN_LEVELS[i].id]?.completed) return i;
+  }
+  return CAMPAIGN_LEVELS.length - 1;
+}
+
+export function isChallengeUnlocked(save: SaveData, def: ChallengeDef): boolean {
+  const level = getLevel(def.levelId);
+  if (!level) return false;
+  return isLevelUnlocked(save, level.index) && Boolean(save.levels[level.id]?.completed);
+}
+
+export function timeAttackMedal(time: number, parTime: number): Medal {
+  if (time <= parTime) return 'or';
+  if (time <= parTime * 1.15 + 0.4) return 'argent';
+  return 'bronze';
+}
+
+export function maskFromShards(shards: [boolean, boolean, boolean]): number {
+  return (shards[0] ? 1 : 0) | (shards[1] ? 2 : 0) | (shards[2] ? 4 : 0);
+}
+
+export function displayScore(score: number): string {
+  return Math.round(score).toLocaleString('fr-FR');
+}
+
+export function displayTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '—';
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  const cs = Math.floor((seconds * 100) % 100);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+export function displayDistance(meters: number): string {
+  return `${Math.floor(meters).toLocaleString('fr-FR')} m`;
+}
+
+function addCommonStats(save: SaveData, state: RunState): void {
+  const st = save.stats;
+  st.playSeconds += state.realTime;
+  st.jumps += state.jumps;
+  st.dashes += state.dashes;
+  st.deaths += state.deaths;
+  st.maxCombo = Math.max(st.maxCombo, state.maxCombo);
+  st.phases += state.phaseChanges;
+  st.chronoSeconds += state.chronoSeconds;
+  st.bounces += state.bounces;
+}
+
+export interface CommitOutcome {
+  sync: SyncResult;
+  newRecord: boolean;
+  improved: boolean;
+  starsGained: number;
+  newShards: number;
+}
+
+export function commitCampaign(save: SaveData, level: Level, state: RunState, result: RunResult): CommitOutcome {
+  const prev = save.levels[level.id] ?? emptyLevelRecord();
+  const rec = { ...prev };
+  addCommonStats(save, state);
+  rec.bestPercent = Math.max(prev.bestPercent, Math.min(100, state.bestProgress));
+  rec.maxCombo = Math.max(prev.maxCombo, state.maxCombo);
+  rec.deaths += state.deaths;
+  let starsGained = 0;
+  let newShards = 0;
+  let improved = false;
+  let newRecord = false;
+  if (result.finished) {
+    rec.completed = true;
+    rec.bestPercent = 100;
+    rec.completions += 1;
+    const mask = maskFromShards(result.shards);
+    const freshMask = mask & ~prev.fragmentsMask;
+    newShards = (freshMask & 1 ? 1 : 0) + (freshMask & 2 ? 1 : 0) + (freshMask & 4 ? 1 : 0);
+    rec.fragmentsMask = prev.fragmentsMask | mask;
+    const newStars = Math.max(prev.stars, result.stars);
+    rec.stars = newStars;
+    starsGained = newStars - prev.stars;
+    rec.perfect = prev.perfect || result.perfect;
+    if (result.score > prev.bestScore) {
+      rec.bestScore = result.score;
+      improved = true;
+      newRecord = true;
+    }
+    if (prev.bestTime === null || result.time < prev.bestTime) {
+      if (prev.bestTime !== null) newRecord = true;
+      rec.bestTime = Math.round(result.time * 100) / 100;
+    }
+    rec.bestAccuracy = Math.max(prev.bestAccuracy, result.accuracy);
+  }
+  save.levels[level.id] = rec;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord, improved, starsGained, newShards };
+}
+
+export function commitTimeAttack(
+  save: SaveData,
+  level: Level,
+  state: RunState,
+  result: RunResult,
+): CommitOutcome & { medal: Medal; time: number; beatRecord: boolean } {
+  addCommonStats(save, state);
+  save.stats.timeAttackRuns += 1;
+  const prev = save.timeAttack[level.id];
+  const medal = result.finished ? timeAttackMedal(result.time, level.parTime) : 'none';
+  let beatRecord = false;
+  if (result.finished) {
+    if (!prev || result.time < prev.bestTime) {
+      save.timeAttack[level.id] = { bestTime: Math.round(result.time * 100) / 100, medal };
+      beatRecord = true;
+    } else if (medal !== 'none' && timeAttackRank(medal) > timeAttackRank(prev.medal)) {
+      save.timeAttack[level.id] = { ...prev, medal };
+    }
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: beatRecord, improved: beatRecord, starsGained: 0, newShards: 0, medal, time: result.time, beatRecord };
+}
+
+function timeAttackRank(m: Medal): number {
+  return m === 'or' ? 3 : m === 'argent' ? 2 : m === 'bronze' ? 1 : 0;
+}
+
+export function commitChallenge(
+  save: SaveData,
+  def: ChallengeDef,
+  state: RunState,
+  result: RunResult,
+): CommitOutcome & { completed: boolean } {
+  addCommonStats(save, state);
+  save.stats.challengeRuns += 1;
+  const prev = save.challenges[def.id] ?? { completed: false, bestTime: null };
+  let improved = false;
+  if (result.finished) {
+    const bestTime = prev.bestTime === null ? Math.round(result.time * 100) / 100 : Math.min(prev.bestTime, Math.round(result.time * 100) / 100);
+    improved = !prev.completed || bestTime < (prev.bestTime ?? Infinity);
+    save.challenges[def.id] = { completed: true, bestTime };
+  } else {
+    save.challenges[def.id] = prev;
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: result.finished && !prev.completed, improved, starsGained: 0, newShards: 0, completed: Boolean(result.finished) };
+}
+
+export function commitDaily(save: SaveData, dateKey: string, state: RunState, result: RunResult): CommitOutcome & { completed: boolean } {
+  addCommonStats(save, state);
+  save.stats.dailyRuns += 1;
+  const prev = save.daily[dateKey];
+  let improved = false;
+  if (result.finished) {
+    const bestTime = prev?.bestTime === null || prev?.bestTime === undefined ? Math.round(result.time * 100) / 100 : Math.min(prev.bestTime, Math.round(result.time * 100) / 100);
+    improved = !prev?.completed || result.score > (prev?.score ?? 0);
+    save.daily[dateKey] = { completed: true, bestTime, score: Math.max(prev?.score ?? 0, result.score) };
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: result.finished && !prev?.completed, improved, starsGained: 0, newShards: 0, completed: Boolean(result.finished) };
+}
+
+export function endlessScoreFor(state: RunState, result: RunResult): { distance: number; score: number; tier: number } {
+  const distance = Math.max(0, Math.floor((Math.max(state.player.x, state.bestProgress > 0 ? state.level.startX + (state.bestProgress / 100) * (state.level.finishX - state.level.startX) : 0) - state.level.startX) / 10));
+  const tier = endlessTier(state.beat);
+  const score = Math.floor(distance + result.shardCount * 150 + tier * 200 + state.maxCombo * 10 + (state.finished ? 1000 : 0));
+  return { distance, score, tier };
+}
+
+export function commitEndless(save: SaveData, state: RunState, result: RunResult): CommitOutcome & { distance: number; score: number; tier: number } {
+  addCommonStats(save, state);
+  save.stats.endlessRuns += 1;
+  const { distance, score, tier } = endlessScoreFor(state, result);
+  const newRecord = distance > save.endless.bestDistance;
+  save.endless.bestDistance = Math.max(save.endless.bestDistance, distance);
+  save.endless.bestScore = Math.max(save.endless.bestScore, score);
+  const sync = syncUnlocks(save);
+  return { sync, newRecord, improved: newRecord, starsGained: 0, newShards: 0, distance, score, tier };
+}
+
+export function allLevelStars(save: SaveData): number {
+  return CAMPAIGN_LEVELS.reduce((sum, l) => sum + (save.levels[l.id]?.stars ?? 0), 0);
+}
+
+export function allLevelFragments(save: SaveData): number {
+  return CAMPAIGN_LEVELS.reduce((sum, l) => {
+    const m = save.levels[l.id]?.fragmentsMask ?? 0;
+    return sum + (m & 1 ? 1 : 0) + (m & 2 ? 1 : 0) + (m & 4 ? 1 : 0);
+  }, 0);
+}
+
+export function campaignSummary(save: SaveData) {
+  return makeContext(save);
+}
+
+export const STAR_MAX = CAMPAIGN_LEVELS.length * 3;
+
+export function ensureStarsFor(result: RunResult, state: RunState): number {
+  return starsFor(state, 'campaign') || result.stars;
+}
+
+export { ENDLESS_TIER_ACCENTS };

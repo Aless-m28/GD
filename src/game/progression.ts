@@ -1,0 +1,281 @@
+// Achievements, cosmetics and derived progress. Everything here is earned by
+// playing: there is no currency and nothing to buy.
+
+import { CAMPAIGN_LEVELS } from './levels';
+import { CHALLENGES, dateKeyUTC } from './modes';
+import type { SaveData } from './save';
+import { DIFFICULTIES, Difficulty } from './types';
+
+export type CosmeticCategory = 'skin' | 'trail' | 'particles' | 'palette' | 'victory';
+
+export const CATEGORY_LABEL: Record<CosmeticCategory, string> = {
+  skin: 'Apparences',
+  trail: 'Traînées',
+  particles: 'Particules',
+  palette: 'Couleurs',
+  victory: 'Victoires',
+};
+
+export const CATEGORY_ICON: Record<CosmeticCategory, string> = {
+  skin: 'spark',
+  trail: 'wing',
+  particles: 'moon',
+  palette: 'sun',
+  victory: 'crown',
+};
+
+export interface ProgressContext {
+  save: SaveData;
+  completed: number;
+  stars: number;
+  fragments: number;
+  perfects: number;
+  worldCompleted: [boolean, boolean, boolean, boolean, boolean];
+  worldCounts: [number, number, number, number, number];
+  worldTotals: [number, number, number, number, number];
+  difficultyCompleted: Record<Difficulty, number>;
+  allCompleted: boolean;
+  bestEndless: number;
+  bestEndlessScore: number;
+  challengesCompleted: number;
+  dailyCompleted: number;
+  dailyStreak: number;
+  timeAttackRecords: number;
+  timeAttackGold: number;
+  levelsWithAccuracy90: number;
+  totalScore: number;
+}
+
+const WORLD_SIZE = [4, 4, 4, 4, 5];
+
+export function dailyStreakFrom(save: SaveData, today: string = dateKeyUTC()): number {
+  let streak = 0;
+  const cursor = new Date(`${today}T00:00:00Z`);
+  // Today counts if done; otherwise start counting from yesterday.
+  if (!save.daily[today]?.completed) cursor.setUTCDate(cursor.getUTCDate() - 1);
+  for (let i = 0; i < 400; i++) {
+    const key = dateKeyUTC(cursor);
+    if (save.daily[key]?.completed) {
+      streak++;
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+    } else break;
+  }
+  return streak;
+}
+
+export function makeContext(save: SaveData): ProgressContext {
+  const worldCounts: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+  const worldCompleted: [boolean, boolean, boolean, boolean, boolean] = [false, false, false, false, false];
+  const difficultyCompleted: Record<Difficulty, number> = { Easy: 0, Normal: 0, Hard: 0, Expert: 0, Master: 0 };
+  let completed = 0;
+  let stars = 0;
+  let fragments = 0;
+  let perfects = 0;
+  let levelsWithAccuracy90 = 0;
+  let totalScore = 0;
+  for (const level of CAMPAIGN_LEVELS) {
+    const rec = save.levels[level.id];
+    if (!rec) continue;
+    stars += rec.stars ?? 0;
+    fragments += popcount(rec.fragmentsMask ?? 0);
+    totalScore += rec.bestScore ?? 0;
+    if (rec.bestAccuracy >= 90) levelsWithAccuracy90++;
+    if (rec.perfect) perfects++;
+    if (rec.completed) {
+      completed++;
+      worldCounts[level.world]++;
+      difficultyCompleted[level.difficulty]++;
+    }
+  }
+  for (let w = 0; w < 5; w++) worldCompleted[w] = worldCounts[w] >= WORLD_SIZE[w];
+  const challengesCompleted = CHALLENGES.filter((c) => save.challenges[c.id]?.completed).length;
+  const dailyCompleted = Object.values(save.daily).filter((d) => d.completed).length;
+  const timeAttackRecords = Object.keys(save.timeAttack ?? {}).length;
+  const timeAttackGold = Object.values(save.timeAttack ?? {}).filter((r) => r.medal === 'or').length;
+  return {
+    save,
+    completed,
+    stars,
+    fragments,
+    perfects,
+    worldCompleted,
+    worldCounts,
+    worldTotals: [...WORLD_SIZE] as [number, number, number, number, number],
+    difficultyCompleted,
+    allCompleted: completed >= CAMPAIGN_LEVELS.length,
+    bestEndless: save.endless.bestDistance,
+    bestEndlessScore: save.endless.bestScore,
+    challengesCompleted,
+    dailyCompleted,
+    dailyStreak: dailyStreakFrom(save),
+    timeAttackRecords,
+    timeAttackGold,
+    levelsWithAccuracy90,
+    totalScore,
+  };
+}
+
+export function popcount(n: number): number {
+  let c = 0;
+  for (let i = 0; i < 3; i++) if (n & (1 << i)) c++;
+  return c;
+}
+
+// ────────────────────────────────────────────────────────────── Achievements
+
+export interface AchievementDef {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  target: number;
+  unit: string;
+  value: (ctx: ProgressContext) => number;
+}
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: 'first_steps', name: 'Premier Souffle', description: 'Terminer un niveau de la campagne.', icon: 'spark', target: 1, unit: 'niveau', value: (c) => c.completed },
+  { id: 'world_dawn', name: 'Les Aubes', description: "Terminer les 4 niveaux de L'Atelier des Aubes.", icon: 'sun', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[0] },
+  { id: 'world_tide', name: 'Jardin Secret', description: 'Terminer les 4 niveaux du Jardin des Marées.', icon: 'flower', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[1] },
+  { id: 'world_echo', name: "Lecteur d'Échos", description: 'Terminer les 4 niveaux de la Bibliothèque des Échos.', icon: 'book', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[2] },
+  { id: 'world_glass', name: "Briseur d'Horloge", description: "Terminer les 4 niveaux de L'Horloge de Verre.", icon: 'clock', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[3] },
+  { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
+  { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 21 niveaux de la campagne.', icon: 'infinity', target: 21, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
+  { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
+  { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
+  { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 63 fragments d'aurore de la campagne.", icon: 'shard', target: 63, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 63 étoiles de la campagne.', icon: 'crown', target: 63, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
+  { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
+  { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
+  { id: 'chrono_five', name: 'Sprinteur', description: 'Établir un record en Contre-la-montre sur 5 niveaux.', icon: 'hourglass', target: 5, unit: 'records', value: (c) => c.timeAttackRecords },
+  { id: 'gold_three', name: 'Éclair', description: 'Décrocher 3 médailles d’or en Contre-la-montre.', icon: 'medal', target: 3, unit: 'médailles', value: (c) => c.timeAttackGold },
+  { id: 'trial_three', name: 'Funambule', description: 'Réussir 3 défis du Veilleur.', icon: 'flame', target: 3, unit: 'défis', value: (c) => c.challengesCompleted },
+  { id: 'trial_all', name: 'Maître des Contraintes', description: 'Réussir les 8 défis du Veilleur.', icon: 'flame', target: 8, unit: 'défis', value: (c) => c.challengesCompleted },
+  { id: 'endless_1000', name: 'Au-delà', description: 'Parcourir 1 000 mètres en Mode Endless.', icon: 'infinity', target: 1000, unit: 'm', value: (c) => c.bestEndless },
+  { id: 'endless_2500', name: 'Sans Fin', description: 'Parcourir 2 500 mètres en Mode Endless.', icon: 'infinity', target: 2500, unit: 'm', value: (c) => c.bestEndless },
+  { id: 'daily_one', name: 'Rituel', description: 'Réussir un Défi du jour.', icon: 'moon', target: 1, unit: 'jour', value: (c) => c.dailyCompleted },
+  { id: 'daily_five', name: 'Assidu', description: 'Réussir 5 Défis du jour.', icon: 'moon', target: 5, unit: 'jours', value: (c) => c.dailyCompleted },
+  { id: 'phoenix', name: 'Phénix', description: 'Renaître de 50 chutes toutes modes confondus.', icon: 'feather', target: 50, unit: 'chutes', value: (c) => c.save.stats.deaths },
+  { id: 'voyager', name: 'Grand Voyageur', description: 'Cumuler 15 minutes de jeu.', icon: 'compass', target: 900, unit: 'secondes', value: (c) => Math.floor(c.save.stats.playSeconds) },
+];
+
+export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
+  const value = Math.min(def.target, Math.max(0, def.value(ctx)));
+  return { value, target: def.target, done: value >= def.target };
+}
+
+// ────────────────────────────────────────────────────────────── Cosmetics
+
+export interface CosmeticDef {
+  id: string;
+  category: CosmeticCategory;
+  name: string;
+  description: string;
+  requirement: string;
+  preview: string[];
+  unlocked: (ctx: ProgressContext) => boolean;
+}
+
+export const COSMETICS: CosmeticDef[] = [
+  // Skins
+  { id: 'lumen', category: 'skin', name: 'Lumen', description: 'Le veilleur des seuils, tel qu’il s’éveille.', requirement: 'Toujours disponible', preview: ['#fff0d2', '#ffaf68', '#ff7e8f'], unlocked: () => true },
+  { id: 'aurore', category: 'skin', name: 'Aurore', description: 'Une peau de pêche et d’or pour les premiers pas.', requirement: "Terminer L'Atelier des Aubes", preview: ['#ffe4c4', '#ff9c6b', '#ffd27a'], unlocked: (c) => c.worldCompleted[0] },
+  { id: 'sylve', category: 'skin', name: 'Sylve', description: 'La sève des lotus et la lumière des lucioles.', requirement: 'Terminer Le Jardin des Marées', preview: ['#e9fff4', '#39d6b0', '#b8ffde'], unlocked: (c) => c.worldCompleted[1] },
+  { id: 'encre', category: 'skin', name: 'Encre', description: 'Un corps d’encre vive, bordé d’or.', requirement: 'Terminer La Bibliothèque des Échos', preview: ['#2b1b56', '#b99cff', '#ffc978'], unlocked: (c) => c.worldCompleted[2] },
+  { id: 'prisme', category: 'skin', name: 'Prisme', description: 'Le verre de l’Horloge, taillé en mille feux.', requirement: "Terminer L'Horloge de Verre", preview: ['#dff5ff', '#52c8ff', '#ff8fd0'], unlocked: (c) => c.worldCompleted[3] },
+  { id: 'zenith', category: 'skin', name: 'Zénith', description: 'Une écorce d’obsidienne et un cœur de soleil noir.', requirement: 'Terminer Le Cœur du Zénith', preview: ['#1d1524', '#ffb03a', '#ff6a4d'], unlocked: (c) => c.worldCompleted[4] },
+  { id: 'chroniqueur', category: 'skin', name: 'Chroniqueur', description: 'La livrée de celles et ceux qui ont plié tous les défis.', requirement: 'Réussir 3 défis du Veilleur', preview: ['#2f2a5c', '#ffcf7a', '#f7f1ff'], unlocked: (c) => c.challengesCompleted >= 3 },
+  { id: 'veilleur', category: 'skin', name: 'Veilleur', description: 'Une constellation vivante pour ceux qui ne s’arrêtent jamais.', requirement: 'Parcourir 2 000 m en Endless', preview: ['#15113a', '#a6ecff', '#ff9ad5'], unlocked: (c) => c.bestEndless >= 2000 },
+
+  // Trails
+  { id: 'comete', category: 'trail', name: 'Comète', description: 'Le ruban naturel de Lumen.', requirement: 'Toujours disponible', preview: ['#ffd9a0', '#ff8a6b'], unlocked: () => true },
+  { id: 'soie', category: 'trail', name: 'Soie', description: 'Un fil de soie dorée qui flotte derrière chaque saut.', requirement: 'Obtenir 10 étoiles', preview: ['#fff2c4', '#e6b25c'], unlocked: (c) => c.stars >= 10 },
+  { id: 'or', category: 'trail', name: 'Pluie d’Or', description: 'Des paillettes d’or fondu à chaque battement.', requirement: 'Obtenir 40 étoiles', preview: ['#ffe27a', '#ffae36'], unlocked: (c) => c.stars >= 40 },
+  { id: 'givre', category: 'trail', name: 'Givre', description: 'Un sillage de cristaux froids qui éclate en poussière de verre.', requirement: "Terminer L'Horloge de Verre", preview: ['#e6f9ff', '#6fdcff'], unlocked: (c) => c.worldCompleted[3] },
+  { id: 'constellation', category: 'trail', name: 'Constellation', description: 'Le rêve entier tissé en une traînée d’étoiles.', requirement: 'Terminer les 21 niveaux', preview: ['#ffffff', '#b99cff', '#7ee8ff'], unlocked: (c) => c.allCompleted },
+
+  // Particles
+  { id: 'poussiere', category: 'particles', name: 'Poussière d’Aube', description: 'Les minuscules étincelles du sillage.', requirement: 'Toujours disponible', preview: ['#ffe8bd', '#ffb37a'], unlocked: () => true },
+  { id: 'lucioles', category: 'particles', name: 'Lucioles', description: 'Des lanternes vivantes qui accompagnent chacun de tes pas.', requirement: "Cueillir 15 fragments d'aurore", preview: ['#d8ffa8', '#ffe37e'], unlocked: (c) => c.fragments >= 15 },
+  { id: 'cristaux', category: 'particles', name: 'Cristaux', description: 'Des éclats de verre qui chantent en tombant.', requirement: "Cueillir 30 fragments d'aurore", preview: ['#d6f5ff', '#9bd7ff', '#ff9dd6'], unlocked: (c) => c.fragments >= 30 },
+  { id: 'braises', category: 'particles', name: 'Braises', description: 'Des étincelles de soleil noir qui dansent autour de Lumen.', requirement: 'Terminer les 4 niveaux Expert', preview: ['#ffb347', '#ff5a3c'], unlocked: (c) => c.difficultyCompleted.Expert >= 4 },
+
+  // Palettes
+  { id: 'aube', category: 'palette', name: 'Aube', description: 'La palette d’origine : pêche, or et rose tendre.', requirement: 'Toujours disponible', preview: ['#ffbe78', '#ff7e8f', '#fff0d2'], unlocked: () => true },
+  { id: 'maree', category: 'palette', name: 'Marée', description: 'Le turquoise profond et l’écume des jardins noyés.', requirement: 'Terminer Le Jardin des Marées', preview: ['#7df0c8', '#1d7a78', '#ffd67a'], unlocked: (c) => c.worldCompleted[1] },
+  { id: 'glyphe', category: 'palette', name: 'Glyphe', description: 'L’encre violette et les caractères d’or de la Bibliothèque.', requirement: 'Terminer La Bibliothèque des Échos', preview: ['#b99cff', '#ffc978', '#2b1b56'], unlocked: (c) => c.worldCompleted[2] },
+  { id: 'verre', category: 'palette', name: 'Verre', description: 'Le cyan glacé et le rose des aiguilles de l’Horloge.', requirement: "Terminer L'Horloge de Verre", preview: ['#7ee8ff', '#ff90c8', '#dcefff'], unlocked: (c) => c.worldCompleted[3] },
+  { id: 'eclipse', category: 'palette', name: 'Éclipse', description: 'L’or fondu et la cendre rouge du Zénith.', requirement: 'Terminer Le Cœur du Zénith', preview: ['#ffc65c', '#ff6a4d', '#1b1124'], unlocked: (c) => c.worldCompleted[4] },
+
+  // Victory animations
+  { id: 'eclosion', category: 'victory', name: 'Éclosion', description: 'Des pétales de lumière s’ouvrent autour du seuil franchi.', requirement: 'Toujours disponible', preview: ['#fff0d2', '#ffbe78'], unlocked: () => true },
+  { id: 'victoire_constellation', category: 'victory', name: 'Constellation', description: 'Les étoiles du rêve se relient en une figure éphémère.', requirement: 'Terminer La Bibliothèque des Échos', preview: ['#b99cff', '#ffe6b8'], unlocked: (c) => c.worldCompleted[2] },
+  { id: 'maree_victoire', category: 'victory', name: 'Marée', description: 'Des vagues de lumière montent et redescendent en cadence.', requirement: 'Établir 3 records en Contre-la-montre', preview: ['#7df0c8', '#ffe7a0'], unlocked: (c) => c.timeAttackRecords >= 3 },
+  { id: 'apotheose', category: 'victory', name: 'Apothéose', description: 'Un soleil noir explose en plumes d’or : la récompense des Maîtres.', requirement: 'Réussir les 8 défis du Veilleur', preview: ['#ffc65c', '#ff6a4d', '#fff6dc'], unlocked: (c) => c.challengesCompleted >= 8 },
+];
+
+export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));
+export const ACHIEVEMENT_MAP: Record<string, AchievementDef> = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a]));
+
+export function cosmeticsByCategory(category: CosmeticCategory): CosmeticDef[] {
+  return COSMETICS.filter((c) => c.category === category);
+}
+
+export interface SyncResult {
+  newAchievements: string[];
+  newCosmetics: string[];
+}
+
+/**
+ * Reconcile unlock tables with the current save. Returns the ids that became
+ * unlocked during this call. Also validates the selected cosmetics.
+ */
+export function syncUnlocks(save: SaveData, now = Date.now()): SyncResult {
+  const ctx = makeContext(save);
+  const newAchievements: string[] = [];
+  const newCosmetics: string[] = [];
+  if (!save.achievements) save.achievements = {};
+  for (const def of ACHIEVEMENTS) {
+    if (achievementProgress(def, ctx).done && save.achievements[def.id] === undefined) {
+      save.achievements[def.id] = now;
+      newAchievements.push(def.id);
+    }
+  }
+  if (!Array.isArray(save.cosmeticsUnlocked)) save.cosmeticsUnlocked = [];
+  // Unlock tables are always reconciled from the actual records: an imported
+  // save cannot keep a cosmetic that its progress has not earned.
+  const earned = new Set<string>();
+  for (const def of COSMETICS) {
+    if (def.unlocked(ctx)) {
+      earned.add(def.id);
+      if (!save.cosmeticsUnlocked.includes(def.id)) {
+        save.cosmeticsUnlocked.push(def.id);
+        newCosmetics.push(def.id);
+      }
+    }
+  }
+  save.cosmeticsUnlocked = save.cosmeticsUnlocked.filter((id) => earned.has(id));
+  // Defaults are always selectable; invalid or locked selections fall back.
+  for (const cat of Object.keys(CATEGORY_LABEL) as CosmeticCategory[]) {
+    const current = COSMETIC_MAP[save.selected[cat]];
+    if (!current || current.category !== cat || !current.unlocked(ctx)) {
+      save.selected[cat] = COSMETICS.find((c) => c.category === cat && c.unlocked(ctx))!.id;
+    }
+  }
+  return { newAchievements, newCosmetics };
+}
+
+export function isCosmeticUnlocked(save: SaveData, id: string): boolean {
+  const def = COSMETIC_MAP[id];
+  if (!def) return false;
+  return def.unlocked(makeContext(save));
+}
+
+export { DIFFICULTIES };

@@ -1,0 +1,2327 @@
+// VELUM application shell: screens, HUD, input routing, audio and persistence.
+
+import { AudioEngine, SfxName } from '../audio/AudioEngine';
+import { trackFor } from '../audio/tracks';
+import { InputManager } from '../game/input';
+import { CAMPAIGN_LEVELS, getLevel, levelByIndex } from '../game/levels';
+import {
+  CHALLENGES,
+  ChallengeDef,
+  ENDLESS_TIER_ACCENTS,
+  MODIFIER_LABEL,
+  TIER_NAMES,
+  buildDaily,
+  buildEndless,
+  challengeLevel,
+  dailyModifier,
+  dailySeed,
+  dateKeyUTC,
+  endlessTier,
+} from '../game/modes';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_MAP,
+  CATEGORY_ICON,
+  CATEGORY_LABEL,
+  COSMETICS,
+  COSMETIC_MAP,
+  CosmeticCategory,
+  dailyStreakFrom,
+  makeContext,
+  SyncResult,
+  cosmeticsByCategory,
+} from '../game/progression';
+import { RenderLook, Renderer, lookFromSelected } from '../game/renderer';
+import {
+  MEDAL_COLOR,
+  MEDAL_LABEL,
+  Medal,
+  STAR_MAX,
+  SaveData,
+  SaveManager,
+  allLevelFragments,
+  allLevelStars,
+  commitCampaign,
+  commitChallenge,
+  commitDaily,
+  commitEndless,
+  commitTimeAttack,
+  displayDistance,
+  displayScore,
+  displayTime,
+  isChallengeUnlocked,
+  isLevelUnlocked,
+  nextLevelIndex,
+  timeAttackMedal,
+} from '../game/save';
+import {
+  canUseChrono,
+  canUseDash,
+  canUsePhase,
+  computeResult,
+  createRun,
+  drainEvents,
+  hasModifier,
+  isRunOver,
+  setPracticeCheckpoint,
+  stepRun,
+} from '../game/sim';
+import {
+  DIFF_COLOR,
+  Difficulty,
+  DIFFICULTIES,
+  EndlessModifier,
+  GameMode,
+  Hint,
+  Level,
+  MECHANIC_LABEL,
+  RunResult,
+  RunState,
+  TICK,
+} from '../game/types';
+import { WORLDS, themeForWorld } from '../game/worlds';
+import { icon } from './icons';
+import { drawVictory } from './victory';
+
+type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
+type ModesTab = 'daily' | 'endless' | 'timeattack' | 'challenge';
+
+interface RetrySpec {
+  mode: GameMode;
+  levelId?: string;
+  challengeId?: string;
+}
+
+interface NextSpec {
+  label: string;
+  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge';
+  id?: string;
+  tab?: ModesTab;
+}
+
+interface ResultCell {
+  label: string;
+  value: string;
+  hint?: string;
+}
+
+interface ResultView {
+  mode: GameMode;
+  finished: boolean;
+  title: string;
+  kicker: string;
+  levelName: string;
+  levelSubtitle: string;
+  worldId: number;
+  difficulty: Difficulty;
+  badgeMain: string;
+  badgeSub: string;
+  badgeColor: string;
+  cells: ResultCell[];
+  note: string;
+  rewards: string[];
+  rewardIcons: string[];
+  stars: number;
+  retry: RetrySpec;
+  next: NextSpec;
+}
+
+interface Session {
+  mode: GameMode;
+  state: RunState;
+  level: Level;
+  look: RenderLook;
+  challenge?: ChallengeDef;
+  dailyKey?: string;
+  dailyModifier?: EndlessModifier;
+  retry: RetrySpec;
+  trackId: string;
+  paused: boolean;
+  ending: 'none' | 'finish' | 'lost' | 'failed';
+  endingTimer: number;
+  acc: number;
+  hintIndex: number;
+  endlessSeed?: number;
+  endlessTarget?: number;
+  eyebrow: string;
+  hudTitle: string;
+}
+
+interface HudRefs {
+  fill: HTMLElement;
+  pct: HTMLElement;
+  time: HTMLElement;
+  shards: HTMLElement[];
+  combo: HTMLElement | null;
+  chronoFill: HTMLElement | null;
+  chronoPill: HTMLElement | null;
+  phaseText: HTMLElement | null;
+  phasePill: HTMLElement | null;
+  hint: HTMLElement | null;
+  hintKeys: HTMLElement | null;
+  hintText: HTMLElement | null;
+  lives: HTMLElement | null;
+  tier: HTMLElement | null;
+  limit: HTMLElement | null;
+  cpNote: HTMLElement | null;
+  slowBtn: HTMLElement | null;
+  pauseOverlay: HTMLElement;
+}
+
+const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown'];
+const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4 };
+
+const MODIFIER_HELP: Record<string, string> = {
+  none: 'Aucune contrainte : le rêve tel quel.',
+  noChrono: 'La Chronostase est scellée. Seul ton sens du rythme ralentit le monde.',
+  noLeft: 'Interdiction de reculer : Lumen avance toujours.',
+  noHud: "Les indicateurs s'effacent ; la musique seule te guide.",
+  fragmentsRequired: "Les trois fragments d'aurore sont exigés pour ouvrir le seuil.",
+  noCheckpoint: "Aucune ancre : chaque chute ramène au début.",
+};
+
+const SFX_BY_EVENT: Record<string, SfxName> = {
+  jump: 'jump',
+  double: 'double',
+  dash: 'dash',
+  land: 'land',
+  shard: 'shard',
+  death: 'death',
+  gravityUp: 'gravityUp',
+  gravityDown: 'gravityDown',
+  phase1: 'phase',
+  phase0: 'phase',
+  phaseBlocked: 'phaseBlocked',
+  checkpoint: 'checkpoint',
+  bloom: 'bloom',
+  finish: 'finish',
+  missingShards: 'miss',
+};
+
+function esc(v: string): string {
+  return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function diffBadge(d: Difficulty): string {
+  return `<span class="diff" style="--dc:${DIFF_COLOR[d]}">${d}</span>`;
+}
+
+function starsHtml(n: number, size = 13): string {
+  let out = '';
+  for (let i = 0; i < 3; i++) out += `<span class="star ${i < n ? 'on' : ''}">${icon('star', size)}</span>`;
+  return `<span class="stars-row" aria-label="${n} étoile${n > 1 ? 's' : ''} sur 3">${out}</span>`;
+}
+
+function shardsHtml(shards: [boolean, boolean, boolean] | boolean[], size = 14): string {
+  let out = '';
+  for (let i = 0; i < 3; i++) out += `<span class="shard-pip ${shards[i] ? 'on' : ''}">${icon('shard', size)}</span>`;
+  return `<span class="shards-row" aria-label="${shards.filter(Boolean).length} fragment(s) sur 3">${out}</span>`;
+}
+
+function maskShards(mask: number): [boolean, boolean, boolean] {
+  return [Boolean(mask & 1), Boolean(mask & 2), Boolean(mask & 4)];
+}
+
+function mechChips(mechanics: string[], max = 9): string {
+  const shown = mechanics.slice(0, max).map((m) => `<span class="chip mini">${MECHANIC_LABEL[m as keyof typeof MECHANIC_LABEL] ?? m}</span>`).join('');
+  const more = mechanics.length > max ? `<span class="chip mini">+${mechanics.length - max}</span>` : '';
+  return `<span class="chips-row">${shown}${more}</span>`;
+}
+
+function formatFrDate(key: string): string {
+  const d = new Date(`${key}T12:00:00Z`);
+  try {
+    return new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(d);
+  } catch {
+    return key;
+  }
+}
+
+function playTimeLabel(seconds: number): string {
+  const s = Math.floor(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h} h ${String(m).padStart(2, '0')} min`;
+  if (m > 0) return `${m} min ${String(s % 60).padStart(2, '0')} s`;
+  return `${s} s`;
+}
+
+function medalChip(medal: Medal): string {
+  if (medal === 'none') return '';
+  return `<span class="medal-chip" style="--mc:${MEDAL_COLOR[medal]}">${icon('medal', 13)} ${MEDAL_LABEL[medal]}</span>`;
+}
+
+class VelumApp {
+  private save: SaveData;
+  private saveManager = new SaveManager();
+  private audio = new AudioEngine();
+  private renderer: Renderer;
+  private input: InputManager;
+  private ui: HTMLElement;
+  private toastRoot: HTMLElement;
+  private modalRoot: HTMLElement;
+  private screen: Screen = 'home';
+  private modalOpen = false;
+  private lastRenderedScreen: Screen | null = null;
+  private look: RenderLook;
+  private session: Session | null = null;
+  private hud: HudRefs | null = null;
+  private result: ResultView | null = null;
+  private selectedWorld = 0;
+  private modesTab: ModesTab = 'daily';
+  private levelFilter: 'all' | Difficulty = 'all';
+  private practiceId = 'l01';
+  private cosmeticCat: CosmeticCategory = 'skin';
+  private lastTs = 0;
+
+  constructor() {
+    this.save = this.saveManager.load();
+    const stage = document.getElementById('stage') as HTMLCanvasElement;
+    this.renderer = new Renderer(stage);
+    this.look = lookFromSelected(this.save.selected);
+    this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
+    this.applyQuality();
+
+    const next = levelByIndex(nextLevelIndex(this.save));
+    this.selectedWorld = next.world;
+    this.practiceId = next.id;
+
+    this.ui = document.getElementById('ui') as HTMLElement;
+    this.toastRoot = document.createElement('div');
+    this.toastRoot.id = 'toasts';
+    this.toastRoot.setAttribute('aria-live', 'polite');
+    this.modalRoot = document.createElement('div');
+    this.modalRoot.id = 'modal-root';
+    document.getElementById('app')!.appendChild(this.toastRoot);
+    document.getElementById('app')!.appendChild(this.modalRoot);
+
+    this.input = new InputManager({
+      onPause: () => this.onPauseKey(),
+      onCheckpoint: () => this.onCheckpointKey(),
+      onRestart: () => this.onRestartKey(),
+    });
+    this.bindEvents();
+
+    // If the save contains progress made before newer unlocks existed.
+    this.save = this.reconcileSave();
+
+    // Test hook, stripped from production builds (import.meta.env.DEV is false there).
+    if (import.meta.env.DEV) {
+      (window as unknown as { __velum?: VelumApp }).__velum = this;
+    }
+
+    this.go('home');
+    requestAnimationFrame((ts) => {
+      this.lastTs = ts;
+      requestAnimationFrame(this.frame);
+    });
+  }
+
+  private reconcileSave(): SaveData {
+    try {
+      const res = this.saveManager.importString(this.saveManager.exportString(this.save));
+      return res;
+    } catch {
+      return this.save;
+    }
+  }
+
+  private applyQuality(): void {
+    const q = this.save.settings.quality;
+    let low = q === 'low';
+    if (q === 'auto') {
+      const cores = navigator.hardwareConcurrency ?? 4;
+      const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+      low = cores <= 2 && mem <= 2;
+    }
+    this.renderer.setReducedFx(low);
+  }
+
+  // ─────────────────────────────────────────────────────────── events
+
+  private bindEvents(): void {
+    document.addEventListener('click', (e) => {
+      const el = (e.target as Element | null)?.closest<HTMLElement>('[data-action]');
+      if (!el || el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') return;
+      e.preventDefault();
+      void this.handleAction(el.dataset.action ?? '', el.dataset);
+    });
+    this.ui.addEventListener('input', (e) => {
+      const el = e.target as HTMLInputElement | null;
+      if (!el || el.dataset.setting === undefined) return;
+      const key = el.dataset.setting;
+      const value = Math.max(0, Math.min(100, Number(el.value))) / 100;
+      if (key === 'music' || key === 'sfx') {
+        this.save.settings[key] = value;
+        this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
+        const val = this.ui.querySelector(`[data-value-for="${key}"]`);
+        if (val) val.textContent = `${Math.round(value * 100)} %`;
+        this.saveManager.save(this.save);
+      }
+    });
+    this.ui.addEventListener('change', (e) => {
+      const el = e.target as HTMLInputElement | null;
+      if (!el) return;
+      if (el.dataset.setting === 'sfx') {
+        this.audio.playSfx('ui');
+      }
+      if (el.id === 'import-file') void this.importFile(el);
+    });
+  }
+
+  private frame = (ts: number): void => {
+    const raw = (ts - this.lastTs) / 1000;
+    this.lastTs = ts;
+    const dt = Math.min(0.05, Math.max(0.001, Number.isFinite(raw) && raw > 0 ? raw : 0.016));
+    if (this.screen === 'game' && this.session) {
+      this.updateGame(dt);
+    } else {
+      this.renderer.renderAttractor(ts, this.themeForScreen(), this.screen === 'result' ? 96 : 84, this.look);
+      if (this.screen === 'result' && this.result) {
+        const cv = document.getElementById('victory-canvas') as HTMLCanvasElement | null;
+        if (cv) drawVictory(cv, this.look.victoryId, ts, this.look, this.result.finished);
+      } else if (this.screen === 'customize') {
+        const pc = document.getElementById('portrait-canvas') as HTMLCanvasElement | null;
+        if (pc) this.renderer.drawPortrait(pc, this.look, ts);
+      }
+    }
+    requestAnimationFrame(this.frame);
+  };
+
+  private themeForScreen(): number {
+    switch (this.screen) {
+      case 'home':
+        return 0;
+      case 'campaign':
+      case 'levels':
+        return this.selectedWorld;
+      case 'modes':
+        if (this.modesTab === 'daily') return dailySeed(dateKeyUTC()) % 5;
+        if (this.modesTab === 'endless') return 4;
+        return 3;
+      case 'practice': {
+        const lvl = getLevel(this.practiceId) ?? levelByIndex(nextLevelIndex(this.save));
+        return lvl.world;
+      }
+      case 'customize':
+        return WORLD_PALETTE_THEME[this.save.selected.palette] ?? 0;
+      case 'achievements':
+        return 2;
+      case 'stats':
+        return 3;
+      case 'settings':
+        return 1;
+      case 'result':
+        return this.result?.worldId ?? 0;
+      default:
+        return 0;
+    }
+  }
+
+  private touchActive(): boolean {
+    const mode = this.save.settings.touch;
+    if (mode === 'on') return true;
+    if (mode === 'off') return false;
+    if (typeof window === 'undefined') return false;
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    return coarse || (navigator.maxTouchPoints ?? 0) > 0;
+  }
+
+  private async ensureAudio(): Promise<void> {
+    const ok = await this.audio.ensure();
+    if (!ok) return;
+    this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
+    if (this.screen === 'game' && this.session) {
+      this.audio.playMusic(this.session.trackId, false);
+      if (this.session.paused) this.audio.pause();
+      else this.audio.resume();
+    } else {
+      this.audio.playMusic('vestibule', false);
+      this.audio.setDuck(this.screen === 'result' ? 0.72 : 1);
+    }
+  }
+
+  private pulseCurtain(): void {
+    const c = document.getElementById('curtain');
+    if (!c) return;
+    c.classList.remove('pulse');
+    void c.offsetWidth;
+    c.classList.add('pulse');
+  }
+
+  // ─────────────────────────────────────────────────────────── actions
+
+  private async handleAction(action: string, data: DOMStringMap): Promise<void> {
+    this.modalRoot.innerHTML = '';
+    this.modalOpen = false;
+    await this.ensureAudio();
+    const id = data.id ?? '';
+    switch (action) {
+      case 'nav':
+        this.audio.playSfx('ui');
+        this.go(data.screen as Screen);
+        break;
+      case 'play':
+        this.audio.playSfx('start');
+        this.playNext();
+        break;
+      case 'set-world': {
+        this.selectedWorld = Math.max(0, Math.min(WORLDS.length - 1, Number(data.world)));
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      }
+      case 'level-filter':
+        this.levelFilter = (data.filter as 'all' | Difficulty) ?? 'all';
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      case 'play-level': {
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'campaign', levelId: id });
+        break;
+      }
+      case 'practice-select':
+        if (getLevel(id)) {
+          this.practiceId = id;
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      case 'practice-start':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'practice', levelId: this.practiceId });
+        break;
+      case 'modes-tab':
+        this.modesTab = data.tab as ModesTab;
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      case 'start-mode': {
+        const mode = data.mode as GameMode;
+        this.audio.playSfx('start');
+        await this.startSpec({ mode });
+        break;
+      }
+      case 'timeattack-start':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'timeattack', levelId: id });
+        break;
+      case 'challenge-start':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'challenge', challengeId: id });
+        break;
+      case 'pause':
+        this.togglePause();
+        break;
+      case 'resume':
+        this.togglePause(false);
+        break;
+      case 'restart':
+        this.audio.playSfx('ui');
+        void this.restartSession();
+        break;
+      case 'to-practice':
+        await this.convertToPractice();
+        break;
+      case 'quit':
+        this.quitSession();
+        break;
+      case 'practice-checkpoint':
+        this.manualCheckpoint();
+        break;
+      case 'practice-slow':
+        this.togglePracticeSlow();
+        break;
+      case 'retry':
+        this.audio.playSfx('start');
+        void this.retryFromResult();
+        break;
+      case 'result-next':
+        this.audio.playSfx('ui');
+        void this.followNext();
+        break;
+      case 'cosmetic-cat':
+        this.cosmeticCat = data.cat as CosmeticCategory;
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      case 'select-cosmetic':
+        this.chooseCosmetic(id);
+        break;
+      case 'setting-toggle':
+        if (data.key === 'hints' || data.key === 'shake') {
+          this.save.settings[data.key] = !this.save.settings[data.key];
+          this.settingsChanged();
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      case 'set-touch':
+        if (data.value === 'auto' || data.value === 'on' || data.value === 'off') {
+          this.save.settings.touch = data.value;
+          this.settingsChanged();
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      case 'set-quality':
+        if (data.value === 'auto' || data.value === 'high' || data.value === 'low') {
+          this.save.settings.quality = data.value;
+          this.settingsChanged();
+          this.applyQuality();
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      case 'export':
+        this.exportSave();
+        break;
+      case 'reset-ask':
+        this.showResetModal();
+        break;
+      case 'reset-cancel':
+        this.hideModal();
+        break;
+      case 'reset-confirm':
+        this.resetSave();
+        break;
+      default:
+        break;
+    }
+  }
+
+  private settingsChanged(): void {
+    this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
+    this.saveManager.save(this.save);
+  }
+
+  private showModal(html: string): void {
+    // No inline stopPropagation here: actions are delegated on document, so the
+    // buttons inside the panel must be allowed to bubble up to the click handler.
+    this.modalRoot.innerHTML = `<div class="modal-scrim" data-action="reset-cancel"><div class="modal-panel" role="dialog" aria-modal="true">${html}</div></div>`;
+    this.modalOpen = true;
+  }
+
+  private hideModal(): void {
+    this.modalRoot.innerHTML = '';
+    this.modalOpen = false;
+  }
+
+  private showResetModal(): void {
+    this.showModal(`
+      <span class="eyebrow">Sauvegarde</span>
+      <h2>Réinitialiser tout le voyage ?</h2>
+      <p>Niveaux, étoiles, fragments, records, succès, cosmétiques et statistiques seront effacés. Cette action est irréversible.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" data-action="reset-cancel">Annuler</button>
+        <button class="btn danger" data-action="reset-confirm">${icon('trash', 16)} Tout effacer</button>
+      </div>
+    `);
+  }
+
+  private resetSave(): void {
+    this.hideModal();
+    this.save = this.saveManager.reset();
+    this.look = lookFromSelected(this.save.selected);
+    this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
+    this.applyQuality();
+    this.practiceId = 'l01';
+    this.selectedWorld = 0;
+    this.audio.playSfx('back');
+    this.renderUI();
+    this.showToast('Sauvegarde réinitialisée. Le rêve commence à nouveau.', 'info', 'spark');
+  }
+
+  private exportSave(): void {
+    try {
+      const text = this.saveManager.exportString(this.save);
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `velum-sauvegarde-${dateKeyUTC()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.audio.playSfx('unlock');
+      this.showToast('Sauvegarde exportée en JSON.', 'good', 'download');
+    } catch {
+      this.showToast("L'export a échoué sur ce navigateur.", 'bad', 'info');
+    }
+  }
+
+  private async importFile(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = this.saveManager.importString(text);
+      this.save = imported;
+      this.look = lookFromSelected(this.save.selected);
+      this.audio.applySettings(this.save.settings.music, this.save.settings.sfx);
+      this.applyQuality();
+      const next = levelByIndex(nextLevelIndex(this.save));
+      this.practiceId = next.id;
+      this.selectedWorld = next.world;
+      await this.ensureAudio();
+      this.audio.playSfx('unlock');
+      this.renderUI();
+      this.showToast('Sauvegarde importée avec succès.', 'good', 'upload');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Import impossible.';
+      this.showToast(msg, 'bad', 'info');
+      input.value = '';
+    }
+  }
+
+  private showToast(text: string, tone: 'info' | 'good' | 'bad' = 'info', iconName = 'spark'): void {
+    while (this.toastRoot.children.length >= 4) this.toastRoot.firstElementChild?.remove();
+    const el = document.createElement('div');
+    el.className = `toast ${tone}`;
+    el.innerHTML = `<span class="toast-ico">${icon(iconName, 16)}</span><span>${esc(text)}</span>`;
+    this.toastRoot.appendChild(el);
+    window.setTimeout(() => {
+      el.classList.add('out');
+      window.setTimeout(() => el.remove(), 320);
+    }, 3400);
+  }
+
+  // ─────────────────────────────────────────────────────────── navigation
+
+  private go(screen: Screen): void {
+    this.session = null;
+    this.hud = null;
+    this.result = null;
+    this.input.setEnabled(false);
+    this.screen = screen;
+    this.audio.setDuck(1);
+    this.audio.playMusic('vestibule', false);
+    this.renderUI();
+  }
+
+  private playNext(): void {
+    const idx = nextLevelIndex(this.save);
+    const level = levelByIndex(idx);
+    void this.startSpec({ mode: 'campaign', levelId: level.id });
+  }
+
+  // ─────────────────────────────────────────────────────────── sessions
+
+  private async startSpec(spec: RetrySpec): Promise<void> {
+    await this.ensureAudio();
+    let level: Level | undefined;
+    let mode: GameMode = spec.mode;
+    let modifiers: EndlessModifier[] = [];
+    let timeLimit: number | undefined;
+    let lives: number | undefined;
+    let challenge: ChallengeDef | undefined;
+    let dailyKey: string | undefined;
+    let dailyMod: EndlessModifier | undefined;
+    let endlessSeed: number | undefined;
+    let retry: RetrySpec = { ...spec };
+
+    if (mode === 'campaign' || mode === 'practice' || mode === 'timeattack') {
+      level = getLevel(spec.levelId ?? '') ?? getLevel(this.practiceId);
+      if (!level) {
+        this.showToast('Niveau introuvable.', 'bad');
+        return;
+      }
+      if (!isLevelUnlocked(this.save, level.index)) {
+        this.showToast('Ce seuil est encore scellé : terminez le niveau précédent.', 'bad', 'lock');
+        return;
+      }
+      if (mode === 'timeattack' && !this.save.levels[level.id]?.completed) {
+        // Time Attack needs the level to have been completed at least once.
+        this.showToast('Terminez d’abord ce niveau en campagne pour courir contre le temps.', 'bad', 'lock');
+        return;
+      }
+      retry = { mode, levelId: level.id };
+    } else if (mode === 'challenge') {
+      challenge = CHALLENGES.find((c) => c.id === spec.challengeId);
+      if (!challenge) {
+        this.showToast('Défi introuvable.', 'bad');
+        return;
+      }
+      if (!isChallengeUnlocked(this.save, challenge)) {
+        this.showToast('Défi verrouillé : terminez le niveau associé en campagne.', 'bad', 'lock');
+        return;
+      }
+      level = challengeLevel(challenge);
+      modifiers = challenge.modifiers;
+      timeLimit = challenge.timeLimit;
+      retry = { mode, challengeId: challenge.id };
+    } else if (mode === 'daily') {
+      dailyKey = dateKeyUTC();
+      const built = buildDaily(dailyKey);
+      dailyMod = dailyModifier(dailyKey);
+      level = built;
+      modifiers = [dailyMod];
+      retry = { mode };
+    } else if (mode === 'endless') {
+      endlessSeed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1;
+      level = buildEndless(endlessSeed, 320);
+      lives = 3;
+      retry = { mode };
+    }
+
+    if (!level) return;
+    mode = spec.mode;
+    const state = createRun(level, { mode, modifiers, timeLimit, lives });
+    const eyebrowMap: Record<GameMode, string> = {
+      campaign: `Monde ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
+      practice: 'Entraînement',
+      timeattack: 'Contre-la-montre',
+      endless: 'Mode Endless',
+      challenge: 'Défi du Veilleur',
+      daily: 'Rituel du jour',
+    };
+    const titleMap: Record<GameMode, string> = {
+      campaign: level.name,
+      practice: `${level.name} · libre`,
+      timeattack: level.name,
+      endless: 'La Course sans Fin',
+      challenge: challenge?.name ?? 'Défi',
+      daily: `Journal du ${dailyKey}`,
+    };
+
+    this.result = null;
+    this.session = {
+      mode,
+      state,
+      level,
+      look: this.look,
+      challenge,
+      dailyKey,
+      dailyModifier: dailyMod,
+      retry,
+      trackId: level.trackId,
+      paused: false,
+      ending: 'none',
+      endingTimer: 0,
+      acc: 0,
+      hintIndex: -2,
+      endlessSeed,
+      endlessTarget: 320,
+      eyebrow: eyebrowMap[mode],
+      hudTitle: titleMap[mode],
+    };
+    this.screen = 'game';
+    this.renderGameUI(this.session);
+    this.input.clearQueues();
+    this.input.setEnabled(true);
+    this.renderer.resetRun(state);
+    this.audio.setDuck(1);
+    this.audio.playMusic(level.trackId, true);
+    this.pulseCurtain();
+  }
+
+  private commitAbandoned(s: Session): void {
+    if (s.mode === 'practice') return;
+    const res = computeResult(s.state);
+    this.commitNonFinished(s, res);
+    this.saveManager.save(this.save);
+    this.look = lookFromSelected(this.save.selected);
+  }
+
+  private commitNonFinished(s: Session, res: RunResult): void {
+    if (s.mode === 'campaign') commitCampaign(this.save, s.level, s.state, res);
+    else if (s.mode === 'timeattack') commitTimeAttack(this.save, s.level, s.state, res);
+    else if (s.mode === 'challenge' && s.challenge) commitChallenge(this.save, s.challenge, s.state, res);
+    else if (s.mode === 'daily' && s.dailyKey) commitDaily(this.save, s.dailyKey, s.state, res);
+    else if (s.mode === 'endless') commitEndless(this.save, s.state, res);
+  }
+
+  private async restartSession(): Promise<void> {
+    const s = this.session;
+    if (!s) return;
+    this.commitAbandoned(s);
+    this.session = null;
+    this.input.setEnabled(false);
+    await this.startSpec(s.retry);
+  }
+
+  private async convertToPractice(): Promise<void> {
+    const s = this.session;
+    if (!s || s.level.generated) return;
+    const levelId = s.level.id;
+    this.commitAbandoned(s);
+    this.audio.setDuck(1);
+    this.audio.resume();
+    this.practiceId = levelId;
+    this.session = null;
+    this.input.setEnabled(false);
+    await this.startSpec({ mode: 'practice', levelId });
+  }
+
+  private quitSession(): void {
+    const s = this.session;
+    if (!s) return;
+    this.commitAbandoned(s);
+    const dest: Screen = s.mode === 'campaign' ? 'campaign' : s.mode === 'practice' ? 'practice' : 'modes';
+    if (s.mode === 'timeattack') this.modesTab = 'timeattack';
+    else if (s.mode === 'challenge') this.modesTab = 'challenge';
+    else if (s.mode === 'daily') this.modesTab = 'daily';
+    else if (s.mode === 'endless') this.modesTab = 'endless';
+    this.audio.setDuck(1);
+    this.audio.resume();
+    this.go(dest);
+  }
+
+  private onPauseKey(): void {
+    if (this.screen === 'game' && this.session && this.session.ending === 'none') this.togglePause();
+  }
+
+  private onRestartKey(): void {
+    if (this.screen === 'game' && this.session && !this.session.paused && this.session.ending === 'none' && this.session.mode !== 'practice') {
+      void this.restartSession();
+    }
+  }
+
+  private onCheckpointKey(): void {
+    if (this.screen === 'game' && this.session && this.session.mode === 'practice' && !this.session.paused && this.session.ending === 'none') {
+      this.manualCheckpoint();
+    }
+  }
+
+  private togglePause(force?: boolean): void {
+    const s = this.session;
+    if (!s || s.ending !== 'none') return;
+    const next = force ?? !s.paused;
+    if (next === s.paused) return;
+    s.paused = next;
+    s.state.paused = next;
+    this.input.clearQueues();
+    const overlay = this.hud?.pauseOverlay;
+    if (overlay) {
+      overlay.classList.toggle('open', next);
+      overlay.setAttribute('aria-hidden', next ? 'false' : 'true');
+    }
+    if (next) {
+      this.audio.pause();
+    } else {
+      this.audio.resume();
+      s.acc = 0;
+    }
+    this.audio.playSfx('ui');
+  }
+
+  private manualCheckpoint(): void {
+    const s = this.session;
+    if (!s || s.mode !== 'practice' || s.paused || s.state.dead) return;
+    setPracticeCheckpoint(s.state);
+    this.consumeEvents(s, drainEvents(s.state));
+  }
+
+  private togglePracticeSlow(): void {
+    const s = this.session;
+    if (!s || s.mode !== 'practice') return;
+    s.state.practiceSlow = !s.state.practiceSlow;
+    this.audio.playSfx('ui');
+    if (this.hud?.slowBtn) {
+      this.hud.slowBtn.classList.toggle('active', s.state.practiceSlow);
+      this.hud.slowBtn.setAttribute('aria-pressed', s.state.practiceSlow ? 'true' : 'false');
+    }
+    this.ui.querySelectorAll<HTMLElement>('.practice-bar [data-action="practice-slow"], .touch-ui [data-action="practice-slow"]').forEach((b) => {
+      b.classList.toggle('active', s.state.practiceSlow);
+      b.setAttribute('aria-pressed', s.state.practiceSlow ? 'true' : 'false');
+    });
+    this.showHintToast(s.state.practiceSlow ? 'Ralenti activé (×0,65).' : 'Ralenti désactivé.');
+  }
+
+  private showHintToast(text: string): void {
+    if (this.hud?.cpNote) this.hud.cpNote.textContent = text;
+  }
+
+  private async retryFromResult(): Promise<void> {
+    const spec = this.result?.retry;
+    if (!spec) return;
+    await this.startSpec(spec);
+  }
+
+  private async followNext(): Promise<void> {
+    const next = this.result?.next;
+    if (!next) {
+      this.go('home');
+      return;
+    }
+    if (next.act === 'level' && next.id) {
+      await this.startSpec({ mode: 'campaign', levelId: next.id });
+    } else if (next.act === 'campaign') {
+      this.go('campaign');
+    } else if (next.act === 'practice') {
+      this.go('practice');
+    } else if (next.act === 'challenge' && next.id) {
+      await this.startSpec({ mode: 'challenge', challengeId: next.id });
+    } else if (next.act === 'modes') {
+      this.modesTab = next.tab ?? this.modesTab;
+      this.go('modes');
+    }
+  }
+
+  private chooseCosmetic(id: string): void {
+    const def = COSMETIC_MAP[id];
+    if (!def || def.category !== this.cosmeticCat) return;
+    const ctx = makeContext(this.save);
+    if (!def.unlocked(ctx)) {
+      this.showToast(`Verrouillé : ${def.requirement}`, 'bad', 'lock');
+      return;
+    }
+    this.save.selected[def.category] = def.id;
+    this.look = lookFromSelected(this.save.selected);
+    this.saveManager.save(this.save);
+    this.audio.playSfx('phase');
+    this.renderUI();
+  }
+
+  // ─────────────────────────────────────────────────────────── game loop
+
+  private updateGame(dt: number): void {
+    const s = this.session;
+    if (!s) return;
+    const st = s.state;
+
+    if (s.paused) {
+      this.renderer.renderGame(st, s.look, dt);
+      return;
+    }
+
+    if (s.ending !== 'none') {
+      s.endingTimer -= dt;
+      this.renderer.renderGame(st, s.look, dt);
+      this.updateHud();
+      if (s.endingTimer <= 0) this.finishSession();
+      return;
+    }
+
+    s.acc += dt;
+    let steps = 0;
+    while (s.acc >= TICK && steps < 10 && s.ending === 'none') {
+      const frame = this.input.consumeFrame();
+      stepRun(st, frame, TICK);
+      const events = drainEvents(st);
+      if (events.length > 0) this.consumeEvents(s, events);
+      this.checkForEnding(s);
+      s.acc -= TICK;
+      steps++;
+    }
+    if (steps >= 10) s.acc = 0;
+
+    this.renderer.renderGame(st, s.look, dt);
+    this.updateHud();
+  }
+
+  private consumeEvents(s: Session, events: string[]): void {
+    this.renderer.handleEvents(events, s.state, s.look);
+    for (const ev of events) {
+      const sfx = SFX_BY_EVENT[ev];
+      if (sfx) this.audio.playSfx(sfx);
+    }
+  }
+
+  private checkForEnding(s: Session): void {
+    const st = s.state;
+    if (s.ending !== 'none') return;
+
+    if (st.finished) {
+      s.ending = 'finish';
+      s.endingTimer = 0.95;
+      this.input.clearQueues();
+      this.input.setEnabled(false);
+      this.audio.setDuck(0.55);
+      return;
+    }
+    if (isRunOver(st)) {
+      s.ending = 'lost';
+      s.endingTimer = 0.9;
+      this.input.clearQueues();
+      this.input.setEnabled(false);
+      this.audio.setDuck(0.6);
+      return;
+    }
+    if (st.dead && st.deathCause === 'Temps écoulé' && st.options.timeLimit) {
+      s.ending = 'failed';
+      s.endingTimer = 0.5;
+      this.input.clearQueues();
+      this.input.setEnabled(false);
+      this.audio.setDuck(0.6);
+      return;
+    }
+    // Endless: seamlessly extend the course when approaching the end.
+    if (s.mode === 'endless' && s.endlessSeed !== undefined && !st.dead) {
+      const level = st.level;
+      if (st.player.x > level.finishX - 26 * level.beatPx) {
+        s.endlessTarget = (s.endlessTarget ?? 320) + 280;
+        st.level = buildEndless(s.endlessSeed, s.endlessTarget);
+      }
+    }
+  }
+
+  private finishSession(): void {
+    const s = this.session;
+    if (!s) return;
+    const st = s.state;
+    const level = st.level;
+    const res = computeResult(st);
+    const world = themeForWorld(level.world);
+    let sync: SyncResult = { newAchievements: [], newCosmetics: [] };
+    let newRecord = false;
+    let improved = false;
+    let starsGained = 0;
+    let newShards = 0;
+    let score = res.score;
+    let stars = 0;
+
+    let badgeMain = '✓';
+    let badgeSub = 'Seuil';
+    let badgeColor = '#8fe3c0';
+    let cells: ResultCell[] = [];
+    let note = '';
+    let title = 'Seuil franchi';
+    let next: NextSpec = { label: 'Retour aux modes', act: 'modes', tab: 'daily' };
+
+    if (s.mode === 'campaign') {
+      const outcome = commitCampaign(this.save, level, st, res);
+      sync = outcome.sync;
+      newRecord = outcome.newRecord;
+      improved = outcome.improved;
+      starsGained = outcome.starsGained;
+      newShards = outcome.newShards;
+      stars = res.stars;
+      const rec = this.save.levels[level.id];
+      const rankColors: Record<string, string> = { S: '#ffd36a', A: '#8fe3c0', B: '#8cc8ff', C: '#d7c8ee' };
+      badgeMain = res.rank;
+      badgeSub = 'Rang';
+      badgeColor = rankColors[res.rank] ?? '#ffd36a';
+      title = 'Seuil franchi';
+      cells = [
+        { label: 'Score', value: displayScore(score), hint: `Meilleur : ${displayScore(rec.bestScore)}` },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Temps', value: displayTime(res.time), hint: `Seuil d'or : ${displayTime(level.parTime)}` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Combo max', value: `×${res.maxCombo}` },
+      ];
+      note = `Meilleur temps : ${displayTime(rec.bestTime)} · Meilleur score : ${displayScore(rec.bestScore)} · Réussites : ${rec.completions}`;
+      const nextLevel = level.index + 1 < CAMPAIGN_LEVELS.length ? CAMPAIGN_LEVELS[level.index + 1] : null;
+      next = nextLevel ? { label: 'Niveau suivant', act: 'level', id: nextLevel.id } : { label: 'Retour à la carte', act: 'campaign' };
+    } else if (s.mode === 'timeattack') {
+      const outcome = commitTimeAttack(this.save, level, st, res);
+      sync = outcome.sync;
+      newRecord = outcome.beatRecord;
+      const medal = outcome.medal;
+      stars = 0;
+      badgeMain = res.finished ? MEDAL_LABEL[medal] : '—';
+      badgeSub = 'Médaille';
+      badgeColor = MEDAL_COLOR[medal];
+      title = res.finished ? 'Temps inscrit' : 'Course interrompue';
+      const rec = this.save.timeAttack[level.id];
+      cells = [
+        { label: 'Temps', value: displayTime(res.time), hint: `Seuil d'or : ${displayTime(level.parTime)}` },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Combo max', value: `×${res.maxCombo}` },
+        { label: 'Record personnel', value: displayTime(rec?.bestTime ?? null) },
+      ];
+      note = `Médailles : Or ≤ ${displayTime(level.parTime)} · Argent ≤ ${displayTime(level.parTime * 1.15 + 0.4)} · Bronze au-delà. La Chronostase est scellée.`;
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'timeattack' };
+    } else if (s.mode === 'challenge' && s.challenge) {
+      const outcome = commitChallenge(this.save, s.challenge, st, res);
+      sync = outcome.sync;
+      newRecord = outcome.newRecord;
+      badgeMain = res.finished ? '✓' : '✕';
+      badgeSub = 'Contrat';
+      badgeColor = res.finished ? '#ffd36a' : '#ff8f7a';
+      title = res.finished ? 'Défi réussi' : 'Le seuil s’est refermé';
+      const crec = this.save.challenges[s.challenge.id];
+      cells = [
+        { label: 'Temps', value: displayTime(res.time), hint: s.challenge.timeLimit ? `Limite : ${displayTime(s.challenge.timeLimit)}` : undefined },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Meilleur temps', value: displayTime(crec?.bestTime ?? null) },
+        { label: 'Statut', value: crec?.completed ? 'Réussi' : 'À reprendre' },
+      ];
+      note = `Contrat : ${s.challenge.modifiers.map((m) => MODIFIER_LABEL[m]).join(' · ')}${s.challenge.timeLimit ? ` · Limite ${displayTime(s.challenge.timeLimit)}` : ''}.`;
+      const idx = CHALLENGES.findIndex((c) => c.id === s.challenge!.id);
+      const following = CHALLENGES[idx + 1];
+      next = following && isChallengeUnlocked(this.save, following) ? { label: 'Défi suivant', act: 'challenge', id: following.id } : { label: 'Retour aux défis', act: 'modes', tab: 'challenge' };
+    } else if (s.mode === 'daily' && s.dailyKey) {
+      const outcome = commitDaily(this.save, s.dailyKey, st, res);
+      sync = outcome.sync;
+      newRecord = outcome.newRecord;
+      badgeMain = res.finished ? '✓' : '✕';
+      badgeSub = 'Rituel';
+      badgeColor = res.finished ? '#8cc8ff' : '#ff8f7a';
+      title = res.finished ? 'Rituel accompli' : 'Le jour se referme';
+      const drec = this.save.daily[s.dailyKey];
+      const streak = dailyStreakFrom(this.save);
+      cells = [
+        { label: 'Temps', value: displayTime(res.time) },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Meilleur score du jour', value: displayScore(drec?.score ?? res.score) },
+        { label: 'Série en cours', value: `${streak} jour${streak > 1 ? 's' : ''}` },
+      ];
+      note = `Contrainte du jour : ${MODIFIER_LABEL[s.dailyModifier ?? 'none']} — ${MODIFIER_HELP[s.dailyModifier ?? 'none']}`;
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'daily' };
+    } else if (s.mode === 'endless') {
+      const outcome = commitEndless(this.save, st, res);
+      sync = outcome.sync;
+      newRecord = outcome.newRecord;
+      score = outcome.score;
+      const tier = outcome.tier;
+      badgeMain = ['I', 'II', 'III', 'IV', 'V'][tier] ?? 'I';
+      badgeSub = 'Palier';
+      badgeColor = ENDLESS_TIER_ACCENTS[tier] ?? '#ffc65c';
+      title = 'La course s’achève';
+      cells = [
+        { label: 'Distance', value: displayDistance(outcome.distance), hint: `Record : ${displayDistance(this.save.endless.bestDistance)}` },
+        { label: 'Score', value: displayScore(outcome.score), hint: `Record : ${displayScore(this.save.endless.bestScore)}` },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Combo max', value: `×${res.maxCombo}` },
+        { label: 'Palier atteint', value: TIER_NAMES[tier] ?? TIER_NAMES[0] },
+      ];
+      note = s.ending === 'finish' ? 'Vous avez franchi la course !' : 'Trois souffles épuisés. Le Zénith se souvient de chaque foulée.';
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'endless' };
+    } else {
+      // Practice: no save commit, no statistics.
+      stars = res.finished ? res.stars : 0;
+      badgeMain = '∞';
+      badgeSub = 'Libre';
+      badgeColor = '#d7c8ee';
+      title = res.finished ? 'Seuil franchi en entraînement' : 'Entraînement terminé';
+      cells = [
+        { label: 'Temps', value: displayTime(res.time) },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Combo max', value: `×${res.maxCombo}` },
+        { label: 'Jalons', value: st.practiceCheckpoint ? '1 placé' : 'Aucun' },
+      ];
+      note = "Entraînement libre : aucune statistique, aucun record et aucun succès ne sont enregistrés.";
+      next = { label: "Retour à l'entraînement", act: 'practice' };
+    }
+
+    if (s.mode !== 'practice') {
+      this.saveManager.save(this.save);
+      this.look = lookFromSelected(this.save.selected);
+    }
+
+    const rewards: string[] = [];
+    const rewardIcons: string[] = [];
+    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack')) {
+      rewards.push('Nouveau record');
+      rewardIcons.push('trophy');
+    }
+    if (s.mode === 'endless' && newRecord) {
+      rewards.push('Nouvelle distance record');
+      rewardIcons.push('trophy');
+    }
+    if (starsGained > 0) {
+      rewards.push(`+${starsGained} étoile${starsGained > 1 ? 's' : ''}`);
+      rewardIcons.push('star');
+    }
+    if (newShards > 0) {
+      rewards.push(`+${newShards} fragment${newShards > 1 ? 's' : ''} d'aurore`);
+      rewardIcons.push('shard');
+    }
+    for (const id of sync.newAchievements) {
+      const def = ACHIEVEMENT_MAP[id];
+      rewards.push(`Succès : ${def?.name ?? id}`);
+      rewardIcons.push(def?.icon ?? 'trophy');
+    }
+    for (const id of sync.newCosmetics) {
+      const def = COSMETIC_MAP[id];
+      rewards.push(`Cosmétique : ${def?.name ?? id}`);
+      rewardIcons.push(CATEGORY_ICON[def?.category ?? 'skin']);
+    }
+    if (improved && s.mode === 'campaign' && !newRecord) {
+      // A better score is still a reward worth showing.
+      if (!rewards.some((r) => r.includes('record'))) {
+        rewards.push('Meilleur score personnel');
+        rewardIcons.push('chart');
+      }
+    }
+
+    this.result = {
+      mode: s.mode,
+      finished: res.finished,
+      title,
+      kicker: s.mode === 'campaign' ? `${world.roman} · ${world.name}` : s.eyebrow,
+      levelName: s.mode === 'challenge' && s.challenge ? s.challenge.name : s.hudTitle,
+      levelSubtitle: s.mode === 'endless' ? 'Le Zénith se souvient de chaque foulée.' : level.subtitle,
+      worldId: level.world,
+      difficulty: s.mode === 'campaign' || s.mode === 'practice' ? level.difficulty : 'Normal',
+      badgeMain,
+      badgeSub,
+      badgeColor,
+      cells,
+      note,
+      rewards,
+      rewardIcons,
+      stars,
+      retry: s.retry,
+      next,
+    };
+
+    this.session = null;
+    this.hud = null;
+    this.input.setEnabled(false);
+    this.screen = 'result';
+    this.audio.setDuck(0.72);
+    this.audio.playMusic('vestibule', false);
+    this.renderUI();
+    this.pulseCurtain();
+
+    // Unlock toasts (staggered).
+    let delay = 450;
+    for (const id of sync.newAchievements) {
+      const def = ACHIEVEMENT_MAP[id];
+      if (def) {
+        window.setTimeout(() => this.showToast(`Succès débloqué : ${def.name}`, 'good', def.icon), delay);
+        delay += 520;
+      }
+    }
+    for (const id of sync.newCosmetics) {
+      const def = COSMETIC_MAP[id];
+      if (def) {
+        window.setTimeout(() => this.showToast(`Cosmétique débloqué : ${def.name}`, 'good', CATEGORY_ICON[def.category]), delay);
+        delay += 520;
+      }
+    }
+    if (sync.newAchievements.length + sync.newCosmetics.length > 0) {
+      window.setTimeout(() => this.audio.playSfx('unlock'), 460);
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────── UI rendering
+
+  private renderUI(): void {
+    const changed = this.lastRenderedScreen !== this.screen;
+    this.lastRenderedScreen = this.screen;
+    if (this.screen === 'game' && this.session) {
+      this.renderGameUI(this.session);
+    } else {
+      this.hud = null;
+      this.ui.className = 'ui-screen';
+      let inner = '';
+      switch (this.screen) {
+        case 'home':
+          inner = this.viewHome();
+          break;
+        case 'campaign':
+          inner = this.viewCampaign();
+          break;
+        case 'levels':
+          inner = this.viewLevels();
+          break;
+        case 'modes':
+          inner = this.viewModes();
+          break;
+        case 'practice':
+          inner = this.viewPractice();
+          break;
+        case 'customize':
+          inner = this.viewCustomize();
+          break;
+        case 'achievements':
+          inner = this.viewAchievements();
+          break;
+        case 'stats':
+          inner = this.viewStats();
+          break;
+        case 'settings':
+          inner = this.viewSettings();
+          break;
+        case 'result':
+          inner = this.viewResult();
+          break;
+        default:
+          inner = this.viewHome();
+      }
+      this.ui.innerHTML = this.shell(inner);
+    }
+    if (changed) this.pulseCurtain();
+  }
+
+  private topbar(): string {
+    const ctx = makeContext(this.save);
+    const nav: [Screen, string, string][] = [
+      ['campaign', 'Campagne', 'map'],
+      ['levels', 'Niveaux', 'grid'],
+      ['modes', 'Modes', 'gamepad'],
+      ['practice', 'Entraînement', 'target'],
+      ['customize', 'Personnalisation', 'palette'],
+      ['achievements', 'Succès', 'trophy'],
+      ['stats', 'Statistiques', 'chart'],
+      ['settings', 'Réglages', 'settings'],
+    ];
+    const navHtml = nav
+      .map(([scr, label, ic]) => `<button class="nav-item ${this.screen === scr ? 'active' : ''}" data-action="nav" data-screen="${scr}">${icon(ic, 16)}<span>${label}</span></button>`)
+      .join('');
+    const chip =
+      ctx.dailyStreak > 0
+        ? `<span class="chip top-chip" title="Série de défis du jour">${icon('moon', 14)} ${ctx.dailyStreak} jour${ctx.dailyStreak > 1 ? 's' : ''}</span>`
+        : `<span class="chip top-chip" title="Étoiles de la campagne">${icon('star', 14)} ${ctx.stars}/${STAR_MAX}</span>`;
+    return `
+      <header class="topbar">
+        <button class="brand" data-action="nav" data-screen="home" aria-label="Retour à l'accueil VELUM">
+          <span class="brand-mark">${icon('sparkles', 22)}</span>
+          <span class="brand-text"><b>VELUM</b><i>Architectures impossibles</i></span>
+        </button>
+        <nav class="nav" aria-label="Navigation principale">${navHtml}</nav>
+        <div class="top-actions">${chip}</div>
+      </header>`;
+  }
+
+  private shell(inner: string): string {
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en cinq mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+  }
+
+  private viewHome(): string {
+    const ctx = makeContext(this.save);
+    const nextIdx = nextLevelIndex(this.save);
+    const nextLevel = levelByIndex(nextIdx);
+    const nextWorld = themeForWorld(nextLevel.world);
+    const nextRec = this.save.levels[nextLevel.id];
+    const isReplay = ctx.allCompleted || Boolean(nextRec?.completed);
+    const playLabel = ctx.allCompleted ? 'Rejouer le dernier seuil' : isReplay ? 'Rejouer ce seuil' : 'Jouer';
+    const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Cinq mondes, vingt et un seuils à réveiller un par un.', meta: `${ctx.completed}/21 seuils` },
+      { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
+      { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel du jour, Endless, Contre-la-montre et Défis du Veilleur.', meta: `${ctx.dailyCompleted} rituels · ${ctx.challengesCompleted}/8 défis` },
+      { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
+      { scr: 'customize', icon: 'palette', title: 'Personnalisation', desc: 'Apparences, traînées, particules, palettes et animations de victoire.', meta: `${this.save.cosmeticsUnlocked.length}/${COSMETICS.length} cosmétiques` },
+      { scr: 'achievements', icon: 'trophy', title: 'Succès', desc: 'Trente défis de rêve à accomplir en jouant.', meta: `${Object.keys(this.save.achievements).length}/${ACHIEVEMENTS.length} succès` },
+      { scr: 'stats', icon: 'chart', title: 'Statistiques', desc: 'Temps de jeu, sauts, chutes, combos et records.', meta: playTimeLabel(this.save.stats.playSeconds) },
+      { scr: 'settings', icon: 'settings', title: 'Réglages', desc: 'Volume musique et effets, confort visuel, tactile, sauvegarde.', meta: 'Audio · tactile · export' },
+    ];
+    const tilesHtml = tiles
+      .map(
+        (t) => `
+      <button class="tile" data-action="nav" data-screen="${t.scr}">
+        <span class="tile-ico">${icon(t.icon, 22)}</span>
+        <span class="tile-body"><b>${t.title}</b><span>${t.desc}</span></span>
+        <span class="tile-meta">${t.meta} ${icon('arrow-right', 14)}</span>
+      </button>`,
+      )
+      .join('');
+    return `
+    <main class="screen home-screen">
+      <section class="hero">
+        <div class="hero-copy">
+          <span class="eyebrow">Plateforme rythmique · 5 mondes · 21 seuils</span>
+          <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez cinq mondes oniriques où chaque saut, chaque élan et chaque voile suivent la musique. Les niveaux sont faits main, les musiques sont composées en direct par le jeu.</p>
+          <div class="hero-cta">
+            <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
+            <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
+          </div>
+          <div class="hero-chips">
+            <span class="chip">${icon('map', 14)} ${ctx.completed}/21 niveaux</span>
+            <span class="chip">${icon('star', 14)} ${allLevelStars(this.save)}/${STAR_MAX} étoiles</span>
+            <span class="chip">${icon('shard', 14)} ${allLevelFragments(this.save)}/63 fragments</span>
+            <span class="chip">${icon('trophy', 14)} ${Object.keys(this.save.achievements).length}/${ACHIEVEMENTS.length} succès</span>
+          </div>
+        </div>
+        <aside class="hero-side">
+          <div class="glass next-card">
+            <span class="eyebrow">${isReplay ? 'Dernier seuil' : 'Prochain seuil'}</span>
+            <div class="next-world"><span class="roman">${nextWorld.roman}</span><span>${nextWorld.name}</span></div>
+            <h2>${esc(nextLevel.name)}</h2>
+            <p>${esc(nextLevel.subtitle)}</p>
+            <div class="next-meta">${diffBadge(nextLevel.difficulty)}<span class="chip mini">${icon('wave', 12)} ${nextLevel.bpm} BPM</span><span class="chip mini">${icon('clock', 12)} ${displayTime(nextLevel.parTime)}</span></div>
+            <div class="next-record">
+              <div class="bar"><i style="width:${nextRec?.bestPercent ?? 0}%"></i></div>
+              <span>${Math.floor(nextRec?.bestPercent ?? 0)} %</span>
+              ${starsHtml(nextRec?.stars ?? 0)}
+            </div>
+            <button class="btn gold" data-action="play-level" data-id="${nextLevel.id}">${icon('play', 16)} ${ctx.allCompleted ? 'Rejouer' : nextRec?.completed ? 'Rejouer ce seuil' : 'Ouvrir ce seuil'}</button>
+          </div>
+          <div class="glass signature-card">
+            <span class="eyebrow">Le rêve en chiffres</span>
+            <div class="sig-row"><b>24</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
+            <div class="sig-row"><b>4</b><span>modes de défi, en plus de la campagne</span></div>
+            <p class="sig-note">Aucun achat, aucune monnaie : tout se gagne en jouant.</p>
+          </div>
+        </aside>
+      </section>
+      <section class="home-tiles" aria-label="Menu principal">${tilesHtml}</section>
+    </main>`;
+  }
+
+  private viewCampaign(): string {
+    const world = WORLDS[this.selectedWorld];
+    const ctx = makeContext(this.save);
+    const levels = CAMPAIGN_LEVELS.filter((l) => l.world === this.selectedWorld);
+    const nextIdx = nextLevelIndex(this.save);
+    const tabs = WORLDS.map((w, i) => {
+      const done = ctx.worldCounts[i];
+      return `<button class="world-tab ${i === this.selectedWorld ? 'active' : ''}" data-action="set-world" data-world="${i}" style="--wc:${w.accent}">
+        <span class="wt-roman">${w.roman}</span>
+        <span class="wt-name">${w.short}</span>
+        <span class="wt-count">${done}/${ctx.worldTotals[i]} ${icon(WORLD_ICONS[i], 13)}</span>
+      </button>`;
+    }).join('');
+
+    const cards = levels
+      .map((l) => {
+        const unlocked = isLevelUnlocked(this.save, l.index);
+        const rec = this.save.levels[l.id];
+        const done = Boolean(rec?.completed);
+        const isNext = unlocked && !done && l.index === nextIdx;
+        const recordHtml = unlocked
+          ? `<div class="lc-record">
+               <div class="lc-bar-row"><div class="bar"><i style="width:${Math.floor(rec?.bestPercent ?? 0)}%"></i></div><b>${Math.floor(rec?.bestPercent ?? 0)} %</b></div>
+               <div class="lc-badges">${starsHtml(rec?.stars ?? 0)}${shardsHtml(maskShards(rec?.fragmentsMask ?? 0))}</div>
+               <span class="lc-best">${rec?.bestTime ? `Meilleur temps · ${displayTime(rec.bestTime)}` : 'Aucun temps inscrit'}</span>
+             </div>
+             <div class="lc-action"><button class="btn ${isNext ? 'primary' : 'ghost'}" data-action="play-level" data-id="${l.id}">${icon(done ? 'retry' : 'play', 15)} ${done ? 'Rejouer' : 'Jouer'}</button></div>`
+          : `<div class="lc-record locked-note">${icon('lock', 15)} <span>Terminez le seuil précédent pour ouvrir celui-ci.</span></div>
+             <div class="lc-action"><span class="lock-pill">${icon('lock', 14)} Scellé</span></div>`;
+        return `
+        <article class="level-card ${unlocked ? '' : 'locked'} ${done ? 'done' : ''} ${isNext ? 'is-next' : ''}">
+          <div class="lc-num"><span>${String(l.index + 1).padStart(2, '0')}</span>${isNext ? '<i class="next-dot">Prochain</i>' : done ? '<i class="done-dot">Franchi</i>' : ''}</div>
+          <div class="lc-main">
+            <div class="lc-head"><h3>${esc(l.name)}</h3>${diffBadge(l.difficulty)}</div>
+            <p class="lc-sub">${esc(l.subtitle)}</p>
+            <div class="lc-meta">
+              <span class="chip mini">${icon('wave', 12)} ${l.bpm} BPM</span>
+              <span class="chip mini">${icon('clock', 12)} ${displayTime(l.parTime)}</span>
+              <span class="chip mini">${icon('spark', 12)} ${trackFor(l.trackId).title}</span>
+            </div>
+            ${mechChips(l.mechanics)}
+          </div>
+          ${recordHtml}
+        </article>`;
+      })
+      .join('');
+
+    return `
+    <main class="screen page campaign-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Campagne</span>
+          <h1>Le chemin des cinq mondes</h1>
+          <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber.</p>
+        </div>
+        <div class="head-stat"><b>${ctx.completed}/21</b><span>seuils franchis</span></div>
+      </div>
+      <div class="world-tabs" role="tablist" aria-label="Mondes">${tabs}</div>
+      <section class="world-hero" style="--wa:${world.accent};--wa2:${world.accent2}">
+        <div class="wh-roman">${world.roman}</div>
+        <div class="wh-copy">
+          <span class="eyebrow">Monde ${world.roman} · ${ctx.worldCounts[this.selectedWorld]}/${ctx.worldTotals[this.selectedWorld]} seuils</span>
+          <h2>${world.name}</h2>
+          <p class="wh-tag">« ${world.tagline} »</p>
+          <p>${world.blurb}</p>
+          <p class="wh-music">${icon('wave', 14)} ${world.music}</p>
+        </div>
+        <div class="wh-progress">
+          <div class="ring" style="--p:${Math.round((ctx.worldCounts[this.selectedWorld] / ctx.worldTotals[this.selectedWorld]) * 100)}"><span>${Math.round((ctx.worldCounts[this.selectedWorld] / ctx.worldTotals[this.selectedWorld]) * 100)}<small>%</small></span></div>
+          <span>Progression du monde</span>
+        </div>
+      </section>
+      <div class="level-list">${cards}</div>
+    </main>`;
+  }
+
+  private viewLevels(): string {
+    const ctx = makeContext(this.save);
+    const filters: ('all' | Difficulty)[] = ['all', ...DIFFICULTIES];
+    const filterHtml = filters
+      .map((f) => {
+        const count = f === 'all' ? CAMPAIGN_LEVELS.length : CAMPAIGN_LEVELS.filter((l) => l.difficulty === f).length;
+        const active = this.levelFilter === f;
+        return `<button class="filter-chip ${active ? 'active' : ''}" data-action="level-filter" data-filter="${f}" ${f !== 'all' ? `style="--dc:${DIFF_COLOR[f]}"` : ''}>${f === 'all' ? 'Tous' : f}<span>${count}</span></button>`;
+      })
+      .join('');
+    const list = CAMPAIGN_LEVELS.filter((l) => this.levelFilter === 'all' || l.difficulty === this.levelFilter);
+    const cards = list
+      .map((l) => {
+        const unlocked = isLevelUnlocked(this.save, l.index);
+        const rec = this.save.levels[l.id];
+        const world = themeForWorld(l.world);
+        const inner = `
+          <span class="gc-top"><span class="gc-world">${world.roman} · ${world.short}</span>${diffBadge(l.difficulty)}</span>
+          <span class="gc-num">Seuil ${String(l.index + 1).padStart(2, '0')}</span>
+          <b class="gc-name">${esc(l.name)}</b>
+          <span class="gc-sub">${esc(l.subtitle)}</span>
+          <span class="gc-meta"><span>${icon('wave', 12)} ${l.bpm} BPM</span><span>${icon('clock', 12)} ${displayTime(l.parTime)}</span></span>
+          ${
+            unlocked
+              ? `<span class="gc-record"><span class="bar"><i style="width:${Math.floor(rec?.bestPercent ?? 0)}%"></i></span><span class="gc-pct">${Math.floor(rec?.bestPercent ?? 0)} %</span></span>
+                 <span class="gc-badges">${starsHtml(rec?.stars ?? 0)}${shardsHtml(maskShards(rec?.fragmentsMask ?? 0))}</span>
+                 <span class="gc-cta">${icon(rec?.completed ? 'retry' : 'play', 14)} ${rec?.completed ? 'Rejouer' : 'Jouer'}</span>`
+              : `<span class="gc-locked">${icon('lock', 16)} Terminez le niveau précédent</span>`
+          }`;
+        return unlocked
+          ? `<button class="grid-card" data-action="play-level" data-id="${l.id}" style="--wa:${world.accent}">${inner}</button>`
+          : `<div class="grid-card locked" aria-disabled="true" style="--wa:${world.far}">${inner}</div>`;
+      })
+      .join('');
+    return `
+    <main class="screen page levels-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Sélection des niveaux</span>
+          <h1>Tous les seuils</h1>
+          <p>Vingt et un niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
+        </div>
+        <div class="head-stat"><b>${allLevelStars(this.save)}/${STAR_MAX}</b><span>étoiles · ${ctx.completed}/21 franchis</span></div>
+      </div>
+      <div class="filter-row">${filterHtml}</div>
+      <div class="level-grid">${cards || '<p class="empty-note">Aucun niveau pour ce filtre.</p>'}</div>
+    </main>`;
+  }
+
+  private modesTabs(): string {
+    const tabs: [ModesTab, string, string][] = [
+      ['daily', 'Rituel du jour', 'moon'],
+      ['endless', 'Mode Endless', 'infinity'],
+      ['timeattack', 'Contre-la-montre', 'hourglass'],
+      ['challenge', 'Défis du Veilleur', 'flame'],
+    ];
+    return `<div class="seg-tabs" role="tablist" aria-label="Modes de jeu">${tabs
+      .map(([t, label, ic]) => `<button class="seg-tab ${this.modesTab === t ? 'active' : ''}" role="tab" aria-selected="${this.modesTab === t}" data-action="modes-tab" data-tab="${t}">${icon(ic, 16)} ${label}</button>`)
+      .join('')}</div>`;
+  }
+
+  private viewModes(): string {
+    let body = '';
+    if (this.modesTab === 'daily') body = this.viewDaily();
+    else if (this.modesTab === 'endless') body = this.viewEndless();
+    else if (this.modesTab === 'timeattack') body = this.viewTimeAttack();
+    else body = this.viewChallenges();
+    return `
+    <main class="screen page modes-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Modes</span>
+          <h1>Au-delà de la campagne</h1>
+          <p>Quatre façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles.</p>
+        </div>
+        <div class="head-stat"><b>${this.save.stats.endlessRuns + this.save.stats.timeAttackRuns + this.save.stats.challengeRuns + this.save.stats.dailyRuns}</b><span>tentatives en modes</span></div>
+      </div>
+      ${this.modesTabs()}
+      <div class="mode-body">${body}</div>
+    </main>`;
+  }
+
+  private viewDaily(): string {
+    const key = dateKeyUTC();
+    const level = buildDaily(key);
+    const mod = dailyModifier(key);
+    const world = themeForWorld(level.world);
+    const rec = this.save.daily[key];
+    const streak = dailyStreakFrom(this.save);
+    const now = new Date();
+    const days: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      d.setUTCDate(d.getUTCDate() - i);
+      days.push(dateKeyUTC(d));
+    }
+    const strip = days
+      .map((k) => {
+        const done = Boolean(this.save.daily[k]?.completed);
+        const isToday = k === key;
+        const d = new Date(`${k}T12:00:00Z`);
+        const wd = new Intl.DateTimeFormat('fr-FR', { weekday: 'narrow', timeZone: 'UTC' }).format(d);
+        return `<div class="day-cell ${done ? 'done' : ''} ${isToday ? 'today' : ''}" title="${k}${done ? ' · réussi' : ''}"><span>${wd}</span><b>${d.getUTCDate()}</b>${done ? icon('check', 12) : ''}</div>`;
+      })
+      .join('');
+    const mods: EndlessModifier[] = ['noChrono', 'noLeft', 'noHud', 'fragmentsRequired'];
+    return `
+    <section class="glass mode-hero daily-hero" style="--wa:${world.accent};--wa2:${world.accent2}">
+      <div class="mh-copy">
+        <span class="eyebrow">${icon('moon', 14)} Rituel du jour · ${formatFrDate(key)}</span>
+        <h2>${esc(level.name)}</h2>
+        <p class="wh-tag">« ${esc(level.subtitle)} »</p>
+        <p>Chaque jour à minuit (heure universelle), le Journal compose un nouveau parcours déterministe à partir de motifs éprouvés. Même date, même chemin pour tout le monde.</p>
+        <div class="constraint-box">
+          <span class="cb-label">Contrainte du jour</span>
+          <b>${MODIFIER_LABEL[mod]}</b>
+          <p>${MODIFIER_HELP[mod]}</p>
+        </div>
+        <div class="mode-facts">
+          <span class="chip">${icon('map', 13)} Monde ${world.roman} · ${world.short}</span>
+          <span class="chip">${icon('wave', 13)} 124 BPM</span>
+          <span class="chip">${icon('shard', 13)} 3 fragments à cueillir</span>
+          <span class="chip">${icon('flame', 13)} Série : ${streak} jour${streak > 1 ? 's' : ''}</span>
+        </div>
+        <div class="mode-actions">
+          <button class="btn primary lg" data-action="start-mode" data-mode="daily">${icon('play', 18)} ${rec?.completed ? 'Refaire le rituel' : 'Accomplir le rituel'}</button>
+          ${rec?.completed ? `<span class="done-badge">${icon('check', 14)} Rituel accompli · meilleur score ${displayScore(rec.score)}</span>` : ''}
+        </div>
+      </div>
+      <aside class="mh-side">
+        <div class="mini-panel">
+          <span class="eyebrow">Les sept derniers jours</span>
+          <div class="week-strip">${strip}</div>
+        </div>
+        <div class="mini-panel">
+          <span class="eyebrow">Contraintes qui tournent</span>
+          <ul class="plain-list">${mods.map((m) => `<li class="${m === mod ? 'current' : ''}">${icon(m === mod ? 'check' : 'spark', 13)} <span><b>${MODIFIER_LABEL[m]}</b> — ${MODIFIER_HELP[m]}</span></li>`).join('')}</ul>
+        </div>
+      </aside>
+    </section>`;
+  }
+
+  private viewEndless(): string {
+    const st = this.save.stats;
+    const tiers = TIER_NAMES.map((name, i) => {
+      const from = 3 + i * 28;
+      return `<li style="--tc:${ENDLESS_TIER_ACCENTS[i]}"><span class="tier-roman">${['I', 'II', 'III', 'IV', 'V'][i]}</span><span><b>${name}</b><small>à partir de ${from} temps · palier ${i + 1}/5</small></span></li>`;
+    }).join('');
+    return `
+    <section class="glass mode-hero endless-hero">
+      <div class="mh-copy">
+        <span class="eyebrow">${icon('infinity', 14)} Mode Endless</span>
+        <h2>La Course sans Fin</h2>
+        <p class="wh-tag">« Le Zénith se souvient de chaque foulée. »</p>
+        <p>Un parcours assemblé en continu à partir de motifs faits main. La difficulté grimpe à chaque palier : souffles, fleurs de rappel, courants, puits et marées s'enchaînent de plus en plus vite. Vous disposez de trois souffles : chaque chute consumée vous renvoie au dernier sol sûr.</p>
+        <div class="mode-facts">
+          <span class="chip">${icon('wave', 13)} 138 BPM</span>
+          <span class="chip">${icon('heart', 13)} 3 souffles</span>
+          <span class="chip">${icon('flame', 13)} Difficulté croissante par palier</span>
+          <span class="chip">${icon('clock', 13)} 0,43 s par temps</span>
+        </div>
+        <div class="record-row">
+          <div class="record-box"><span class="eyebrow">Meilleure distance</span><b>${displayDistance(this.save.endless.bestDistance)}</b></div>
+          <div class="record-box"><span class="eyebrow">Meilleur score</span><b>${displayScore(this.save.endless.bestScore)}</b></div>
+          <div class="record-box"><span class="eyebrow">Courses lancées</span><b>${st.endlessRuns}</b></div>
+        </div>
+        <div class="mode-actions">
+          <button class="btn primary lg" data-action="start-mode" data-mode="endless">${icon('play', 18)} Lancer la course</button>
+          <span class="soft-note">Le parcours s'allonge sans fin : chaque palier franchie ajoute un nouveau tronçon.</span>
+        </div>
+      </div>
+      <aside class="mh-side">
+        <div class="mini-panel">
+          <span class="eyebrow">Les cinq paliers</span>
+          <ol class="tier-list">${tiers}</ol>
+        </div>
+        <div class="mini-panel">
+          <span class="eyebrow">Barème du score</span>
+          <ul class="plain-list">
+            <li>${icon('arrow-right', 13)} <span>1 point par décimètre parcouru</span></li>
+            <li>${icon('shard', 13)} <span>+150 par fragment d'aurore cueilli</span></li>
+            <li>${icon('flame', 13)} <span>+200 par palier atteint</span></li>
+            <li>${icon('wave', 13)} <span>+10 par combo rythmique maximal</span></li>
+            <li>${icon('trophy', 13)} <span>+1 000 si la course est terminée</span></li>
+          </ul>
+          <p class="soft-note">Chaque palier franchi ajoute un nouveau tronçon au parcours.</p>
+        </div>
+      </aside>
+    </section>`;
+  }
+
+  private viewTimeAttack(): string {
+    const rows = CAMPAIGN_LEVELS.map((l) => {
+      const unlocked = isLevelUnlocked(this.save, l.index) && Boolean(this.save.levels[l.id]?.completed);
+      const rec = this.save.timeAttack[l.id];
+      const world = themeForWorld(l.world);
+      if (!unlocked) {
+        return `<div class="ta-row locked"><span class="ta-num">${String(l.index + 1).padStart(2, '0')}</span><span class="ta-name"><b>${esc(l.name)}</b><small>${world.roman} · ${world.short}</small></span>${diffBadge(l.difficulty)}<span class="ta-par">Or : ${displayTime(l.parTime)}</span><span class="ta-rec">${icon('lock', 14)} À débloquer</span><span class="ta-go"></span></div>`;
+      }
+      return `<div class="ta-row">
+        <span class="ta-num">${String(l.index + 1).padStart(2, '0')}</span>
+        <span class="ta-name"><b>${esc(l.name)}</b><small>${world.roman} · ${world.short} · ${displayTime(l.parTime)} pour l'or</small></span>
+        ${diffBadge(l.difficulty)}
+        <span class="ta-par">Argent ≤ ${displayTime(l.parTime * 1.15 + 0.4)}</span>
+        <span class="ta-rec">${rec ? `${icon('clock', 14)} ${displayTime(rec.bestTime)} ${medalChip(rec.medal)}` : '<span class="muted">Aucun record</span>'}</span>
+        <span class="ta-go"><button class="btn primary sm" data-action="timeattack-start" data-id="${l.id}">${icon('play', 14)} Courir</button></span>
+      </div>`;
+    }).join('');
+    return `
+    <section class="glass mode-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('hourglass', 14)} Contre-la-montre</span>
+          <h2>Une seule règle : le chrono</h2>
+          <p>Le temps réel s'écoule sans ralentissement : la Chronostase est scellée et les chutes reprennent au début ou à l'ancre du niveau. Chaque niveau terminé en campagne débloque sa course. Décrochez l'or, l'argent ou le bronze selon le temps.</p>
+        </div>
+        <div class="medal-legend">
+          <span class="medal-chip" style="--mc:${MEDAL_COLOR.or}">${icon('medal', 14)} Or</span>
+          <span class="medal-chip" style="--mc:${MEDAL_COLOR.argent}">${icon('medal', 14)} Argent</span>
+          <span class="medal-chip" style="--mc:${MEDAL_COLOR.bronze}">${icon('medal', 14)} Bronze</span>
+          <small>Or : temps de référence · Argent : +15 % et 0,4 s · Bronze : au-delà</small>
+        </div>
+      </div>
+      <div class="ta-list">${rows}</div>
+    </section>`;
+  }
+
+  private viewChallenges(): string {
+    const cards = CHALLENGES.map((c) => {
+      const level = getLevel(c.levelId)!;
+      const world = themeForWorld(level.world);
+      const unlocked = isChallengeUnlocked(this.save, c);
+      const rec = this.save.challenges[c.id];
+      const done = Boolean(rec?.completed);
+      const actions = unlocked
+        ? `<button class="btn ${done ? 'ghost' : 'primary'}" data-action="challenge-start" data-id="${c.id}">${icon(done ? 'retry' : 'flame', 15)} ${done ? 'Refaire le défi' : 'Relever le défi'}</button>`
+        : `<span class="lock-pill">${icon('lock', 14)} Terminez « ${esc(level.name)} » en campagne</span>`;
+      return `
+      <article class="contract-card ${unlocked ? '' : 'locked'} ${done ? 'done' : ''}">
+        <div class="cc-top">
+          <span class="cc-num">Contrat ${String(c.index + 1).padStart(2, '0')}</span>
+          ${done ? `<span class="done-badge">${icon('check', 13)} Réussi</span>` : unlocked ? '<span class="open-badge">Ouvert</span>' : `<span class="lock-pill">${icon('lock', 13)} Scellé</span>`}
+        </div>
+        <h3>${esc(c.name)}</h3>
+        <p class="cc-lore">« ${esc(c.lore)} »</p>
+        <div class="cc-level">
+          <span class="chip mini">${icon('map', 12)} ${world.roman} · ${esc(level.name)}</span>
+          ${diffBadge(level.difficulty)}
+          <span class="chip mini">${icon('clock', 12)} Seuil d'or : ${displayTime(level.parTime)}</span>
+          ${c.timeLimit ? `<span class="chip mini danger">${icon('hourglass', 12)} Limite : ${displayTime(c.timeLimit)}</span>` : ''}
+        </div>
+        <div class="cc-mods">${c.modifiers.map((m) => `<span class="mod-chip" title="${MODIFIER_HELP[m]}">${MODIFIER_LABEL[m]}</span>`).join('')}</div>
+        <p class="cc-help">${c.modifiers.map((m) => MODIFIER_HELP[m]).join(' ')}</p>
+        <div class="cc-foot">
+          <span class="cc-best">${rec?.bestTime !== null && rec?.bestTime !== undefined ? `${icon('clock', 13)} Meilleur temps : ${displayTime(rec.bestTime)}` : done ? 'Réussi' : 'Aucun temps inscrit'}</span>
+          ${actions}
+        </div>
+      </article>`;
+    }).join('');
+    return `
+    <section class="mode-panel plain">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('flame', 14)} Défis du Veilleur</span>
+          <h2>Huit contrats, huit manières de plier le rêve</h2>
+          <p>Chaque contrat reprend un niveau de la campagne avec des contraintes signées. Tous ont été vérifiés par le pilote automatique de VELUM, du premier saut au seuil final. Un défi se débloque en terminant son niveau en campagne.</p>
+        </div>
+        <div class="head-stat"><b>${makeContext(this.save).challengesCompleted}/8</b><span>défis réussis</span></div>
+      </div>
+      <div class="contract-grid">${cards}</div>
+    </section>`;
+  }
+
+  private viewPractice(): string {
+    const unlocked = CAMPAIGN_LEVELS.filter((l) => isLevelUnlocked(this.save, l.index));
+    if (!unlocked.some((l) => l.id === this.practiceId)) {
+      this.practiceId = unlocked[Math.min(unlocked.length - 1, nextLevelIndex(this.save))]?.id ?? 'l01';
+    }
+    const level = getLevel(this.practiceId) ?? CAMPAIGN_LEVELS[0];
+    const world = themeForWorld(level.world);
+    const options = unlocked
+      .map(
+        (l) => `<button class="pick-row ${l.id === this.practiceId ? 'active' : ''}" data-action="practice-select" data-id="${l.id}">
+          <span class="pr-num">${String(l.index + 1).padStart(2, '0')}</span>
+          <span class="pr-name">${esc(l.name)}<small>${WORLDS[l.world].roman} · ${WORLDS[l.world].short}</small></span>
+          ${diffBadge(l.difficulty)}
+          ${l.id === this.practiceId ? icon('check', 16) : ''}
+        </button>`,
+      )
+      .join('');
+    return `
+    <main class="screen page practice-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Entraînement</span>
+          <h1>Apprenez le rêve, sans pression</h1>
+          <p>Un mode libre pour dompter chaque motif : posez vos propres jalons, ralentissez le temps et recommencez autant que nécessaire. Rien n'est enregistré dans vos statistiques.</p>
+        </div>
+        <div class="head-stat"><b>${unlocked.length}/21</b><span>niveaux accessibles</span></div>
+      </div>
+      <div class="practice-layout">
+        <section class="glass practice-pick">
+          <span class="eyebrow">Choisir un niveau</span>
+          <div class="pick-list">${options}</div>
+        </section>
+        <section class="glass practice-detail" style="--wa:${world.accent};--wa2:${world.accent2}">
+          <span class="eyebrow">Monde ${world.roman} · ${world.name}</span>
+          <h2>${esc(level.name)}</h2>
+          <p class="wh-tag">« ${esc(level.subtitle)} »</p>
+          <div class="next-meta">${diffBadge(level.difficulty)}<span class="chip mini">${icon('wave', 12)} ${level.bpm} BPM</span><span class="chip mini">${icon('clock', 12)} ${displayTime(level.parTime)}</span><span class="chip mini">${icon('spark', 12)} ${trackFor(level.trackId).title}</span></div>
+          <div class="mech-list">${level.mechanics.map((m) => `<span class="chip">${MECHANIC_LABEL[m]}</span>`).join('')}</div>
+          <button class="btn primary lg" data-action="practice-start">${icon('target', 18)} S'entraîner sur ce niveau</button>
+          <div class="practice-tips">
+            <div><span class="tip-ico">${icon('target', 18)}</span><b>Jalons</b><p>Touche <kbd>C</kbd> ou bouton « Jalon » en jeu : Lumen réapparaîtra à cet endroit après chaque chute.</p></div>
+            <div><span class="tip-ico">${icon('hourglass', 18)}</span><b>Ralenti</b><p>Le bouton « Ralenti » passe le temps à ×0,65. Le temps ne compte plus, la musique ralentit avec toi.</p></div>
+            <div><span class="tip-ico">${icon('keyboard', 18)}</span><b>Contrôles</b><p><kbd>A</kbd>/<kbd>D</kbd> ou flèches pour courir, <kbd>Espace</kbd> pour sauter (double saut en l'air), <kbd>Maj</kbd>/<kbd>K</kbd> pour l'élan, <kbd>E</kbd> pour le voile, <kbd>Q</kbd> pour la Chronostase, <kbd>Échap</kbd> pour la pause.</p></div>
+          </div>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  private cosmeticSwatch(defId: string): string {
+    const def = COSMETIC_MAP[defId];
+    if (!def) return '';
+    const p = def.preview;
+    if (def.category === 'skin' || def.category === 'palette') {
+      return `<span class="swatch ${def.category}" style="--c1:${p[0]};--c2:${p[1] ?? p[0]};--c3:${p[2] ?? p[1] ?? p[0]}"><i></i><i></i><i></i></span>`;
+    }
+    if (def.category === 'trail') return `<span class="swatch trail" style="--c1:${p[0]};--c2:${p[1] ?? p[0]}"><i></i></span>`;
+    if (def.category === 'particles') return `<span class="swatch particles" style="--c1:${p[0]};--c2:${p[1] ?? p[0]};--c3:${p[2] ?? p[0]}"><i></i><i></i><i></i></span>`;
+    return `<span class="swatch victory" style="--c1:${p[0]};--c2:${p[1] ?? p[0]};--c3:${p[2] ?? p[0]}">${icon('crown', 30)}</span>`;
+  }
+
+  private viewCustomize(): string {
+    const ctx = makeContext(this.save);
+    const cats: CosmeticCategory[] = ['skin', 'trail', 'particles', 'palette', 'victory'];
+    const tabs = cats
+      .map((c) => {
+        const list = cosmeticsByCategory(c);
+        const owned = list.filter((x) => x.unlocked(ctx)).length;
+        return `<button class="seg-tab ${this.cosmeticCat === c ? 'active' : ''}" data-action="cosmetic-cat" data-cat="${c}">${icon(CATEGORY_ICON[c], 16)} ${CATEGORY_LABEL[c]}<span class="tab-count">${owned}/${list.length}</span></button>`;
+      })
+      .join('');
+    const list = cosmeticsByCategory(this.cosmeticCat);
+    const cards = list
+      .map((def) => {
+        const unlocked = def.unlocked(ctx);
+        const equipped = this.save.selected[def.category] === def.id;
+        const swatch = `<div class="cos-art ${def.category}">${this.cosmeticSwatch(def.id)}</div>`;
+        const info = `<div class="cos-info"><div class="cos-head"><b>${esc(def.name)}</b>${equipped ? `<span class="eq-badge">${icon('check', 12)} Équipé</span>` : ''}</div><p>${esc(def.description)}</p><span class="cos-req">${unlocked ? (equipped ? 'Porté par Lumen' : 'Disponible · cliquez pour équiper') : `${icon('lock', 12)} ${esc(def.requirement)}`}</span></div>`;
+        return unlocked
+          ? `<button class="cos-card ${equipped ? 'equipped' : ''}" data-action="select-cosmetic" data-id="${def.id}" aria-pressed="${equipped}">${swatch}${info}</button>`
+          : `<div class="cos-card locked" aria-disabled="true">${swatch}${info}</div>`;
+      })
+      .join('');
+    const selName = (cat: CosmeticCategory) => COSMETIC_MAP[this.save.selected[cat]]?.name ?? '—';
+    return `
+    <main class="screen page customize-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Personnalisation</span>
+          <h1>L'apparence de votre lumière</h1>
+          <p>Apparences, traînées, particules, couleurs et animations de victoire se gagnent uniquement en jouant. Aucun achat, aucune monnaie.</p>
+        </div>
+        <div class="head-stat"><b>${this.save.cosmeticsUnlocked.length}/${COSMETICS.length}</b><span>cosmétiques débloqués</span></div>
+      </div>
+      <div class="custom-layout">
+        <aside class="glass portrait-panel">
+          <span class="eyebrow">Aperçu en direct</span>
+          <canvas id="portrait-canvas" class="portrait-canvas" aria-label="Aperçu de Lumen"></canvas>
+          <div class="portrait-list">
+            <div><span>Apparence</span><b>${esc(selName('skin'))}</b></div>
+            <div><span>Traînée</span><b>${esc(selName('trail'))}</b></div>
+            <div><span>Particules</span><b>${esc(selName('particles'))}</b></div>
+            <div><span>Couleurs</span><b>${esc(selName('palette'))}</b></div>
+            <div><span>Victoire</span><b>${esc(selName('victory'))}</b></div>
+          </div>
+          <p class="soft-note">L'aperçu réagit à la musique du menu.</p>
+        </aside>
+        <section class="custom-main">
+          <div class="seg-tabs wrap">${tabs}</div>
+          <div class="cos-grid">${cards}</div>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  private viewAchievements(): string {
+    const ctx = makeContext(this.save);
+    const earned = ACHIEVEMENTS.filter((a) => this.save.achievements[a.id] !== undefined).length;
+    const cards = ACHIEVEMENTS.map((a) => {
+      const raw = Math.max(0, a.value(ctx));
+      const value = Math.min(a.target, raw);
+      const done = value >= a.target;
+      const pct = Math.round((value / a.target) * 100);
+      const ts = this.save.achievements[a.id];
+      const date = ts ? new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+      const unit = a.unit;
+      return `
+      <article class="ach-card ${done ? 'done' : ''}">
+        <span class="ach-ico">${icon(a.icon, 22)}</span>
+        <div class="ach-body">
+          <div class="ach-head"><h3>${esc(a.name)}</h3>${done ? `<span class="done-badge">${icon('check', 12)} ${date}</span>` : `<span class="ach-pct">${pct} %</span>`}</div>
+          <p>${esc(a.description)}</p>
+          <div class="bar"><i style="width:${pct}%"></i></div>
+          <span class="ach-progress">${done ? 'Accompli' : `${value.toLocaleString('fr-FR')} / ${a.target.toLocaleString('fr-FR')} ${unit}`}</span>
+        </div>
+      </article>`;
+    }).join('');
+    return `
+    <main class="screen page achievements-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Succès</span>
+          <h1>Les trente murmures du rêve</h1>
+          <p>Chaque succès se débloque automatiquement dès que sa condition est remplie. La progression est enregistrée dans votre sauvegarde locale.</p>
+        </div>
+        <div class="head-stat"><b>${earned}/${ACHIEVEMENTS.length}</b><span>succès débloqués</span></div>
+      </div>
+      <div class="ach-grid">${cards}</div>
+    </main>`;
+  }
+
+  private viewStats(): string {
+    const ctx = makeContext(this.save);
+    const st = this.save.stats;
+    const mainCards: { ic: string; label: string; value: string; sub: string }[] = [
+      { ic: 'clock', label: 'Temps de jeu', value: playTimeLabel(st.playSeconds), sub: 'Toutes sessions enregistrées' },
+      { ic: 'map', label: 'Niveaux terminés', value: `${ctx.completed}/21`, sub: `${Math.round((ctx.completed / CAMPAIGN_LEVELS.length) * 100)} % de la campagne` },
+      { ic: 'star', label: 'Étoiles', value: `${ctx.stars}/${STAR_MAX}`, sub: `${ctx.perfects} niveau(x) sans faute` },
+      { ic: 'shard', label: "Fragments d'aurore", value: `${ctx.fragments}/63`, sub: 'Trois par niveau de campagne' },
+      { ic: 'wave', label: 'Combo rythmique record', value: `×${st.maxCombo}`, sub: 'Actions dans la fenêtre du tempo' },
+      { ic: 'trophy', label: 'Score cumulé', value: displayScore(ctx.totalScore), sub: 'Somme des meilleurs scores' },
+      { ic: 'infinity', label: 'Mode Endless', value: displayDistance(this.save.endless.bestDistance), sub: `${st.endlessRuns} courses · record ${displayScore(this.save.endless.bestScore)} pts` },
+      { ic: 'hourglass', label: 'Contre-la-montre', value: `${ctx.timeAttackRecords}/21`, sub: `${ctx.timeAttackGold} médaille(s) d'or · ${st.timeAttackRuns} courses` },
+      { ic: 'flame', label: 'Défis du Veilleur', value: `${ctx.challengesCompleted}/8`, sub: `${st.challengeRuns} tentatives` },
+      { ic: 'moon', label: 'Rituels du jour', value: `${ctx.dailyCompleted}`, sub: `Série actuelle : ${ctx.dailyStreak} jour(s) · ${st.dailyRuns} tentatives` },
+      { ic: 'target', label: 'Sauts', value: st.jumps.toLocaleString('fr-FR'), sub: `${st.dashes.toLocaleString('fr-FR')} élans · ${st.bounces} fleurs de rappel` },
+      { ic: 'feather', label: 'Chutes', value: st.deaths.toLocaleString('fr-FR'), sub: `${st.phases.toLocaleString('fr-FR')} bascules de voile ou de marée` },
+      { ic: 'spark', label: 'Chronostase', value: `${Math.round(st.chronoSeconds)} s`, sub: 'Temps passé à ralentir le rêve' },
+      { ic: 'trophy', label: 'Succès', value: `${Object.keys(this.save.achievements).length}/${ACHIEVEMENTS.length}`, sub: `${this.save.cosmeticsUnlocked.length}/${COSMETICS.length} cosmétiques débloqués` },
+    ];
+    const worldsHtml = WORLDS.map((w, i) => {
+      const pct = Math.round((ctx.worldCounts[i] / ctx.worldTotals[i]) * 100);
+      return `<div class="world-stat" style="--wa:${w.accent}"><span class="ws-ico">${icon(WORLD_ICONS[i], 18)}</span><div class="ws-main"><div class="ws-head"><b>${w.roman} · ${w.name}</b><span>${ctx.worldCounts[i]}/${ctx.worldTotals[i]}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+    }).join('');
+    const diffHtml = DIFFICULTIES.map((d) => {
+      const total = CAMPAIGN_LEVELS.filter((l) => l.difficulty === d).length;
+      return `<div class="diff-stat" style="--dc:${DIFF_COLOR[d]}"><b>${d}</b><span>${ctx.difficultyCompleted[d]}/${total}</span></div>`;
+    }).join('');
+    return `
+    <main class="screen page stats-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Statistiques</span>
+          <h1>La mémoire du voyage</h1>
+          <p>Tout ce que Lumen a traversé, enregistré automatiquement dans la sauvegarde locale.</p>
+        </div>
+        <div class="head-stat"><b>${playTimeLabel(st.playSeconds)}</b><span>de rêve éveillé</span></div>
+      </div>
+      <div class="stat-grid">${mainCards
+        .map((c) => `<article class="stat-card"><span class="stat-ico">${icon(c.ic, 18)}</span><span class="stat-label">${c.label}</span><b class="stat-value">${c.value}</b><span class="stat-sub">${c.sub}</span></article>`)
+        .join('')}</div>
+      <div class="stats-two">
+        <section class="glass stat-panel">
+          <span class="eyebrow">Progression par monde</span>
+          <div class="world-stat-list">${worldsHtml}</div>
+        </section>
+        <section class="glass stat-panel">
+          <span class="eyebrow">Répartition par difficulté</span>
+          <div class="diff-stat-row">${diffHtml}</div>
+          <p class="soft-note">Easy : Aubes · Normal : Marées, Échos et Verre · Hard : fin des Marées et des Échos · Expert : Horloge de Verre et début du Zénith · Master : cinq derniers seuils.</p>
+          <div class="next-meta">
+            <span class="chip">${icon('check', 13)} 3 étoiles : terminer, 3 fragments, zéro chute</span>
+            <span class="chip">${icon('wave', 13)} Précision : actions dans la fenêtre rythmique</span>
+          </div>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  private viewSettings(): string {
+    const s = this.save.settings;
+    const seg = (action: string, key: string, value: string, label: string, current: string) =>
+      `<button class="seg-btn ${current === value ? 'active' : ''}" data-action="${action}" data-value="${value}" aria-pressed="${current === value}">${label}</button>`;
+    return `
+    <main class="screen page settings-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Réglages</span>
+          <h1>Accorder le rêve</h1>
+          <p>Volumes séparés pour la musique et les effets, confort visuel, contrôles tactiles et sauvegarde portable. Tout est conservé automatiquement sur cet appareil.</p>
+        </div>
+      </div>
+      <div class="settings-grid">
+        <section class="glass set-card">
+          <div class="set-head"><span class="set-ico">${icon('sound', 20)}</span><div><h2>Audio</h2><p>Musique et effets sont synthétisés en direct (Web Audio) et réglables séparément.</p></div></div>
+          <label class="range-row" for="set-music">
+            <span class="range-label">${icon('wave', 16)} Musique <i>Volume de la bande-son</i></span>
+            <input id="set-music" type="range" min="0" max="100" step="1" value="${Math.round(s.music * 100)}" data-setting="music" />
+            <output class="range-val" data-value-for="music">${Math.round(s.music * 100)} %</output>
+          </label>
+          <label class="range-row" for="set-sfx">
+            <span class="range-label">${icon('spark', 16)} Effets <i>Sauts, chocs, fragments, succès</i></span>
+            <input id="set-sfx" type="range" min="0" max="100" step="1" value="${Math.round(s.sfx * 100)}" data-setting="sfx" />
+            <output class="range-val" data-value-for="sfx">${Math.round(s.sfx * 100)} %</output>
+          </label>
+          <p class="soft-note">Astuce : relâchez le curseur des effets pour entendre un soupçon de confirmation.</p>
+        </section>
+
+        <section class="glass set-card">
+          <div class="set-head"><span class="set-ico">${icon('eye', 20)}</span><div><h2>Confort de jeu</h2><p>Des aides visuelles et des options d'accessibilité, sans jamais modifier la physique.</p></div></div>
+          <div class="set-row"><div><b>Indices de mécanique</b><p>Affiche les rappels de contrôle au moment où chaque mécanique apparaît.</p></div><button class="toggle ${s.hints ? 'on' : ''}" data-action="setting-toggle" data-key="hints" role="switch" aria-checked="${s.hints}" aria-label="Indices de mécanique"><i></i><span>${s.hints ? 'Activés' : 'Masqués'}</span></button></div>
+          <div class="set-row"><div><b>Tremblement d'écran</b><p>Secousses caméra lors des chocs et des fleurs de rappel.</p></div><button class="toggle ${s.shake ? 'on' : ''}" data-action="setting-toggle" data-key="shake" role="switch" aria-checked="${s.shake}" aria-label="Tremblement d'écran"><i></i><span>${s.shake ? 'Activé' : 'Masqué'}</span></button></div>
+          <div class="set-row"><div><b>Qualité graphique</b><p>« Auto » réduit les effets sur les appareils modestes.</p></div><div class="seg">${seg('set-quality', 'quality', 'auto', 'Auto', s.quality)}${seg('set-quality', 'quality', 'high', 'Haute', s.quality)}${seg('set-quality', 'quality', 'low', 'Basse', s.quality)}</div></div>
+          <div class="set-row"><div><b>Boutons tactiles</b><p>« Auto » les affiche sur téléphone et tablette, les masque sur ordinateur.</p></div><div class="seg">${seg('set-touch', 'touch', 'auto', 'Auto', s.touch)}${seg('set-touch', 'touch', 'on', 'Toujours', s.touch)}${seg('set-touch', 'touch', 'off', 'Jamais', s.touch)}</div></div>
+        </section>
+
+        <section class="glass set-card">
+          <div class="set-head"><span class="set-ico">${icon('download', 20)}</span><div><h2>Sauvegarde</h2><p>Progression, records, succès, cosmétiques, réglages et statistiques sont stockés dans le navigateur (LocalStorage) et mis à jour à chaque événement important.</p></div></div>
+          <div class="save-summary">
+            <span class="chip">${icon('check', 13)} Dernière mise à jour : ${new Date(this.save.updatedAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+            <span class="chip">${icon('map', 13)} ${makeContext(this.save).completed}/21 niveaux</span>
+            ${this.saveManager.isMemoryOnly ? `<span class="chip danger">${icon('info', 13)} Stockage local indisponible : sauvegarde en mémoire seulement</span>` : `<span class="chip">${icon('check', 13)} Enregistrement local actif</span>`}
+          </div>
+          <div class="save-actions">
+            <button class="btn primary" data-action="export">${icon('download', 16)} Exporter la sauvegarde</button>
+            <label class="btn ghost file-label" for="import-file">${icon('upload', 16)} Importer une sauvegarde<input id="import-file" type="file" accept="application/json,.json" /></label>
+            <button class="btn ghost" data-action="reset-ask">${icon('trash', 16)} Réinitialiser</button>
+          </div>
+          <p class="soft-note">L'export produit un fichier JSON lisible (application « velum », version 1). L'import valide et fusionne les données avec une sauvegarde neuve : aucun fichier étranger n'est accepté.</p>
+        </section>
+
+        <section class="glass set-card">
+          <div class="set-head"><span class="set-ico">${icon('keyboard', 20)}</span><div><h2>Commandes</h2><p>Toutes les actions sont disponibles au clavier, à la souris et au tactile.</p></div></div>
+          <div class="controls-table">
+            <div><span>Courir à gauche / droite</span><kbd>A</kbd> <kbd>D</kbd> ou <kbd>←</kbd> <kbd>→</kbd> <i>ou pad tactile</i></div>
+            <div><span>Sauter / double saut</span><kbd>Espace</kbd> <kbd>W</kbd> <kbd>↑</kbd> <i>ou clic gauche / pad Saut (maintenir pour sauter plus haut)</i></div>
+            <div><span>Élan (dash)</span><kbd>Maj</kbd> <kbd>K</kbd> <i>ou clic droit / pad Élan</i></div>
+            <div><span>Basculer le Voile</span><kbd>E</kbd> <kbd>S</kbd> <kbd>↓</kbd> <i>ou pad Voile</i></div>
+            <div><span>Chronostase (ralentir)</span><kbd>Q</kbd> <kbd>L</kbd> <i>maintenir, ou pad Chrono</i></div>
+            <div><span>Jalon d'entraînement</span><kbd>C</kbd> <i>ou bouton Jalon</i></div>
+            <div><span>Pause / reprendre</span><kbd>Échap</kbd> <kbd>P</kbd> <i>ou bouton pause</i></div>
+            <div><span>Recommencer</span><kbd>R</kbd> <i>en jeu, hors entraînement</i></div>
+          </div>
+        </section>
+
+        <section class="glass set-card about-card">
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse cinq mondes d'architecture impossible ; la musique est composée en direct par un synthétiseur Web Audio à partir de 24 partitions originales.</p></div></div>
+          <div class="about-facts">
+            <div><b>21</b><span>niveaux de campagne faits main</span></div>
+            <div><b>24</b><span>pistes originales synthétisées</span></div>
+            <div><b>30</b><span>succès · 26 cosmétiques</span></div>
+            <div><b>8</b><span>défis du Veilleur vérifiés par bot</span></div>
+          </div>
+          <p class="soft-note">Création, design, code et direction artistique : Alessio. Rendu : Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License).</p>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  private viewResult(): string {
+    const r = this.result;
+    if (!r) return '';
+    const rewardsHtml =
+      r.rewards.length > 0
+        ? r.rewards
+            .map((text, i) => `<span class="reward-chip">${medallionSmall(r.rewardIcons[i] ?? 'spark')} ${esc(text)}</span>`)
+            .join('')
+        : `<span class="reward-none">${r.mode === 'practice' ? 'Mode entraînement : rien à débloquer.' : 'Aucune nouvelle récompense — le rêve se souvient déjà de toi.'}</span>`;
+    return `
+    <main class="screen result-screen">
+      <div class="result-wrap">
+        <section class="result-hero" style="--wa:${themeForWorld(r.worldId).accent};--wa2:${themeForWorld(r.worldId).accent2}">
+          <canvas id="victory-canvas" class="victory-canvas" aria-hidden="true"></canvas>
+          <div class="result-hero-copy">
+            <span class="eyebrow">${esc(r.kicker)}</span>
+            <h1>${esc(r.title)}</h1>
+            <p class="result-level">${esc(r.levelName)}</p>
+            <p class="result-sub">${esc(r.levelSubtitle)}</p>
+            ${r.mode === 'campaign' || r.mode === 'practice' ? `<div class="result-stars">${starsHtml(r.stars, 26)}</div>` : ''}
+            ${r.mode === 'campaign' ? '<p class="star-legend">1 · terminer &nbsp; 2 · trois fragments &nbsp; 3 · zéro chute</p>' : ''}
+          </div>
+        </section>
+        <section class="result-body">
+          <div class="result-top">
+            <div class="badge-ring" style="--bc:${r.badgeColor}"><span class="badge-sub">${esc(r.badgeSub)}</span><b>${esc(r.badgeMain)}</b><span class="badge-diff">${r.difficulty}</span></div>
+            <div class="result-cells">
+              ${r.cells.map((c) => `<div class="result-cell"><span>${esc(c.label)}</span><b>${esc(c.value)}</b>${c.hint ? `<small>${esc(c.hint)}</small>` : ''}</div>`).join('')}
+            </div>
+          </div>
+          <p class="result-note">${esc(r.note)}</p>
+          <div class="result-rewards">
+            <span class="eyebrow">Récompenses</span>
+            <div class="reward-list">${rewardsHtml}</div>
+          </div>
+          <div class="result-actions">
+            <button class="btn primary lg" data-action="retry">${icon('retry', 18)} Recommencer</button>
+            <button class="btn gold lg" data-action="result-next">${icon(r.next.act === 'level' || r.next.act === 'challenge' ? 'next' : 'arrow-right', 18)} ${esc(r.next.label)}</button>
+            <button class="btn ghost lg" data-action="nav" data-screen="home">${icon('home', 18)} Accueil</button>
+          </div>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  // ─────────────────────────────────────────────────────────── game HUD
+
+  private renderGameUI(s: Session): void {
+    const st = s.state;
+    const level = st.level;
+    const touch = this.touchActive();
+    const noHud = hasModifier(st, 'noHud');
+    const phaseOk = canUsePhase(st);
+    const chronoOk = canUseChrono(st);
+    const hintsOn = this.save.settings.hints && !noHud;
+    this.ui.className = `ui-game${touch ? ' touch-on' : ''}${noHud ? ' no-hud' : ''}`;
+    this.ui.innerHTML = `
+      <div class="hud">
+        <div class="hud-top">
+          <button class="glass-btn hud-pause" data-action="pause" aria-label="Pause">${icon('pause', 20)}</button>
+          <div class="hud-title"><span class="eyebrow">${esc(s.eyebrow)}</span><b>${esc(s.hudTitle)}</b></div>
+          <div class="hud-metrics">
+            <div class="hud-bar-wrap">
+              <div class="hud-bar"><i data-hud="fill"></i>${st.checkpoint ? `<b class="cp-marker" style="left:${Math.max(0, Math.min(100, ((st.checkpoint.x - level.startX) / (level.finishX - level.startX)) * 100))}%" title="Ancre"></b>` : ''}</div>
+              <span class="hud-pct" data-hud="pct">0 %</span>
+            </div>
+            <span class="hud-time" data-hud="time">00:00.00</span>
+            <div class="hud-shards" title="Fragments d'aurore">
+              <span class="hud-shard" data-hud="shard0">${icon('shard', 15)}</span>
+              <span class="hud-shard" data-hud="shard1">${icon('shard', 15)}</span>
+              <span class="hud-shard" data-hud="shard2">${icon('shard', 15)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="hud-sub">
+          <span class="hud-combo" data-hud="combo"></span>
+          ${phaseOk ? `<span class="hud-pill phase" data-hud="phasePill">${icon('moon', 13)}<span>Voile</span><b data-hud="phaseText">Encre</b></span>` : ''}
+          ${chronoOk ? `<span class="hud-pill chrono" data-hud="chronoPill"><span>Chrono</span><i><b data-hud="chronoFill"></b></i></span>` : ''}
+          ${s.mode === 'endless' ? `<span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill lives" data-hud="lives"></span>` : ''}
+          ${st.options.timeLimit ? `<span class="hud-pill limit" data-hud="limit"></span>` : ''}
+          ${s.mode === 'practice' ? `<span class="hud-pill cp-note" data-hud="cpNote"></span>` : ''}
+        </div>
+        ${hintsOn ? `<div class="hud-hint" data-hud="hint"><span class="hint-keys" data-hud="hintKeys"></span><span class="hint-text" data-hud="hintText"></span></div>` : ''}
+        ${
+          s.mode === 'practice'
+            ? `<div class="practice-bar">
+                 <button class="glass-btn" data-action="practice-checkpoint">${icon('target', 16)} Jalon <kbd>C</kbd></button>
+                 <button class="glass-btn" data-action="practice-slow" data-hud="slowBtn" aria-pressed="${st.practiceSlow}">${icon('hourglass', 16)} Ralenti</button>
+               </div>`
+            : ''
+        }
+        <div class="touch-ui" aria-hidden="true">
+          <div class="touch-pad touch-left">
+            <button class="tbtn tleft" data-touch="left" aria-label="Reculer">${icon('arrow-left', 26)}</button>
+            <button class="tbtn tright" data-touch="right" aria-label="Avancer">${icon('arrow-right', 26)}</button>
+          </div>
+          <div class="touch-pad touch-right">
+            ${canUseDash(st) ? `<button class="tbtn tsmall tdash" data-touch="dash" aria-label="Élan">${icon('bolt', 19)}<span>Élan</span></button>` : ''}
+            ${phaseOk ? `<button class="tbtn tsmall tphase" data-touch="phase" aria-label="Voile">${icon('moon', 19)}<span>Voile</span></button>` : ''}
+            ${s.mode === 'practice' ? `<button class="tbtn tsmall tslow" data-action="practice-slow" aria-label="Ralenti">${icon('hourglass', 19)}<span>Ralenti</span></button>` : chronoOk ? `<button class="tbtn tsmall tslow" data-touch="slow" aria-label="Chronostase">${icon('hourglass', 19)}<span>Chrono</span></button>` : ''}
+            <button class="tbtn tjump" data-touch="jump" aria-label="Sauter">${icon('spark', 26)}<span>Saut</span></button>
+          </div>
+        </div>
+        <div class="pause-overlay" data-hud="pauseOverlay" aria-hidden="true">
+          <div class="pause-panel" role="dialog" aria-modal="true" aria-label="Pause">
+            <span class="eyebrow">Pause</span>
+            <h2>${esc(s.hudTitle)}</h2>
+            <p class="pause-sub">${esc(level.subtitle)}</p>
+            <div class="pause-actions">
+              <button class="btn primary lg" data-action="resume">${icon('play', 18)} Reprendre</button>
+              <button class="btn ghost" data-action="restart">${icon('retry', 16)} Recommencer</button>
+              ${!level.generated ? `<button class="btn ghost" data-action="to-practice">${icon('target', 16)} Passer en entraînement</button>` : ''}
+              <button class="btn ghost" data-action="quit">${icon('arrow-left', 16)} Quitter</button>
+            </div>
+            <p class="pause-tip">${icon('keyboard', 14)} <kbd>Échap</kbd> ou <kbd>P</kbd> pour reprendre · <kbd>R</kbd> pour recommencer</p>
+            ${s.mode === 'challenge' && s.challenge ? `<div class="pause-contract"><b>Contrat : ${esc(s.challenge.name)}</b><span>${s.challenge.modifiers.map((m) => MODIFIER_LABEL[m]).join(' · ')}</span></div>` : ''}
+          </div>
+        </div>
+      </div>`;
+
+    const q = <T extends HTMLElement>(sel: string): T | null => this.ui.querySelector<T>(sel);
+    const overlay = q<HTMLElement>('[data-hud="pauseOverlay"]')!;
+    this.hud = {
+      fill: q<HTMLElement>('[data-hud="fill"]')!,
+      pct: q<HTMLElement>('[data-hud="pct"]')!,
+      time: q<HTMLElement>('[data-hud="time"]')!,
+      shards: [q<HTMLElement>('[data-hud="shard0"]')!, q<HTMLElement>('[data-hud="shard1"]')!, q<HTMLElement>('[data-hud="shard2"]')!],
+      combo: q<HTMLElement>('[data-hud="combo"]'),
+      chronoFill: q<HTMLElement>('[data-hud="chronoFill"]'),
+      chronoPill: q<HTMLElement>('[data-hud="chronoPill"]'),
+      phaseText: q<HTMLElement>('[data-hud="phaseText"]'),
+      phasePill: q<HTMLElement>('[data-hud="phasePill"]'),
+      hint: q<HTMLElement>('[data-hud="hint"]'),
+      hintKeys: q<HTMLElement>('[data-hud="hintKeys"]'),
+      hintText: q<HTMLElement>('[data-hud="hintText"]'),
+      lives: q<HTMLElement>('[data-hud="lives"]'),
+      tier: q<HTMLElement>('[data-hud="tier"]'),
+      limit: q<HTMLElement>('[data-hud="limit"]'),
+      cpNote: q<HTMLElement>('[data-hud="cpNote"]'),
+      slowBtn: q<HTMLElement>('[data-hud="slowBtn"]'),
+      pauseOverlay: overlay,
+    };
+    this.updateHud();
+  }
+
+  private updateHud(): void {
+    const s = this.session;
+    const h = this.hud;
+    if (!s || !h) return;
+    const st = s.state;
+    const p = st.player;
+    const level = st.level;
+    const prog = Math.max(0, Math.min(100, st.finished ? 100 : st.progress));
+    h.fill.style.width = `${prog}%`;
+    h.pct.textContent = `${Math.floor(prog)} %`;
+    h.time.textContent = displayTime(st.realTime);
+    for (let i = 0; i < 3; i++) h.shards[i].classList.toggle('on', st.shards[i]);
+
+    if (h.combo) {
+      const show = s.mode !== 'endless' && st.combo >= 2 && !st.dead;
+      h.combo.classList.toggle('show', show);
+      if (show) h.combo.innerHTML = `${icon('wave', 13)} Combo ×${st.combo}`;
+    }
+    if (h.phaseText && h.phasePill) {
+      const or = p.phase === 1;
+      h.phaseText.textContent = or ? 'Or' : 'Encre';
+      h.phasePill.classList.toggle('flip', or);
+      h.phasePill.classList.toggle('blocked', st.lastEvent === 'phaseBlocked' && st.blocks > 0 && st.dead === false);
+    }
+    if (h.chronoFill) {
+      h.chronoFill.style.width = `${Math.max(0, Math.min(100, p.chrono))}%`;
+      h.chronoPill?.classList.toggle('active', p.chronoActive);
+    }
+    if (h.lives && s.mode === 'endless') {
+      const lives = Math.max(0, st.lives);
+      h.lives.innerHTML = `${icon('heart', 12)} ${'◆ '.repeat(lives).trim() || '—'}`;
+      h.lives.classList.toggle('low', lives <= 1);
+    }
+    if (h.tier && s.mode === 'endless') {
+      const tier = endlessTier(st.beat);
+      h.tier.innerHTML = `${icon('flame', 12)} ${TIER_NAMES[tier]}`;
+      h.tier.style.setProperty('--tc', ENDLESS_TIER_ACCENTS[tier]);
+    }
+    if (h.limit && st.options.timeLimit) {
+      const remaining = Math.max(0, st.options.timeLimit - st.realTime);
+      h.limit.innerHTML = `${icon('hourglass', 12)} Seuil : ${remaining.toFixed(1)} s`;
+      h.limit.classList.toggle('danger', remaining < 5);
+    }
+    if (h.cpNote && s.mode === 'practice') {
+      h.cpNote.innerHTML = st.practiceCheckpoint ? `${icon('target', 12)} Jalon placé` : 'Aucun jalon';
+      h.cpNote.classList.toggle('placed', Boolean(st.practiceCheckpoint));
+    }
+    if (h.slowBtn) {
+      h.slowBtn.classList.toggle('active', st.practiceSlow);
+      h.slowBtn.setAttribute('aria-pressed', st.practiceSlow ? 'true' : 'false');
+    }
+    if (h.hint && h.hintKeys && h.hintText) {
+      let active: Hint | null = null;
+      let activeIdx = -1;
+      for (let i = 0; i < level.hints.length; i++) {
+        const hnt = level.hints[i];
+        if (st.beat >= hnt.beat - 0.45 && st.beat <= hnt.beat + 5.2) {
+          active = hnt;
+          activeIdx = i;
+        }
+      }
+      if (activeIdx !== s.hintIndex) {
+        s.hintIndex = activeIdx;
+        if (active) {
+          h.hintKeys.textContent = active.keys ?? '';
+          h.hintText.textContent = active.text;
+          h.hint.classList.add('show');
+        } else {
+          h.hint.classList.remove('show');
+        }
+      }
+    }
+    // Keep the touch slow button in sync during practice.
+    this.ui.querySelectorAll<HTMLElement>('.touch-ui [data-action="practice-slow"]').forEach((b) => {
+      b.classList.toggle('active', st.practiceSlow);
+    });
+  }
+}
+
+function medallionSmall(iconName: string): string {
+  return `<span class="reward-ico">${icon(iconName, 14)}</span>`;
+}
+
+export function bootVelum(): void {
+  new VelumApp();
+}

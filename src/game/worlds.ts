@@ -1,0 +1,165 @@
+// The five worlds of VELUM and their visual identities.
+
+export interface WorldTheme {
+  id: number;
+  roman: string;
+  name: string;
+  short: string;
+  tagline: string;
+  blurb: string;
+  music: string;
+  /** Sky gradient stops, top to horizon. */
+  sky: [string, string, string, string];
+  ink: string;
+  far: string;
+  mid: string;
+  near: string;
+  stone: string;
+  stoneLight: string;
+  stoneEdge: string;
+  accent: string;
+  accent2: string;
+  glow: string;
+  danger: string;
+  collect: string;
+  player: string;
+  playerGlow: string;
+  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith';
+}
+
+export const WORLDS: WorldTheme[] = [
+  {
+    id: 0,
+    roman: 'I',
+    name: "L'Atelier des Aubes",
+    short: 'Les Aubes',
+    tagline: 'Là où les escaliers apprennent à respirer.',
+    blurb:
+      "Des arches de plâtre rose suspendues au-dessus d'une mer de nuages. Lumen s'éveille ici, et chaque saut réveille une aurore.",
+    music: 'Harpe de brume, cordes chaudes, percussions de bois',
+    sky: ['#171233', '#452a5e', '#b4597a', '#ffb37a'],
+    ink: '#0d0a20',
+    far: '#3b2a5f',
+    mid: '#6b3e6f',
+    near: '#1f1736',
+    stone: '#f4dcc6',
+    stoneLight: '#fff3e2',
+    stoneEdge: '#e59b7c',
+    accent: '#ffbe78',
+    accent2: '#ff7e8f',
+    glow: '#ffe8bd',
+    danger: '#ff5e78',
+    collect: '#ffe59a',
+    player: '#fff0d2',
+    playerGlow: '#ffaf68',
+    art: 'dawn',
+  },
+  {
+    id: 1,
+    roman: 'II',
+    name: 'Le Jardin des Marées',
+    short: 'Les Marées',
+    tagline: 'Le ciel monte, l’eau se souvient.',
+    blurb:
+      "Un jardin noyé sous une lune trop proche. Les lotus retiennent les chutes, les courants chantent, et la gravité obéit aux marées.",
+    music: 'Koto liquide, basses profondes, chœurs de roseaux',
+    sky: ['#061923', '#0d3b46', '#1d7a78', '#9fe6c4'],
+    ink: '#04151c',
+    far: '#0d3540',
+    mid: '#176260',
+    near: '#08242c',
+    stone: '#d3f1e2',
+    stoneLight: '#f1fff6',
+    stoneEdge: '#5fbfa4',
+    accent: '#7df0c8',
+    accent2: '#ffd67a',
+    glow: '#c8fff0',
+    danger: '#ff6f91',
+    collect: '#ffe7a0',
+    player: '#e9fff4',
+    playerGlow: '#5fe8c1',
+    art: 'garden',
+  },
+  {
+    id: 2,
+    roman: 'III',
+    name: 'La Bibliothèque des Échos',
+    short: 'Les Échos',
+    tagline: 'Chaque page ouverte est une autre dimension.',
+    blurb:
+      "Une bibliothèque sans plafond, où les livres flottent comme des oiseaux. Le Voile sépare deux versions du même rêve : l'Encre et l'Or.",
+    music: 'Clavecin spectral, harpe inversée, chœurs de papier',
+    sky: ['#0c0a2c', '#241a5c', '#56358f', '#e3a16b'],
+    ink: '#080718',
+    far: '#1f1a55',
+    mid: '#44307e',
+    near: '#120f2d',
+    stone: '#e7dcff',
+    stoneLight: '#fbf7ff',
+    stoneEdge: '#9d86f2',
+    accent: '#ffc978',
+    accent2: '#b99cff',
+    glow: '#ffe6b8',
+    danger: '#ff5d8f',
+    collect: '#ffe7aa',
+    player: '#fff4e0',
+    playerGlow: '#ffc46f',
+    art: 'library',
+  },
+  {
+    id: 3,
+    roman: 'IV',
+    name: "L'Horloge de Verre",
+    short: 'Le Verre',
+    tagline: 'Chaque seconde est un cristal à ne pas briser.',
+    blurb:
+      "Une horloge astronomique taillée dans le verre. Les engrenages tournent au rythme du cœur, et le temps lui-même accepte de ralentir.",
+    music: 'Célesta de cristal, synthés soyeux, percussions d’horlogerie',
+    sky: ['#0a0922', '#1d1d5c', '#3d4aa3', '#ff8fc4'],
+    ink: '#070718',
+    far: '#161747',
+    mid: '#2b2f76',
+    near: '#0b0c27',
+    stone: '#dcefff',
+    stoneLight: '#f7fdff',
+    stoneEdge: '#7ecbff',
+    accent: '#7ee8ff',
+    accent2: '#ff90c8',
+    glow: '#d9f8ff',
+    danger: '#ff547e',
+    collect: '#ffe8b0',
+    player: '#f2fbff',
+    playerGlow: '#78e3ff',
+    art: 'clock',
+  },
+  {
+    id: 4,
+    roman: 'V',
+    name: 'Le Cœur du Zénith',
+    short: 'Le Zénith',
+    tagline: 'Au bout de la nuit, une dernière aube.',
+    blurb:
+      "Le sommet de tout : un soleil noir entouré d'or fondu. Ici, chaque mécanique du rêve se répond, et VELUM garde sa dernière porte.",
+    music: 'Orchestre d’éclipses, orgue d’obsidienne, chœurs d’or',
+    sky: ['#07060f', '#1b1124', '#5a2320', '#ffb03a'],
+    ink: '#06050b',
+    far: '#221522',
+    mid: '#4a2421',
+    near: '#100b17',
+    stone: '#f6e3c2',
+    stoneLight: '#fff5df',
+    stoneEdge: '#d69b4a',
+    accent: '#ffc65c',
+    accent2: '#ff6a4d',
+    glow: '#ffe2a1',
+    danger: '#ff4d5e',
+    collect: '#fff0b8',
+    player: '#fff6dc',
+    playerGlow: '#ffb03a',
+    art: 'zenith',
+  },
+];
+
+export function themeForWorld(id: number): WorldTheme {
+  return WORLDS[Math.max(0, Math.min(WORLDS.length - 1, id))];
+}
