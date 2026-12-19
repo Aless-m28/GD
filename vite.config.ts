@@ -26,5 +26,9 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    // The bot simulations are CPU-heavy (27 levels + 27 mirrors + 3 bosses + modes):
+    // keep a generous budget so slower CI runners never hit the default 5 s.
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
 });
