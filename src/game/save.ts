@@ -5,6 +5,8 @@
 import { BOSSES, getBoss } from './bosses';
 import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel } from './levels';
 import { buildGhost, GhostData, normalizeGhost } from './ghost';
+import { normalizeEditorLevels, EditorLevel } from './editor';
+import { MarathonRun, MARATHON_TOP, sortMarathonRuns } from './marathon';
 import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
 import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
 import { STORY_MAP } from './story';
@@ -105,6 +107,11 @@ export interface StatsData {
   // ── v2.1
   ghostsBeaten: number;
   rebounds: number;
+  // ── v2.2
+  marathonRuns: number;
+  marathonClean: number;
+  editorTries: number;
+  editorCompletions: number;
 }
 
 export interface SaveData {
@@ -127,6 +134,10 @@ export interface SaveData {
   bosses: Record<string, BossRecord>;
   /** Story fragments already read. */
   storyRead: string[];
+  /** v2.2: levels saved in the Atelier (local browser). */
+  editorLevels: EditorLevel[];
+  /** v2.2: Marathon local leaderboard (top 20). */
+  marathon: { runs: MarathonRun[]; bestTime: number | null; completed: boolean };
 }
 
 export const SAVE_KEY = 'velum.save.v1';
@@ -173,6 +184,10 @@ export function defaultSave(): SaveData {
       bossRuns: 0,
       ghostsBeaten: 0,
       rebounds: 0,
+      marathonRuns: 0,
+      marathonClean: 0,
+      editorTries: 0,
+      editorCompletions: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -184,6 +199,8 @@ export function defaultSave(): SaveData {
     mirror: {},
     bosses: {},
     storyRead: [],
+    editorLevels: [],
+    marathon: { runs: [], bestTime: null, completed: false },
     settings: {
       music: 0.65,
       sfx: 0.8,
@@ -270,6 +287,10 @@ export function normalizeSave(raw: unknown): SaveData {
       bossRuns: Math.floor(num(s.bossRuns, 0, 0, 1e6)),
       ghostsBeaten: Math.floor(num(s.ghostsBeaten, 0, 0, 1e9)),
       rebounds: Math.floor(num(s.rebounds, 0, 0, 1e9)),
+      marathonRuns: Math.floor(num(s.marathonRuns, 0, 0, 1e6)),
+      marathonClean: Math.floor(num(s.marathonClean, 0, 0, 1e6)),
+      editorTries: Math.floor(num(s.editorTries, 0, 0, 1e6)),
+      editorCompletions: Math.floor(num(s.editorCompletions, 0, 0, 1e6)),
     };
   }
   if (isObj(src.mirror)) {
@@ -353,6 +374,30 @@ export function normalizeSave(raw: unknown): SaveData {
       touch: st.touch === 'on' || st.touch === 'off' || st.touch === 'auto' ? st.touch : 'auto',
       quality: st.quality === 'high' || st.quality === 'low' || st.quality === 'auto' ? st.quality : 'auto',
       ghost: bool(st.ghost, true),
+    };
+  }
+  // v2.2: Atelier levels and Marathon leaderboard (absent from v2.1 saves).
+  base.editorLevels = normalizeEditorLevels(src.editorLevels);
+  if (isObj(src.marathon)) {
+    const runs: MarathonRun[] = [];
+    if (Array.isArray(src.marathon.runs)) {
+      for (const r of src.marathon.runs.slice(0, MARATHON_TOP * 2)) {
+        if (!isObj(r)) continue;
+        const time = num(r.time, 0, 0.01, 100000);
+        if (!(time > 0)) continue;
+        runs.push({
+          time: Math.round(time * 100) / 100,
+          seed: Math.floor(num(r.seed, 1, 0, 0xffffffff)),
+          date: Math.floor(num(r.date, 0, 0, 1e15)),
+          deaths: Math.floor(num(r.deaths, 0, 0, 1000)),
+        });
+      }
+    }
+    const sorted = sortMarathonRuns(runs);
+    base.marathon = {
+      runs: sorted,
+      bestTime: sorted.length > 0 ? sorted[0].time : null,
+      completed: bool(src.marathon.completed, sorted.length > 0),
     };
   }
   // The import may contain unlocked tables that are older than the records.
@@ -771,6 +816,59 @@ export function commitEndless(save: SaveData, state: RunState, result: RunResult
   save.endless.bestScore = Math.max(save.endless.bestScore, score);
   const sync = syncUnlocks(save);
   return { sync, newRecord, improved: newRecord, starsGained: 0, newShards: 0, distance, score, tier };
+}
+
+/** v2.2 Atelier: record a finished or abandoned try on a custom level. */
+export function commitEditorPlay(
+  save: SaveData,
+  levelId: string,
+  state: RunState,
+  result: RunResult,
+): CommitOutcome & { bestTime: number | null; stars: number } {
+  addCommonStats(save, state);
+  save.stats.editorTries += 1;
+  const rec = save.editorLevels.find((l) => l.id === levelId);
+  let bestTime: number | null = rec?.bestTime ?? null;
+  let stars = rec?.stars ?? 0;
+  if (rec && result.finished) {
+    rec.completed = true;
+    save.stats.editorCompletions += 1;
+    stars = Math.max(stars, result.stars);
+    rec.stars = stars;
+    if (bestTime === null || result.time < bestTime) bestTime = Math.round(result.time * 100) / 100;
+    rec.bestTime = bestTime;
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: Boolean(result.finished && bestTime === Math.round(result.time * 100) / 100), improved: Boolean(result.finished), starsGained: 0, newShards: 0, bestTime, stars };
+}
+
+/** v2.2 Marathon: record a finished run in the local top 20. */
+export function commitMarathon(
+  save: SaveData,
+  seed: number,
+  state: RunState,
+  result: RunResult,
+): CommitOutcome & { rank: number; bestTime: number | null; clean: boolean } {
+  addCommonStats(save, state);
+  let rank = 0;
+  let clean = false;
+  let newRecord = false;
+  if (result.finished) {
+    const time = Math.round(result.time * 100) / 100;
+    const run: MarathonRun = { time, seed, date: Date.now(), deaths: result.deaths };
+    const prevBest = save.marathon.bestTime;
+    save.marathon.runs = sortMarathonRuns([...save.marathon.runs, run]);
+    save.marathon.completed = true;
+    save.marathon.bestTime = save.marathon.runs[0]?.time ?? time;
+    save.stats.marathonRuns += 1;
+    clean = result.deaths === 0;
+    if (clean) save.stats.marathonClean += 1;
+    rank = save.marathon.runs.findIndex((r) => r.time === time && r.seed === seed) + 1;
+    if (rank === 0) rank = save.marathon.runs.length + 1;
+    newRecord = prevBest === null || time < prevBest;
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord, improved: Boolean(result.finished), starsGained: 0, newShards: 0, rank, bestTime: save.marathon.bestTime, clean };
 }
 
 export function allLevelStars(save: SaveData): number {

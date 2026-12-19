@@ -62,11 +62,11 @@ function run(state: ReturnType<typeof createRun>, input: (i: number) => InputFra
 
 describe('Monde VIII : La Mer Sans Fond (niveaux 30 à 33)', () => {
   it('ajoute 4 niveaux (2 Hard, 2 Master), 4 pistes originales et 12 étoiles / 12 fragments', () => {
-    expect(WORLDS).toHaveLength(8);
+    expect(WORLDS).toHaveLength(9);
     expect(WORLDS[7].name).toBe('La Mer Sans Fond');
     expect(WORLDS[7].roman).toBe('VIII');
     expect(WORLDS[7].art).toBe('mer');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4]);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4]);
     const mer = CAMPAIGN_LEVELS.filter((l) => l.world === 7);
     expect(mer.map((l) => l.id)).toEqual(['l30', 'l31', 'l32', 'l33']);
     expect(mer.map((l) => l.difficulty)).toEqual(['Hard', 'Hard', 'Master', 'Master']);
@@ -78,12 +78,12 @@ describe('Monde VIII : La Mer Sans Fond (niveaux 30 à 33)', () => {
       expect(l.noMirror, l.id).toBe(true);
     }
     // 39 pistes au total (35 historiques + 4) et 33 niveaux → 99 étoiles et 99 fragments.
-    expect(Object.keys(TRACKS)).toHaveLength(39);
-    expect(CAMPAIGN_LEVELS).toHaveLength(33);
-    expect(CAMPAIGN_LEVELS.length * 3).toBe(99);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(99);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(99);
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(33);
+    expect(Object.keys(TRACKS)).toHaveLength(43);
+    expect(CAMPAIGN_LEVELS).toHaveLength(37);
+    expect(CAMPAIGN_LEVELS.length * 3).toBe(111);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(111);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(111);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(37);
   });
 
   it('le bot termine les 4 niveaux du monde VIII avec les 3 fragments, sans chute, sous le temps de référence', () => {
@@ -102,7 +102,7 @@ describe('Monde VIII : La Mer Sans Fond (niveaux 30 à 33)', () => {
     expect(MIRROR_LEVELS).toHaveLength(29);
     expect(MIRROR_LEVELS.map((l) => l.id)).toEqual(CAMPAIGN_LEVELS.slice(0, 29).map((l) => l.id));
     const laneLevels = CAMPAIGN_LEVELS.filter((l) => l.lanes === 3);
-    expect(laneLevels.map((l) => l.id)).toEqual(['l28', 'l29']);
+    expect(laneLevels.map((l) => l.id)).toEqual(['l28', 'l29', 'l37']);
     for (const id of ['l30', 'l31', 'l32', 'l33']) {
       const l = getLevel(id)!;
       expect(l.lanes, id).toBeUndefined();
@@ -195,7 +195,7 @@ describe('Rebond : charger un mur de tuiles renvoie plus haut et plus vite dans 
     expect(BOUNCE_VY).toBeGreaterThan(790);
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 7)) expect(l.bounceWalls, l.id).toBeUndefined();
     const withWalls = CAMPAIGN_LEVELS.filter((l) => (l.bounceWalls?.length ?? 0) > 0).map((l) => l.id);
-    expect(withWalls).toEqual(['l31', 'l32', 'l33']);
+    expect(withWalls).toEqual(['l31', 'l32', 'l33', 'l37']);
     // Chaque mur porte ses ronces sur le dessus.
     for (const id of withWalls) {
       const l = getLevel(id)!;
@@ -283,7 +283,7 @@ describe('La Baleine des Marées : quatrième Gardienne, 3 phases, vagues en ryt
   const whale = getBoss('boss4')!;
 
   it('déclare la quatrième Gardienne : 3 phases, 3 couloirs, piste synchronisée', () => {
-    expect(BOSSES).toHaveLength(4);
+    expect(BOSSES).toHaveLength(5);
     expect(whale).toBeTruthy();
     expect(whale.order).toBe(3);
     expect(whale.name).toBe('La Baleine des Marées');
@@ -554,9 +554,9 @@ function COSMETRIC_ID_OK(save: ReturnType<typeof defaultSave>): boolean {
 }
 
 describe('Récompenses v2.1 : 5 succès, 6 cosmétiques, sauvegardes v2.0 compatibles', () => {
-  it('compte 46 succès et 42 cosmétiques, dont l’Aile Aquatique et la Traînée d’Eau', () => {
-    expect(ACHIEVEMENTS).toHaveLength(46);
-    expect(COSMETICS).toHaveLength(42);
+  it('compte 52 succès et 44 cosmétiques, dont l’Aile Aquatique et la Traînée d’Eau', () => {
+    expect(ACHIEVEMENTS).toHaveLength(52);
+    expect(COSMETICS).toHaveLength(44);
     for (const id of ['world_mer', 'mer_hard', 'baleine', 'rebond_ten', 'ghost_three']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }

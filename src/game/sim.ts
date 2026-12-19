@@ -44,6 +44,7 @@ import {
   TICK,
   TideZone,
   UPDRIFT_CAP,
+  HazardPulse,
 } from './types';
 
 export const BEAT_WINDOW = 0.3;
@@ -96,6 +97,32 @@ export function isSolidActive(s: Solid, beat: number, phase: Phase, xBeat?: numb
 export function floatOffsetY(s: { float?: { amp: number; periodBeats: number; offsetBeats: number } }, beat: number): number {
   if (!s.float) return 0;
   return s.float.amp * Math.sin((2 * Math.PI * (beat + s.float.offsetBeats)) / s.float.periodBeats);
+}
+
+/** v2.2: true when world x lies inside a reverse-time zone. */
+export function inReverseAt(level: Level, x: number): boolean {
+  const zones = level.reverseZones;
+  if (!zones || zones.length === 0) return false;
+  for (const z of zones) {
+    if (x >= z.x && x <= z.x + z.w) return true;
+  }
+  return false;
+}
+
+/** v2.2: beat used for a world position: negated inside a reverse zone (time runs backwards). */
+export function beatAtX(level: Level, x: number, beat: number): number {
+  return inReverseAt(level, x) ? -beat : beat;
+}
+
+/** v2.2: floating platform offset, reading its beat at its own x (so reverse zones flip its motion). */
+export function floatOffsetAt(level: Level, s: Solid, beat: number): number {
+  if (!s.float) return 0;
+  return floatOffsetY(s, beatAtX(level, s.x + s.w / 2, beat));
+}
+
+/** v2.2: a pulsed hazard is dangerous only during its active window; inside reverse zones the window is read on the reversed beat. */
+export function pulseDangerous(p: HazardPulse, beat: number, reversed: boolean): boolean {
+  return beatPhase(reversed ? -beat : beat, p.periodBeats, p.offsetBeats) < p.activeBeats;
 }
 
 /** v2.1: water surface y (px) of a tide zone at a given beat. Low tide at beat = -offset. */
@@ -223,6 +250,10 @@ export function createRun(level: Level, options: RunOptions): RunState {
     rebounds: 0,
     ghostRec: [],
     ghostNext: 0,
+    speedBoost: 0,
+    boostMult: 1,
+    teleportCooldown: 0,
+    reverseBeats: 0,
   };
 }
 
@@ -662,6 +693,40 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   }
   if (p.vy * p.grav >= 0) p.jumpCut = false;
 
+  // --- v2.2 Reverse time: floating platforms and pulsed spikes read the reversed beat.
+  {
+    const rcx = p.x + p.w / 2;
+    if (inReverseAt(level, rcx)) state.reverseBeats += sdt * (level.bpm / 60);
+  }
+  // --- v2.2 Speed pads ("cruches de vitesse"): boost forward for a short time.
+  if (state.teleportCooldown > 0) state.teleportCooldown = Math.max(0, state.teleportCooldown - sdt);
+  if (state.speedBoost > 0) state.speedBoost = Math.max(0, state.speedBoost - sdt);
+  if (level.boosts) {
+    for (const b of level.boosts) {
+      if (!overlap(p.x, p.y, p.w, p.h, b.x, b.y, b.w, b.h)) continue;
+      if (state.speedBoost <= 0) emit(state, 'dash');
+      state.speedBoost = 0.55;
+      state.boostMult = b.mult;
+      p.vx = Math.max(p.vx, RUN_SPEED * b.mult);
+    }
+  }
+  if (state.speedBoost > 0 && p.vx >= 0) p.vx = Math.max(p.vx, RUN_SPEED * state.boostMult);
+  if (level.teleporters && state.teleportCooldown <= 0) {
+    for (const t of level.teleporters) {
+      if (!overlap(p.x, p.y, p.w, p.h, t.x, t.y, t.w, t.h)) continue;
+      p.x = t.toX - p.w / 2;
+      p.y = t.toY;
+      p.vx = Math.max(p.vx, 0);
+      p.vy = 0;
+      p.grounded = true;
+      p.groundKind = 'ground';
+      state.teleportCooldown = 0.8;
+      state.lastSafe = { x: p.x, feetY: p.y + p.h, phase: p.phase };
+      emit(state, 'phase1');
+      break;
+    }
+  }
+
   // --- Horizontal collision.
   const solids = solidListForStep(state);
   const xBeatNow = xBeatOf(state, p.x + p.w / 2);
@@ -672,7 +737,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   }
   for (const s of solids) {
     if (!isSolidActive(s, beat, p.phase, xBeatNow)) continue;
-    const sy = s.y + floatOffsetY(s, beat);
+    const sy = s.y + floatOffsetAt(level, s, beat);
     if (!overlap(p.x, p.y, p.w, p.h, s.x, sy, s.w, s.h)) continue;
     // A floating platform carrying Lumen from below must not push him sideways.
     if (s.float && (p.y + p.h <= sy + 6 || p.y >= sy + s.h - 2)) continue;
@@ -770,7 +835,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   let groundKind: PlayerState['groundKind'] = null;
   for (const s of solids) {
     if (!isSolidActive(s, beat, p.phase, xBeatNow)) continue;
-    const sy = s.y + floatOffsetY(s, beat);
+    const sy = s.y + floatOffsetAt(level, s, beat);
     if (!overlap(p.x, p.y, p.w, p.h, s.x, sy, s.w, s.h)) continue;
     if (p.vy >= 0) {
       p.y = sy - p.h;
@@ -969,6 +1034,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     for (const h of level.hazards) {
       if (h.phase !== undefined && h.phase !== p.phase) continue;
       if (h.lanes && !h.lanes.includes(p.lane)) continue;
+      if (h.pulse && !pulseDangerous(h.pulse, beat, inReverseAt(level, h.x + h.w / 2))) continue;
       if (h.kind === 'thorn') {
         const c = thornCollider(h);
         if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, c.x, c.y, c.w, c.h)) {

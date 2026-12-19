@@ -37,6 +37,7 @@ const SKIN_COLORS: Record<string, [string, string, string]> = {
   echo: ['#eaf6ff', '#9ad7ff', '#ffffff'],
   ondine: ['#f0ffff', '#4fe0ff', '#ffe08a'],
   spectre: ['#e8f6ff', '#8fb8ff', '#ffffff'],
+  engrenage: ['#fff1d6', '#d98b4a', '#b46ad6'],
 };
 const TRAIL_COLORS: Record<string, [string, string]> = {
   comete: ['#ffd9a0', '#ff8a6b'],
@@ -47,6 +48,7 @@ const TRAIL_COLORS: Record<string, [string, string]> = {
   plume: ['#fff4dc', '#ffb0b8'],
   ruban: ['#ffd36a', '#ff8fa3'],
   eau: ['#bff4ff', '#2aa8e0'],
+  temps: ['#d6b8ff', '#ffb46a'],
 };
 const PALETTE_COLORS: Record<string, [string, string, string]> = {
   aube: ['#ffbe78', '#ff7e8f', '#ffe8bd'],
@@ -57,6 +59,7 @@ const PALETTE_COLORS: Record<string, [string, string, string]> = {
   theatre: ['#ffc76a', '#ff5e86', '#ffe8b8'],
   miroir: ['#9ad7ff', '#b99cff', '#e8f4ff'],
   abysses: ['#4fe0ff', '#ffe08a', '#d8ffff'],
+  temps: ['#d98b4a', '#b46ad6', '#ffe7c4'],
 };
 
 export function lookFromSelected(sel: SelectedCosmetics): RenderLook {

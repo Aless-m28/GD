@@ -7,12 +7,12 @@ import { dailySeed } from '../src/game/modes';
 
 describe('campagne : 33 niveaux créés à la main', () => {
   it('respecte la structure annoncée (33 niveaux, 8 mondes, identifiants uniques)', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(33);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(33);
-    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 33 }, (_, i) => i));
-    const perWorld = [0, 0, 0, 0, 0, 0, 0, 0];
+    expect(CAMPAIGN_LEVELS).toHaveLength(37);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(37);
+    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 37 }, (_, i) => i));
+    const perWorld = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (const l of CAMPAIGN_LEVELS) perWorld[l.world]++;
-    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2, 4]);
+    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4]);
     // Le Théâtre des Heures (monde VI) introduit la Rature et l'Écho.
     const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
     expect(theatre).toHaveLength(6);
@@ -31,6 +31,8 @@ describe('campagne : 33 niveaux créés à la main', () => {
     // v2.1 : le monde VIII (La Mer Sans Fond) reste en couloir unique, avec Marée et Rebond.
     const mer = CAMPAIGN_LEVELS.filter((l) => l.world === 7);
     expect(mer.map((l) => l.id)).toEqual(['l30', 'l31', 'l32', 'l33']);
+    const inv = CAMPAIGN_LEVELS.filter((l) => l.world === 8);
+    expect(inv.map((l) => l.id)).toEqual(['l34', 'l35', 'l36', 'l37']);
     expect(mer.map((l) => l.difficulty)).toEqual(['Hard', 'Hard', 'Master', 'Master']);
     expect(mer.every((l) => l.lanes === undefined && !l.mechanics.includes('lanes'))).toBe(true);
     expect(mer.every((l) => l.noMirror === true)).toBe(true);
@@ -84,7 +86,7 @@ describe('campagne : 33 niveaux créés à la main', () => {
 
   it('associe à chaque niveau une piste originale au bon tempo', () => {
     const ids = CAMPAIGN_LEVELS.map((l) => l.trackId);
-    expect(new Set(ids).size).toBe(33);
+    expect(new Set(ids).size).toBe(37);
     for (const l of CAMPAIGN_LEVELS) {
       const track = TRACKS[l.trackId];
       expect(track, `piste manquante pour ${l.id}`).toBeTruthy();

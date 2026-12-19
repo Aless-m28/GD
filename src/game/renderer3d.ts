@@ -17,7 +17,7 @@
 import * as THREE from 'three';
 import { Renderer as Renderer2D, RenderLook } from './renderer';
 import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
-import { tideWaterY } from './sim';
+import { beatAtX, tideWaterY } from './sim';
 import type { GhostPose } from './ghost';
 import { themeForWorld, WorldTheme } from './worlds';
 
@@ -130,8 +130,9 @@ interface FloatBase {
   sz: number;
   ry: number;
   amp: number;
-  period: number;
-  offset: number;
+  periodBeats: number;
+  offsetBeats: number;
+  wx: number;
 }
 
 interface GameScene {
@@ -734,8 +735,9 @@ export class Renderer3D {
             sz: item.sz,
             ry: p.ry,
             amp: s.float.amp * S,
-            period: s.float.periodBeats * (60 / level.bpm),
-            offset: s.float.offsetBeats * (60 / level.bpm),
+            periodBeats: s.float.periodBeats,
+            offsetBeats: s.float.offsetBeats,
+            wx: s.x + s.w / 2,
           });
           continue;
         }
@@ -1652,7 +1654,8 @@ export class Renderer3D {
       const base = sc.floatSlabs.base;
       for (let i = 0; i < base.length; i++) {
         const b = base[i];
-        const off = b.amp * Math.sin((2 * Math.PI * (state.time + b.offset)) / b.period);
+        const beatR = beatAtX(state.level, b.wx, state.beat);
+        const off = b.amp * Math.sin((2 * Math.PI * (beatR + b.offsetBeats)) / b.periodBeats);
         this.tmpObj.position.set(b.x, b.y + off, b.z);
         this.tmpObj.rotation.set(0, b.ry, 0);
         this.tmpObj.scale.set(b.sx, b.sy, b.sz);

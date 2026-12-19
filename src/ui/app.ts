@@ -6,6 +6,24 @@ import { BOSSES, BossDef, getBoss } from '../game/bosses';
 import { InputManager } from '../game/input';
 import { mirrorLevel } from '../game/mirror';
 import { STORY, STORY_CHARACTERS, STORY_MAP, StoryFragment, unreadStoryIds, unlockedStoryIds } from '../game/story';
+import {
+  decodeEditorCode,
+  EDITOR_BPM_MAX,
+  EDITOR_BPM_MIN,
+  EDITOR_COLS_MAX,
+  EDITOR_COLS_MIN,
+  EDITOR_ROWS_MAX,
+  EDITOR_ROWS_MIN,
+  EDITOR_TOOLS,
+  EDITOR_TRACKS,
+  EditorLevel,
+  ElemType,
+  EXAMPLE_LEVELS,
+  editorToLevel,
+  encodeEditorCode,
+  newEditorLevel,
+} from '../game/editor';
+import { MARATHON_COUNT, MARATHON_TOP, pickMarathonLevels } from '../game/marathon';
 import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel, levelByIndex } from '../game/levels';
 import { ghostPoseAt, type GhostData } from '../game/ghost';
 import {
@@ -51,7 +69,9 @@ import {
   commitCampaign,
   commitChallenge,
   commitDaily,
+  commitEditorPlay,
   commitEndless,
+  commitMarathon,
   commitBoss,
   commitMirror,
   commitTimeAttack,
@@ -96,8 +116,8 @@ import {
 import { WORLDS, themeForWorld } from '../game/worlds';
 import { icon } from './icons';
 
-type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
-type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge';
+type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
+type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon';
 
 interface RetrySpec {
   mode: GameMode;
@@ -108,7 +128,7 @@ interface RetrySpec {
 
 interface NextSpec {
   label: string;
-  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge' | 'mirror' | 'boss';
+  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge' | 'mirror' | 'boss' | 'atelier' | 'marathon';
   id?: string;
   tab?: ModesTab;
 }
@@ -141,6 +161,14 @@ interface ResultView {
   next: NextSpec;
 }
 
+interface MarathonState {
+  seed: number;
+  levels: Level[];
+  index: number;
+  totalTime: number;
+  deaths: number;
+}
+
 interface Session {
   mode: GameMode;
   state: RunState;
@@ -161,6 +189,8 @@ interface Session {
   hintIndex: number;
   endlessSeed?: number;
   endlessTarget?: number;
+  editorLevelId?: string;
+  marathon?: MarathonState;
   eyebrow: string;
   hudTitle: string;
 }
@@ -189,8 +219,11 @@ interface HudRefs {
   pauseOverlay: HTMLElement;
 }
 
-const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf', 'wave'];
-const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5, abysses: 7 };
+const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf', 'wave', 'hourglass'];
+const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5, abysses: 7, temps: 8 };
+const EDITOR_CELL = 30;
+const EDITOR_PAD = 14;
+const EDITOR_COLORS: Record<string, string> = { T: '#ffcf7a', P: '#ff7e8f', R: '#7ee08a', B: '#7ad7ff', F: '#8fd7ff', O: '#ffd36a', L: '#b99cff', V: '#ffb347', W: '#9ad7ff', I: '#c8b8ff', E: '#8ff0e0', X: '#3a3558', '*': '#ffe9a0' };
 
 const MODIFIER_HELP: Record<string, string> = {
   none: 'Aucune contrainte : le rêve tel quel.',
@@ -297,6 +330,9 @@ class VelumApp {
   private modesTab: ModesTab = 'daily';
   private levelFilter: 'all' | Difficulty = 'all';
   private practiceId = 'l01';
+  private editorLevel: EditorLevel | null = null;
+  private editorTool: ElemType | 'erase' = 'T';
+  private editorPainting = false;
   private cosmeticCat: CosmeticCategory = 'skin';
   private lastTs = 0;
 
@@ -370,6 +406,33 @@ class VelumApp {
       e.preventDefault();
       void this.handleAction(el.dataset.action ?? '', el.dataset);
     });
+    const paintAt = (ev: PointerEvent): void => {
+      const cvs = document.getElementById('editor-canvas') as HTMLCanvasElement | null;
+      if (!cvs || !this.editorLevel) return;
+      const rect = cvs.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const x = ((ev.clientX - rect.left) / rect.width) * cvs.width;
+      const y = ((ev.clientY - rect.top) / rect.height) * cvs.height;
+      const c = Math.floor((x - EDITOR_PAD) / EDITOR_CELL);
+      const fromTop = Math.floor((y - EDITOR_PAD) / EDITOR_CELL);
+      const r = this.editorLevel.rows - 1 - fromTop;
+      if (c < 0 || c >= this.editorLevel.cols || r < 0 || r >= this.editorLevel.rows) return;
+      this.paintEditorCell(c, r);
+    };
+    this.ui.addEventListener('pointerdown', (e) => {
+      const t = e.target as Element | null;
+      if (!t || !t.closest('#editor-canvas')) return;
+      e.preventDefault();
+      this.editorPainting = true;
+      paintAt(e as PointerEvent);
+    });
+    this.ui.addEventListener('pointermove', (e) => {
+      if (!this.editorPainting || this.screen !== 'atelier') return;
+      paintAt(e as PointerEvent);
+    });
+    window.addEventListener('pointerup', () => {
+      this.editorPainting = false;
+    });
     this.ui.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement | null;
       if (!el || el.dataset.setting === undefined) return;
@@ -390,6 +453,25 @@ class VelumApp {
         this.audio.playSfx('ui');
       }
       if (el.id === 'import-file') void this.importFile(el);
+      if (el.dataset.editor === 'name' && this.editorLevel) {
+        this.editorLevel.name = (el.value || 'Niveau sans nom').slice(0, 40);
+        this.persistEditor();
+      }
+      if (el.dataset.editor === 'bpm' && this.editorLevel) {
+        const v = Math.round(Number(el.value));
+        if (Number.isFinite(v)) this.editorLevel.bpm = Math.max(EDITOR_BPM_MIN, Math.min(EDITOR_BPM_MAX, v));
+        this.persistEditor();
+        this.renderUI();
+      }
+      if (el.dataset.editor === 'track' && this.editorLevel) {
+        this.editorLevel.trackId = el.value;
+        this.persistEditor();
+      }
+      if (el.dataset.editor === 'world' && this.editorLevel) {
+        this.editorLevel.world = Math.max(0, Math.min(WORLDS.length - 1, Number(el.value)));
+        this.persistEditor();
+        this.renderUI();
+      }
     });
   }
 
@@ -437,6 +519,8 @@ class VelumApp {
         return 3;
       case 'settings':
         return 1;
+      case 'atelier':
+        return this.editorLevel?.world ?? 8;
       case 'result':
         return this.result?.worldId ?? 0;
       default:
@@ -549,6 +633,131 @@ class VelumApp {
       case 'boss-start':
         this.audio.playSfx('start');
         await this.startSpec({ mode: 'boss', bossId: id });
+        break;
+      case 'editor-new': {
+        const lv = newEditorLevel();
+        this.save.editorLevels.push(lv);
+        this.editorLevel = lv;
+        this.editorTool = 'T';
+        this.persistEditor();
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      }
+      case 'editor-select': {
+        const ex = EXAMPLE_LEVELS.find((l) => l.id === id);
+        const saved = this.save.editorLevels.find((l) => l.id === id);
+        const lv = saved ?? ex;
+        if (lv) {
+          this.editorLevel = JSON.parse(JSON.stringify(lv)) as EditorLevel;
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-tool': {
+        const t = data.tool as ElemType | 'erase';
+        if (EDITOR_TOOLS.some((x) => x.t === t)) this.editorTool = t;
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      }
+      case 'editor-bpm': {
+        if (this.editorLevel) {
+          this.editorLevel.bpm = Math.max(EDITOR_BPM_MIN, Math.min(EDITOR_BPM_MAX, this.editorLevel.bpm + Number(data.delta || 0)));
+          this.persistEditor();
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-cols': {
+        if (this.editorLevel) {
+          const old = this.editorLevel.cols;
+          this.editorLevel.cols = Math.max(EDITOR_COLS_MIN, Math.min(EDITOR_COLS_MAX, old + Number(data.delta || 0)));
+          const keep = this.editorLevel.cols;
+          this.editorLevel.elements = this.editorLevel.elements.filter((e) => e.c < keep);
+          if (this.editorLevel.cols < old) this.editorLevel.elements.push({ t: 'O', c: keep - 2, r: 0 });
+          this.persistEditor();
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-rows': {
+        if (this.editorLevel) {
+          this.editorLevel.rows = Math.max(EDITOR_ROWS_MIN, Math.min(EDITOR_ROWS_MAX, this.editorLevel.rows + Number(data.delta || 0)));
+          this.editorLevel.elements = this.editorLevel.elements.filter((e) => e.r < this.editorLevel!.rows);
+          this.persistEditor();
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-clear': {
+        if (this.editorLevel) {
+          this.editorLevel.elements = [{ t: 'O', c: this.editorLevel.cols - 2, r: 0 }];
+          this.persistEditor();
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-save': {
+        if (this.editorLevel) {
+          this.persistEditor();
+          this.showToast(`Niveau « ${this.editorLevel.name} » enregistré dans le navigateur.`, 'good', 'check');
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-delete': {
+        if (this.editorLevel) {
+          const idx = this.save.editorLevels.findIndex((l) => l.id === this.editorLevel!.id);
+          if (idx >= 0) this.save.editorLevels.splice(idx, 1);
+          this.saveManager.save(this.save);
+          this.editorLevel = null;
+          this.showToast('Niveau supprimé.', 'info', 'trash');
+          this.renderUI();
+        }
+        break;
+      }
+      case 'editor-export': {
+        const ta = document.getElementById('editor-code') as HTMLTextAreaElement | null;
+        if (ta && this.editorLevel) {
+          ta.value = encodeEditorCode(this.editorLevel);
+          ta.select();
+          try {
+            navigator.clipboard?.writeText(ta.value).catch(() => undefined);
+          } catch {
+            /* clipboard optional */
+          }
+          this.audio.playSfx('unlock');
+          this.showToast('Code du niveau généré (copié si autorisé).', 'good', 'download');
+        }
+        break;
+      }
+      case 'editor-import': {
+        const ta = document.getElementById('editor-code') as HTMLTextAreaElement | null;
+        const lv = ta ? decodeEditorCode(ta.value) : null;
+        if (!lv) {
+          this.showToast('Code VLM2 invalide ou illisible.', 'bad', 'info');
+          break;
+        }
+        if (!this.save.editorLevels.some((l) => l.id === lv.id)) this.save.editorLevels.push(lv);
+        this.editorLevel = JSON.parse(JSON.stringify(lv)) as EditorLevel;
+        this.persistEditor();
+        this.audio.playSfx('unlock');
+        this.showToast(`Niveau « ${lv.name} » importé.`, 'good', 'upload');
+        this.renderUI();
+        break;
+      }
+      case 'editor-test': {
+        if (!this.editorLevel) this.editorLevel = EXAMPLE_LEVELS[0];
+        this.persistEditor();
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'editor', levelId: this.editorLevel.id });
+        break;
+      }
+      case 'marathon-start':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'marathon' });
         break;
       case 'story-open':
         this.openStoryModal(id);
@@ -798,6 +1007,8 @@ class VelumApp {
     let dailyMod: EndlessModifier | undefined;
     let endlessSeed: number | undefined;
     let bossDef: BossDef | undefined;
+    let editorLevelId: string | undefined;
+    let marathon: MarathonState | undefined;
     let retry: RetrySpec = { ...spec };
 
     if (mode === 'campaign' || mode === 'practice' || mode === 'timeattack') {
@@ -866,6 +1077,19 @@ class VelumApp {
       level = buildEndless(endlessSeed, 320);
       lives = 3;
       retry = { mode };
+    } else if (mode === 'editor') {
+      if (!this.editorLevel) this.editorLevel = newEditorLevel();
+      const lv = this.editorLevel;
+      editorLevelId = lv.id;
+      level = editorToLevel(lv);
+      retry = { mode: 'editor', levelId: lv.id };
+    } else if (mode === 'marathon') {
+      const seed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1;
+      const levels = pickMarathonLevels(seed, MARATHON_COUNT);
+      marathon = { seed, levels, index: 0, totalTime: 0, deaths: 0 };
+      level = levels[0];
+      lives = 1;
+      retry = { mode: 'marathon' };
     }
 
     if (!level) return;
@@ -879,7 +1103,9 @@ class VelumApp {
       challenge: 'Défi du Veilleur',
       daily: 'Rituel du jour',
       mirror: `Mode Miroir · Monde ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
-      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : 'Gardien des Heures · Théâtre des Heures',
+      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : bossDef?.id === 'boss5' ? "Gardien de l'Horloge Inverse · L'Horloge Inverse" : 'Gardien des Heures · Théâtre des Heures',
+      editor: `Atelier · ${WORLDS[level.world]?.name ?? ''}`,
+      marathon: `Marathon · Niveau 1/${MARATHON_COUNT} · ${WORLDS[level.world].roman}`,
     };
     const titleMap: Record<GameMode, string> = {
       campaign: level.name,
@@ -890,6 +1116,8 @@ class VelumApp {
       daily: `Journal du ${dailyKey}`,
       mirror: `${level.name} · miroir`,
       boss: bossDef?.name ?? level.name,
+      editor: level.name,
+      marathon: level.name,
     };
 
     // v2.1 Mode Fantome: local save only. Campaign and time attack replay the best run if the option is on.
@@ -915,6 +1143,8 @@ class VelumApp {
       hintIndex: -2,
       endlessSeed,
       endlessTarget: 320,
+      editorLevelId,
+      marathon,
       eyebrow: eyebrowMap[mode],
       hudTitle: titleMap[mode],
     };
@@ -945,6 +1175,18 @@ class VelumApp {
     else if (s.mode === 'challenge' && s.challenge) commitChallenge(this.save, s.challenge, s.state, res);
     else if (s.mode === 'daily' && s.dailyKey) commitDaily(this.save, s.dailyKey, s.state, res);
     else if (s.mode === 'endless') commitEndless(this.save, s.state, res);
+    else if (s.mode === 'editor') {
+      if (s.editorLevelId && this.save.editorLevels.some((l) => l.id === s.editorLevelId)) {
+        commitEditorPlay(this.save, s.editorLevelId, s.state, res);
+      } else {
+        this.save.stats.editorTries += 1;
+      }
+    } else if (s.mode === 'marathon') {
+      if (res.finished && s.marathon) {
+        const total = { ...res, time: s.marathon.totalTime + res.time };
+        commitMarathon(this.save, s.marathon.seed, s.state, total);
+      }
+    }
   }
 
   private async restartSession(): Promise<void> {
@@ -958,7 +1200,7 @@ class VelumApp {
 
   private async convertToPractice(): Promise<void> {
     const s = this.session;
-    if (!s || s.level.generated || s.mode === 'mirror' || s.mode === 'boss') return;
+    if (!s || s.level.generated || s.mode === 'mirror' || s.mode === 'boss' || s.mode === 'marathon' || s.mode === 'editor') return;
     const levelId = s.level.id;
     this.commitAbandoned(s);
     this.audio.setDuck(1);
@@ -973,13 +1215,14 @@ class VelumApp {
     const s = this.session;
     if (!s) return;
     this.commitAbandoned(s);
-    const dest: Screen = s.mode === 'campaign' ? 'campaign' : s.mode === 'practice' ? 'practice' : 'modes';
+    const dest: Screen = s.mode === 'campaign' ? 'campaign' : s.mode === 'practice' ? 'practice' : s.mode === 'editor' ? 'atelier' : 'modes';
     if (s.mode === 'timeattack') this.modesTab = 'timeattack';
     else if (s.mode === 'challenge') this.modesTab = 'challenge';
     else if (s.mode === 'daily') this.modesTab = 'daily';
     else if (s.mode === 'endless') this.modesTab = 'endless';
     else if (s.mode === 'mirror') this.modesTab = 'mirror';
     else if (s.mode === 'boss') this.modesTab = 'boss';
+    else if (s.mode === 'marathon') this.modesTab = 'marathon';
     this.audio.setDuck(1);
     this.audio.resume();
     this.go(dest);
@@ -1074,6 +1317,10 @@ class VelumApp {
       await this.startSpec({ mode: 'mirror', levelId: next.id });
     } else if (next.act === 'boss' && next.id) {
       await this.startSpec({ mode: 'boss', bossId: next.id });
+    } else if (next.act === 'atelier') {
+      this.go('atelier');
+    } else if (next.act === 'marathon') {
+      await this.startSpec({ mode: 'marathon' });
     } else if (next.act === 'modes') {
       this.modesTab = next.tab ?? this.modesTab;
       this.go('modes');
@@ -1146,6 +1393,26 @@ class VelumApp {
     if (s.ending !== 'none') return;
 
     if (st.finished) {
+      if (s.mode === 'marathon' && s.marathon && s.marathon.index + 1 < s.marathon.levels.length) {
+        // Marathon: chain straight into the next drawn level, one life, total chrono.
+        s.marathon.totalTime += st.realTime;
+        s.marathon.index += 1;
+        const nextLevel = s.marathon.levels[s.marathon.index];
+        const nextState = createRun(nextLevel, { mode: 'marathon', lives: 1 });
+        s.level = nextLevel;
+        s.state = nextState;
+        s.eyebrow = `Marathon · Niveau ${s.marathon.index + 1}/${MARATHON_COUNT} · ${WORLDS[nextLevel.world].roman}`;
+        s.hudTitle = nextLevel.name;
+        s.trackId = nextLevel.trackId;
+        s.ghost = null;
+        s.hintIndex = -2;
+        s.acc = 0;
+        this.renderer.resetRun(nextState);
+        this.input.clearQueues();
+        this.input.setLaneMode(nextLevel.lanes === 3);
+        this.audio.playMusic(nextLevel.trackId, true);
+        return;
+      }
       s.ending = 'finish';
       s.endingTimer = 0.95;
       this.input.clearQueues();
@@ -1365,6 +1632,53 @@ class VelumApp {
       next = nextBoss && isBossUnlocked(this.save, nextBoss.id)
         ? { label: 'Gardien suivant', act: 'boss', id: nextBoss.id }
         : { label: 'Retour aux Gardiens', act: 'modes', tab: 'boss' };
+    } else if (s.mode === 'editor') {
+      const saved = s.editorLevelId ? this.save.editorLevels.find((l) => l.id === s.editorLevelId) : undefined;
+      const outcome = saved && s.editorLevelId ? commitEditorPlay(this.save, s.editorLevelId, st, res) : null;
+      if (outcome) {
+        sync = outcome.sync;
+        newRecord = outcome.newRecord;
+      } else {
+        this.save.stats.editorTries += 1;
+        sync = { newAchievements: [], newCosmetics: [] };
+      }
+      stars = res.finished ? res.stars : 0;
+      badgeMain = res.finished ? res.rank : '—';
+      badgeSub = 'Atelier';
+      badgeColor = res.finished ? '#ffd36a' : '#ff8f7a';
+      title = res.finished ? "Seuil franchi dans l'Atelier" : 'Niveau interrompu';
+      cells = [
+        { label: 'Temps', value: displayTime(res.time), hint: `Meilleur : ${displayTime(saved?.bestTime ?? null)}` },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Étoiles', value: `${stars}/3` },
+        { label: 'Combo max', value: `×${res.maxCombo}` },
+      ];
+      note = `Niveau de l’Atelier « ${level.name} » · ${level.bpm} BPM · ${trackFor(level.trackId).title}. Le niveau est enregistré dans le navigateur avec ses étoiles et son meilleur temps.`;
+      next = { label: "Retour à l'Atelier", act: 'atelier' };
+    } else if (s.mode === 'marathon' && s.marathon) {
+      const totalTime = s.marathon.totalTime + res.time;
+      const total = { ...res, time: totalTime, deaths: res.finished ? 0 : 1 };
+      const outcome = commitMarathon(this.save, s.marathon.seed, st, total);
+      sync = outcome.sync;
+      newRecord = outcome.newRecord;
+      badgeMain = res.finished && outcome.rank > 0 ? `#${outcome.rank}` : '—';
+      badgeSub = 'Marathon';
+      badgeColor = res.finished ? '#ffd36a' : '#ff8f7a';
+      title = res.finished ? 'Marathon terminé' : 'Marathon interrompu';
+      cells = [
+        { label: 'Temps total', value: displayTime(totalTime), hint: `Record : ${displayTime(outcome.bestTime)}` },
+        { label: 'Niveaux franchis', value: `${s.marathon.index + (res.finished ? 1 : 0)}/${MARATHON_COUNT}` },
+        { label: 'Vies restantes', value: res.finished ? '1' : '0', hint: 'Une seule vie : la moindre chute arrête le Marathon' },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Classement local', value: res.finished && outcome.rank > 0 ? `${outcome.rank}${outcome.rank === 1 ? 'er' : 'e'} / ${MARATHON_TOP}` : 'Non classé' },
+        { label: 'Combos', value: `×${res.maxCombo}` },
+      ];
+      note = res.finished
+        ? `Dix niveaux tirés au sort (graine ${s.marathon.seed}), un seul souffle. ${outcome.clean ? 'Terminé sans aucune chute !' : ''}`.trim()
+        : `Chute au niveau ${s.marathon.index + 1}/${MARATHON_COUNT} · ${level.name}. Une seule vie : le Marathon s'arrête ici.`;
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'marathon' };
     } else {
       // Practice: no save commit, no statistics.
       stars = res.finished ? res.stars : 0;
@@ -1385,13 +1699,14 @@ class VelumApp {
     }
 
     if (s.mode !== 'practice') {
+      if (s.mode === 'editor' && s.editorLevelId) this.persistEditor();
       this.saveManager.save(this.save);
       this.look = lookFromSelected(this.save.selected);
     }
 
     const rewards: string[] = [];
     const rewardIcons: string[] = [];
-    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror')) {
+    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon')) {
       rewards.push('Nouveau record');
       rewardIcons.push('trophy');
     }
@@ -1450,7 +1765,7 @@ class VelumApp {
       levelName: s.mode === 'challenge' && s.challenge ? s.challenge.name : s.hudTitle,
       levelSubtitle: s.mode === 'endless' ? 'Le Zénith se souvient de chaque foulée.' : s.mode === 'boss' && s.boss ? s.boss.blurb : level.subtitle,
       worldId: level.world,
-      difficulty: s.mode === 'campaign' || s.mode === 'practice' || s.mode === 'mirror' || s.mode === 'boss' ? level.difficulty : 'Normal',
+      difficulty: s.mode === 'campaign' || s.mode === 'practice' || s.mode === 'mirror' || s.mode === 'boss' || s.mode === 'editor' ? level.difficulty : 'Normal',
       badgeMain,
       badgeSub,
       badgeColor,
@@ -1527,6 +1842,9 @@ class VelumApp {
         case 'practice':
           inner = this.viewPractice();
           break;
+        case 'atelier':
+          inner = this.viewAtelier();
+          break;
         case 'story':
           inner = this.viewStory();
           break;
@@ -1549,6 +1867,7 @@ class VelumApp {
           inner = this.viewHome();
       }
       this.ui.innerHTML = this.shell(inner);
+      if (this.screen === 'atelier') this.drawEditorCanvas();
     }
     if (changed) this.pulseCurtain();
   }
@@ -1560,6 +1879,7 @@ class VelumApp {
       ['levels', 'Niveaux', 'grid'],
       ['modes', 'Modes', 'gamepad'],
       ['practice', 'Entraînement', 'target'],
+      ['atelier', 'Atelier', 'quill'],
       ['story', 'Récit', 'book'],
       ['customize', 'Personnalisation', 'palette'],
       ['achievements', 'Succès', 'trophy'],
@@ -1586,7 +1906,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en huit mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en neuf mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -1600,10 +1920,11 @@ class VelumApp {
     const total = CAMPAIGN_LEVELS.length;
     const totalShards = total * 3;
     const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
-      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Sept mondes, vingt-neuf seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Neuf mondes, trente-sept seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
       { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
-      { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens et Défis.', meta: `${ctx.dailyCompleted} rituels · ${ctx.challengesCompleted}/8 défis` },
+      { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens, Défis et Marathon.', meta: `${ctx.dailyCompleted} rituels · ${this.save.marathon.runs.length} marathons` },
       { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
+      { scr: 'atelier', icon: 'quill', title: 'Atelier', desc: 'Crée tes propres niveaux à la souris ou au doigt, teste-les et partage-les par code.', meta: `${EXAMPLE_LEVELS.length} exemples · ${this.save.editorLevels.length} créés` },
       { scr: 'story', icon: 'book', title: 'Récit', desc: 'Dix fragments entre les mondes, avec Plume et le Régisseur des Heures.', meta: `${ctx.storyRead}/${STORY.length} lus` },
       { scr: 'customize', icon: 'palette', title: 'Personnalisation', desc: 'Apparences, traînées, particules, palettes et animations de victoire.', meta: `${this.save.cosmeticsUnlocked.length}/${COSMETICS.length} cosmétiques` },
       { scr: 'achievements', icon: 'trophy', title: 'Succès', desc: `${ACHIEVEMENTS.length} défis de rêve à accomplir en jouant.`, meta: `${Object.keys(this.save.achievements).length}/${ACHIEVEMENTS.length} succès` },
@@ -1624,9 +1945,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme 3D · 8 mondes · 33 seuils · 4 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · 9 mondes · 37 seuils · 5 Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez huit mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, puis au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut, et où un fantôme rejoue votre meilleur parcours — et où chaque saut, chaque élan et chaque voile suivent la musique. Les niveaux sont faits main, les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez neuf mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé. Et créez vos propres seuils dans l'Atelier. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -1654,10 +1975,10 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>39</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>43</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div class="sig-row"><b>4</b><span>Gardiens musicaux, du Théâtre aux profondeurs</span></div>
-            <div class="sig-row"><b>7</b><span>modes de défi, en plus de la campagne</span></div>
+            <div class="sig-row"><b>5</b><span>Gardiens musicaux, du Théâtre à l'Horloge Inverse</span></div>
+            <div class="sig-row"><b>8</b><span>modes de défi, plus l'Atelier et la campagne</span></div>
             <p class="sig-note">Aucun achat, aucune monnaie : tout se gagne en jouant.</p>
           </div>
         </aside>
@@ -1684,8 +2005,8 @@ class VelumApp {
       <div class="bc-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Derrière le rideau</span>
-          <h2>Les quatre Gardiens des Heures</h2>
-          <p>Quatre niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme. Une chute relance au début de la phase en cours.</p>
+          <h2>Les cinq Gardiens des Heures</h2>
+          <p>Cinq niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, et au Régisseur Inversé, qui rejoue vos attaques à l'envers. Une chute relance au début de la phase en cours.</p>
         </div>
         <button class="btn ghost" data-action="modes-tab-go" data-tab="boss">${icon('mask', 15)} Ouvrir l'onglet Gardiens</button>
       </div>
@@ -1745,7 +2066,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des huit mondes</h1>
+          <h1>Le chemin des neuf mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -1766,7 +2087,7 @@ class VelumApp {
         </div>
       </section>
       <div class="level-list">${cards}</div>
-      ${this.selectedWorld === 5 || this.selectedWorld === 7 ? this.bossesCallout() : ''}
+      ${this.selectedWorld === 5 || this.selectedWorld === 7 || this.selectedWorld === 8 ? this.bossesCallout() : ''}
     </main>`;
   }
 
@@ -1810,7 +2131,7 @@ class VelumApp {
         <div>
           <span class="eyebrow">Sélection des niveaux</span>
           <h1>Tous les seuils</h1>
-          <p>Vingt-sept niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
+          <p>Trente-sept niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
         </div>
         <div class="head-stat"><b>${allLevelStars(this.save)}/${STAR_MAX}</b><span>étoiles · ${ctx.completed}/${CAMPAIGN_LEVELS.length} franchis</span></div>
       </div>
@@ -1828,6 +2149,7 @@ class VelumApp {
       ['mirror', 'Mode Miroir', 'mirror'],
       ['boss', 'Gardiens des Heures', 'mask'],
       ['challenge', 'Défis du Veilleur', 'flame'],
+      ['marathon', 'Marathon', 'infinity'],
     ];
     return `<div class="seg-tabs" role="tablist" aria-label="Modes de jeu">${tabs
       .map(([t, label, ic]) => `<button class="seg-tab ${this.modesTab === t ? 'active' : ''}" role="tab" aria-selected="${this.modesTab === t}" data-action="modes-tab" data-tab="${t}">${icon(ic, 16)} ${label}</button>`)
@@ -1842,6 +2164,7 @@ class VelumApp {
     else if (this.modesTab === 'chrono') body = this.viewChrono();
     else if (this.modesTab === 'mirror') body = this.viewMirror();
     else if (this.modesTab === 'boss') body = this.viewBosses();
+    else if (this.modesTab === 'marathon') body = this.viewMarathon();
     else body = this.viewChallenges();
     const attempts =
       this.save.stats.endlessRuns +
@@ -1849,14 +2172,15 @@ class VelumApp {
       this.save.stats.challengeRuns +
       this.save.stats.dailyRuns +
       (this.save.stats.mirrorRuns ?? 0) +
-      (this.save.stats.bossRuns ?? 0);
+      (this.save.stats.bossRuns ?? 0) +
+      (this.save.stats.marathonRuns ?? 0);
     return `
     <main class="screen page modes-screen">
       <div class="page-head">
         <div>
           <span class="eyebrow">Modes</span>
           <h1>Au-delà de la campagne</h1>
-          <p>Sept façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles.</p>
+          <p>Huit façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles.</p>
         </div>
         <div class="head-stat"><b>${attempts}</b><span>tentatives en modes</span></div>
       </div>
@@ -1978,7 +2302,7 @@ class VelumApp {
       return `<article class="glass boss-card ${unlocked ? '' : 'locked'} ${done ? 'done' : ''}" style="--ba:${b.accent};--ba2:${b.accent2}">
         <div class="boss-card-art"><span class="boss-orbit"></span>${icon('mask', 44)}</div>
         <div class="boss-card-copy">
-          <span class="eyebrow">Gardien ${['I', 'II', 'III'][b.order]} · ${esc(b.epithet)}</span>
+          <span class="eyebrow">Gardien ${['I', 'II', 'III', 'IV', 'V'][b.order]} · ${esc(b.epithet)}</span>
           <div class="boss-card-title"><h2>${esc(b.name)}</h2>${done ? `<span class="done-badge">${icon('check', 13)} Vaincu</span>` : unlocked ? '<span class="open-badge">Ouvert</span>' : ''}</div>
           <p>${esc(b.blurb)}</p>
           <div class="boss-phases">${phaseChips}</div>
@@ -2001,10 +2325,10 @@ class VelumApp {
       <div class="mp-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Gardiens des Heures</span>
-          <h2>Trois boss musicaux, trois pistes dédiées</h2>
+          <h2>Cinq boss musicaux, cinq pistes dédiées</h2>
           <p>Chaque Gardien attaque en rythme : ses colonnes de lumière et ses notes noires s'annoncent une mesure à l'avance, et chaque mesure change de phrase à chaque phase. Trois paliers de santé à briser ; une chute relance au début de la phase en cours, pas du combat. Chaque Gardien a sa propre piste, synchronisée, avec montées et transitions.</p>
         </div>
-        <div class="head-stat"><b>${BOSSES.filter((b) => this.save.bosses[b.id]?.defeated).length}/3</b><span>Gardiens vaincus</span></div>
+        <div class="head-stat"><b>${BOSSES.filter((b) => this.save.bosses[b.id]?.defeated).length}/${BOSSES.length}</b><span>Gardiens vaincus</span></div>
       </div>
       <div class="boss-grid">${cards}</div>
     </section>`;
@@ -2538,19 +2862,281 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse huit mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs et à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme ; la musique est composée en direct par un synthétiseur Web Audio à partir de 39 partitions originales.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse huit mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs et à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme ; la musique est composée en direct par un synthétiseur Web Audio à partir de 43 partitions originales. L'Atelier permet de créer ses propres niveaux, et le Marathon enchaîne dix niveaux tirés au sort avec une seule vie.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
-            <div><b>39</b><span>pistes originales synthétisées</span></div>
+            <div><b>43</b><span>pistes originales synthétisées</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 2.1.0 « La Mer Sans Fond et le Mode Fantôme ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.2.0 « L'Atelier et L'Horloge Inverse ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;
+  }
+
+  // ─────────────────────────────────────────────────────────── Atelier & Marathon
+
+  private persistEditor(): void {
+    const lv = this.editorLevel;
+    if (!lv) return;
+    if (EXAMPLE_LEVELS.some((e) => e.id === lv.id)) return;
+    const idx = this.save.editorLevels.findIndex((l) => l.id === lv.id);
+    if (idx >= 0) this.save.editorLevels[idx] = lv;
+    else this.save.editorLevels.push(lv);
+    this.saveManager.save(this.save);
+  }
+
+  private paintEditorCell(c: number, r: number): void {
+    const lv = this.editorLevel;
+    if (!lv) return;
+    const tool = this.editorTool;
+    if (tool === 'erase') {
+      lv.elements = lv.elements.filter((e) => !(e.c === c && e.r === r));
+    } else {
+      const existing = lv.elements.find((e) => e.c === c && e.r === r && e.t === tool);
+      if (existing) return;
+      if (tool === '*') {
+        const shards = lv.elements.filter((e) => e.t === '*').length;
+        if (shards >= 3) {
+          this.showToast('Trois fragments au maximum par niveau.', 'info', 'shard');
+          return;
+        }
+      }
+      lv.elements = lv.elements.filter((e) => !(e.c === c && e.r === r));
+      lv.elements.push({ t: tool, c, r });
+    }
+    this.persistEditor();
+    this.drawEditorCanvas();
+  }
+
+  private drawEditorCanvas(): void {
+    const cvs = document.getElementById('editor-canvas') as HTMLCanvasElement | null;
+    const lv = this.editorLevel;
+    if (!cvs || !lv) return;
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return;
+    const CELL = EDITOR_CELL;
+    const PAD = EDITOR_PAD;
+    const w = cvs.width;
+    const h = cvs.height;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#15112c');
+    g.addColorStop(1, '#0b0a18');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    for (let c = 0; c <= lv.cols; c++) {
+      const x = PAD + c * CELL + 0.5;
+      ctx.strokeStyle = c % 4 === 0 ? 'rgba(160,150,220,0.24)' : 'rgba(160,150,220,0.1)';
+      ctx.beginPath();
+      ctx.moveTo(x, PAD);
+      ctx.lineTo(x, PAD + lv.rows * CELL);
+      ctx.stroke();
+    }
+    for (let r = 0; r <= lv.rows; r++) {
+      const y = PAD + r * CELL + 0.5;
+      ctx.strokeStyle = r === lv.rows - 1 ? 'rgba(255,190,120,0.35)' : 'rgba(160,150,220,0.1)';
+      ctx.beginPath();
+      ctx.moveTo(PAD, y);
+      ctx.lineTo(PAD + lv.cols * CELL, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,190,120,0.16)';
+    ctx.fillRect(PAD, PAD + (lv.rows - 1) * CELL + 2, lv.cols * CELL, CELL - 2);
+    ctx.fillStyle = 'rgba(190,180,240,0.55)';
+    ctx.font = '10px Outfit, sans-serif';
+    ctx.fillText('Départ', PAD + 2, PAD + (lv.rows - 1) * CELL - 4);
+    for (const e of lv.elements) {
+      if (e.c < 0 || e.c >= lv.cols || e.r < 0 || e.r >= lv.rows) continue;
+      const x = PAD + e.c * CELL;
+      const y = PAD + (lv.rows - 1 - e.r) * CELL;
+      const col = EDITOR_COLORS[e.t] ?? '#ffffff';
+      ctx.globalAlpha = e.t === 'T' ? 0.9 : 1;
+      ctx.fillStyle = col;
+      ctx.strokeStyle = col;
+      if (e.t === 'T') {
+        ctx.fillRect(x + 2, y + CELL - 12, CELL - 4, 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.fillRect(x + 2, y + CELL - 12, CELL - 4, 2);
+      } else if (e.t === 'X') {
+        ctx.fillStyle = '#05040d';
+        ctx.fillRect(x + 2, y + CELL - 12, CELL - 4, 10);
+      } else if (e.t === 'P') {
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + CELL - 4);
+        ctx.lineTo(x + CELL / 2, y + CELL - 20);
+        ctx.lineTo(x + CELL - 6, y + CELL - 4);
+        ctx.closePath();
+        ctx.fill();
+      } else if (e.t === 'R') {
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.moveTo(x + 5 + k * 7, y + CELL - 4);
+          ctx.lineTo(x + 9 + k * 7, y + CELL - 17);
+          ctx.lineTo(x + 13 + k * 7, y + CELL - 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (e.t === 'B') {
+        ctx.fillRect(x + 8, y + 2, CELL - 16, CELL - 4);
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + 2);
+        ctx.lineTo(x + CELL / 2, y - 6);
+        ctx.lineTo(x + CELL - 8, y + 2);
+        ctx.closePath();
+        ctx.fill();
+      } else if (e.t === 'F') {
+        ctx.fillRect(x + 3, y + CELL / 2 - 4, CELL - 6, 7);
+        ctx.beginPath();
+        ctx.moveTo(x + 3, y + CELL / 2 + 3);
+        ctx.lineTo(x + 9, y + CELL / 2 - 4);
+        ctx.lineTo(x + 15, y + CELL / 2 + 3);
+        ctx.lineTo(x + 21, y + CELL / 2 - 4);
+        ctx.stroke();
+      } else if (e.t === 'O') {
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(x + CELL / 2, y + CELL / 2, 9, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (e.t === 'L') {
+        ctx.lineWidth = 1.5;
+        for (let k = -1; k <= 1; k++) {
+          ctx.beginPath();
+          ctx.moveTo(x + 4, y + CELL / 2 + k * 6);
+          ctx.lineTo(x + CELL - 4, y + CELL / 2 + k * 6);
+          ctx.stroke();
+        }
+      } else if (e.t === 'W') {
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x + CELL / 2, y + CELL / 2, 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x + CELL / 2, y + CELL / 2, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (e.t === '*') {
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const rad = k % 2 === 0 ? 9 : 4;
+          const ang = (k * Math.PI) / 4;
+          const px = x + CELL / 2 + Math.cos(ang) * rad;
+          const py = y + CELL / 2 + Math.sin(ang) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(x + 6, y + 6, CELL - 12, CELL - 12);
+      }
+      ctx.globalAlpha = 1;
+      if (e.t !== 'T' && e.t !== 'X' && e.t !== 'P' && e.t !== 'R' && e.t !== '*') {
+        ctx.fillStyle = '#0b0a18';
+        ctx.font = 'bold 11px Outfit, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(e.t, x + CELL / 2, y + CELL / 2 + 1);
+        ctx.textAlign = 'start';
+        ctx.textBaseline = 'alphabetic';
+      }
+    }
+    ctx.strokeStyle = 'rgba(255,210,140,0.35)';
+    ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+  }
+
+  private viewAtelier(): string {
+    if (!this.editorLevel) this.editorLevel = JSON.parse(JSON.stringify(EXAMPLE_LEVELS[0])) as EditorLevel;
+    const lv = this.editorLevel;
+    const savedIds = new Set(this.save.editorLevels.map((l) => l.id));
+    const isSaved = savedIds.has(lv.id);
+    const canvasW = lv.cols * EDITOR_CELL + EDITOR_PAD * 2;
+    const canvasH = lv.rows * EDITOR_CELL + EDITOR_PAD * 2;
+    const world = WORLDS[lv.world] ?? WORLDS[0];
+    const listBtn = (l: EditorLevel, saved: boolean): string =>
+      `<button class="editor-level-btn ${l.id === lv.id ? 'active' : ''}" data-action="editor-select" data-id="${esc(l.id)}"><b>${esc(l.name)}</b><small>${saved ? 'Créé' : 'Exemple'} · ${l.bpm} BPM · ${l.cols}×${l.rows}</small></button>`;
+    const examplesHtml = EXAMPLE_LEVELS.map((l) => listBtn(l, false)).join('');
+    const savedHtml = this.save.editorLevels.length > 0 ? this.save.editorLevels.map((l) => listBtn(l, true)).join('') : '<p class="empty-note">Aucun niveau créé pour le moment.</p>';
+    const toolsHtml = EDITOR_TOOLS.map(
+      (t) => `<button class="editor-tool ${this.editorTool === t.t ? 'active' : ''}" data-action="editor-tool" data-tool="${t.t}" title="${esc(t.hint)}">${icon(t.icon, 15)}<span>${esc(t.label)}</span></button>`,
+    ).join('');
+    const trackOpts = EDITOR_TRACKS.map((tid) => `<option value="${tid}" ${tid === lv.trackId ? 'selected' : ''}>${esc(trackFor(tid).title ?? tid)}</option>`).join('');
+    const worldOpts = WORLDS.map((w, i) => `<option value="${i}" ${i === lv.world ? 'selected' : ''}>${w.roman} · ${esc(w.name)}</option>`).join('');
+    const shardCount = lv.elements.filter((e) => e.t === '*').length;
+    return `
+    <main class="screen page atelier-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">${icon('quill', 14)} L'Atelier</span>
+          <h1>Crée ton propre seuil</h1>
+          <p>Pose les éléments du jeu à la souris ou au doigt sur la grille, règle le tempo, la musique et la palette d'un des neuf mondes, puis teste ton niveau immédiatement : chrono, étoiles, mort et recommencer, comme un vrai niveau. Tes créations restent dans le navigateur et se partagent par un code texte court.</p>
+        </div>
+        <div class="head-stat"><b>${EXAMPLE_LEVELS.length}</b><span>exemples offerts · ${this.save.editorLevels.length} niveau(x) créé(s)</span></div>
+      </div>
+      <div class="atelier-layout">
+        <aside class="glass atelier-side editor-levels">
+          <div class="set-head"><span class="set-ico">${icon('book', 18)}</span><div><h2>Niveaux d'exemple</h2><p>Faits main pour montrer chaque élément.</p></div></div>
+          <div class="editor-level-list">${examplesHtml}</div>
+          <div class="set-head"><span class="set-ico">${icon('quill', 18)}</span><div><h2>Mes niveaux</h2><p>Sauvegardés dans ce navigateur.</p></div></div>
+          <div class="editor-level-list">${savedHtml}</div>
+          <div class="editor-side-actions">
+            <button class="btn primary" data-action="editor-new">${icon('sparkles', 16)} Nouveau niveau</button>
+            ${isSaved ? `<button class="btn ghost danger-ghost" data-action="editor-delete">${icon('trash', 15)} Supprimer</button>` : ''}
+          </div>
+        </aside>
+        <section class="glass atelier-main">
+          <div class="editor-top">
+            <label class="editor-field"><span>Nom</span><input type="text" data-editor="name" maxlength="40" value="${esc(lv.name)}" aria-label="Nom du niveau" /></label>
+            <div class="editor-field"><span>Tempo</span><div class="editor-stepper"><button class="btn ghost sm" data-action="editor-bpm" data-delta="-2" aria-label="Tempo moins">−</button><b data-editor-bpm>${lv.bpm}</b><button class="btn ghost sm" data-action="editor-bpm" data-delta="2" aria-label="Tempo plus">+</button><small>BPM</small></div></div>
+            <div class="editor-field"><span>Grille</span><div class="editor-stepper"><button class="btn ghost sm" data-action="editor-cols" data-delta="-1" aria-label="Moins de colonnes">−</button><b data-editor-cols>${lv.cols}×${lv.rows}</b><button class="btn ghost sm" data-action="editor-cols" data-delta="1" aria-label="Plus de colonnes">+</button><button class="btn ghost sm" data-action="editor-rows" data-delta="-1" aria-label="Moins de lignes">↕−</button><button class="btn ghost sm" data-action="editor-rows" data-delta="1" aria-label="Plus de lignes">↕+</button></div></div>
+            <label class="editor-field"><span>Musique</span><select data-editor="track" aria-label="Musique">${trackOpts}</select></label>
+            <label class="editor-field"><span>Palette</span><select data-editor="world" aria-label="Palette du monde" style="--wa:${world.accent}">${worldOpts}</select></label>
+          </div>
+          <div class="editor-palette" role="toolbar" aria-label="Outils de l'Atelier">${toolsHtml}</div>
+          <div class="editor-canvas-wrap">
+            <canvas id="editor-canvas" width="${canvasW}" height="${canvasH}" style="max-width:${canvasW}px" aria-label="Grille du niveau"></canvas>
+            <p class="soft-note">${icon('target', 13)} Clique ou glisse ton doigt sur la grille pour poser l'élément sélectionné. La ligne du bas est le sol ; la porte dorée termine le niveau. ${shardCount}/3 fragments posés.</p>
+          </div>
+          <div class="editor-bottom">
+            <button class="btn primary lg" data-action="editor-test">${icon('play', 18)} Tester le niveau</button>
+            <button class="btn gold" data-action="editor-save">${icon('check', 16)} Enregistrer</button>
+            <button class="btn ghost" data-action="editor-export">${icon('download', 16)} Exporter le code</button>
+            <button class="btn ghost" data-action="editor-import">${icon('upload', 16)} Importer le code</button>
+            <button class="btn ghost" data-action="editor-clear">${icon('trash', 16)} Vider</button>
+          </div>
+          <textarea id="editor-code" class="editor-code" rows="2" placeholder="Colle ici un code VLM2-… puis clique sur Importer le code." aria-label="Code du niveau"></textarea>
+          <p class="soft-note">Code court : préfixe VLM2- suivi du niveau encodé en base64. Donne-le à un ami : il le colle ici et joue ton niveau à l'identique.</p>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  private viewMarathon(): string {
+    const m = this.save.marathon;
+    const rows = m.runs.length > 0
+      ? m.runs.map((r, i) => `<div class="ta-row marathon-row"><span class="ta-num">#${i + 1}</span><span class="ta-name"><b>${displayTime(r.time)}</b><small>Graine ${r.seed} · ${new Date(r.date).toLocaleDateString('fr-FR')}</small></span><span class="chip mini">${r.deaths === 0 ? 'Sans chute' : `${r.deaths} chute`}</span><span class="ta-rec">${i === 0 ? 'Record local' : ''}</span></div>`).join('')
+      : '<p class="empty-note">Aucun Marathon terminé pour le moment. Lance-toi : dix niveaux tirés au sort, une seule vie.</p>';
+    return `
+    <section class="glass mode-panel marathon-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('infinity', 14)} Mode Marathon</span>
+          <h2>Dix niveaux d'affilée, une seule vie</h2>
+          <p>Le Marathon tire au sort dix niveaux de la campagne et les enchaîne sans pause : une seule vie, un chrono total qui continue d'un seuil à l'autre. La moindre chute arrête le run. Les ${MARATHON_TOP} meilleurs temps sont conservés dans ce navigateur, et un succès spécial récompense un Marathon terminé sans jamais tomber.</p>
+          <div class="mode-facts">
+            <span class="chip">${icon('map', 13)} ${MARATHON_COUNT} niveaux tirés au sort</span>
+            <span class="chip">${icon('heart', 13)} 1 seule vie</span>
+            <span class="chip">${icon('clock', 13)} Chrono total</span>
+            <span class="chip">${icon('trophy', 13)} Top ${MARATHON_TOP} local</span>
+          </div>
+        </div>
+        <div class="head-stat"><b>${displayTime(m.bestTime)}</b><span>meilleur Marathon · ${m.runs.length} run(s)</span></div>
+      </div>
+      <div class="marathon-cta"><button class="btn primary lg" data-action="marathon-start">${icon('play', 18)} Lancer un Marathon</button></div>
+      <h3 class="marathon-title">Classement local — top ${MARATHON_TOP}</h3>
+      <div class="ta-list">${rows}</div>
+    </section>`;
   }
 
   private viewResult(): string {
@@ -2572,8 +3158,8 @@ class VelumApp {
             <h1>${esc(r.title)}</h1>
             <p class="result-level">${esc(r.levelName)}</p>
             <p class="result-sub">${esc(r.levelSubtitle)}</p>
-            ${r.mode === 'campaign' || r.mode === 'practice' || r.mode === 'mirror' ? `<div class="result-stars">${starsHtml(r.stars, 26)}</div>` : ''}
-            ${r.mode === 'campaign' || r.mode === 'mirror' ? '<p class="star-legend">1 · terminer &nbsp; 2 · trois fragments &nbsp; 3 · zéro chute</p>' : ''}
+            ${r.mode === 'campaign' || r.mode === 'practice' || r.mode === 'mirror' || r.mode === 'editor' ? `<div class="result-stars">${starsHtml(r.stars, 26)}</div>` : ''}
+            ${r.mode === 'campaign' || r.mode === 'mirror' || r.mode === 'editor' ? '<p class="star-legend">1 · terminer &nbsp; 2 · trois fragments &nbsp; 3 · zéro chute</p>' : ''}
           </div>
         </section>
         <section class="result-body">
@@ -2634,6 +3220,7 @@ class VelumApp {
           ${phaseOk ? `<span class="hud-pill phase" data-hud="phasePill">${icon('moon', 13)}<span>Voile</span><b data-hud="phaseText">Encre</b></span>` : ''}
           ${chronoOk ? `<span class="hud-pill chrono" data-hud="chronoPill"><span>Chrono</span><i><b data-hud="chronoFill"></b></i></span>` : ''}
           ${s.mode === 'endless' ? `<span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill lives" data-hud="lives"></span>` : ''}
+          ${s.mode === 'marathon' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="marathon"></span>` : ''}
           ${st.options.timeLimit ? `<span class="hud-pill limit" data-hud="limit"></span>` : ''}
           ${rewriteOk ? `<span class="hud-pill rewrite" data-hud="rewritePill">${icon('quill', 13)}<span>Rature</span><kbd>X</kbd></span>` : ''}
           ${s.mode === 'practice' ? `<span class="hud-pill cp-note" data-hud="cpNote"></span>` : ''}
@@ -2745,6 +3332,12 @@ class VelumApp {
     if (h.chronoFill) {
       h.chronoFill.style.width = `${Math.max(0, Math.min(100, p.chrono))}%`;
       h.chronoPill?.classList.toggle('active', p.chronoActive);
+    }
+    if (h.lives && s.mode === 'marathon' && s.marathon) {
+      h.lives.innerHTML = `${icon('heart', 12)} 1 vie`;
+      h.lives.classList.toggle('low', true);
+      const mp = this.ui.querySelector<HTMLElement>('[data-hud="marathon"]');
+      if (mp) mp.innerHTML = `${icon('infinity', 12)} ${s.marathon.index + 1}/${MARATHON_COUNT} · ${displayTime(s.marathon.totalTime + st.realTime)}`;
     }
     if (h.lives && s.mode === 'endless') {
       const lives = Math.max(0, st.lives);

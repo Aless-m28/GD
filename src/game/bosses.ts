@@ -227,6 +227,69 @@ const boss4Level = makeBoss(BOSS4_META, (b) => {
   }
 });
 
+// ────────────────────────────────────────────────────────────── Boss 5 (v2.2)
+
+const BOSS5_META: LevelMeta = {
+  id: 'boss5',
+  index: 25,
+  world: 8,
+  name: 'Le Régisseur Inversé',
+  subtitle: 'Cinquième Gardien. Il rejoue les attaques du joueur en sens inverse, dans trois couloirs.',
+  difficulty: 'Master',
+  bpm: 172,
+  lengthBeats: 120,
+  trackId: 'inverse',
+  mechanics: ['jump', 'double', 'dash', 'lanes'],
+  lanes: 3,
+};
+
+const boss5Level = makeBoss(BOSS5_META, (b) => {
+  b.setBoss({
+    id: 'boss5',
+    order: 4,
+    name: 'Le Régisseur Inversé',
+    epithet: 'Gardien du Temps Renversé',
+    palette: ['#ffd27a', '#c58aff', '#fff4ff'],
+    phases: [
+      { startBeat: 0, coreBeat: 34, label: 'I. La Partition Miroir' },
+      { startBeat: 36, coreBeat: 74, label: 'II. Les Répliques' },
+      { startBeat: 76, coreBeat: 112, label: 'III. Le Dernier Rappel' },
+    ],
+  });
+  b.hint(0.8, 'Le Régisseur rejoue tes attaques en sens inverse : ses vagues arrivent par la fin de la phrase. Vagues basses à sauter, lames hautes à esquiver en changeant de couloir ; tout s’annonce une mesure à l’avance.', '↑ ↓ · Saut');
+  const lowWave = (beat: number) => b.bossWave(beat, [0, 1, 2], { jump: true });
+  const tallWave = (beat: number, lanes: number[], safe: number) => {
+    b.bossWave(beat, lanes, { jump: false, height: 0, h: 168, w: 92 });
+    b.laneSwitch(beat - 1.5, safe);
+  };
+
+  // Phase I — the reversed motif: one low wave per measure, in reverse order (highest lane pressure last, calm first).
+  for (const beat of [28, 24, 20, 16, 12, 8]) lowWave(beat);
+  b.laneSwitch(6, 2);
+  b.laneSwitch(14, 0);
+  b.laneSwitch(22, 1);
+  b.laneSwitch(30, 1);
+
+  // Phase II — the player's motifs played back to front: low wave first, then the tall wave it answered.
+  lowWave(40);
+  tallWave(44, [0, 2], 1);
+  lowWave(48);
+  tallWave(52, [1, 2], 0);
+  lowWave(56);
+  tallWave(60, [0, 1], 2);
+  lowWave(64);
+  tallWave(68, [1, 2], 0);
+
+  // Phase III — the readable loop: an eight-beat phrase repeated three times, always announced four beats ahead.
+  for (let k = 0; k < 3; k++) {
+    const base = 82 + 8 * k;
+    tallWave(base, [0, 2], 1);
+    lowWave(base + 2);
+    tallWave(base + 4, [0, 1], 2);
+    lowWave(base + 6);
+  }
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -271,6 +334,17 @@ export const BOSSES: BossDef[] = [
     accent: '#4fe0ff',
     accent2: '#1b6fa8',
     level: boss4Level,
+  },
+  {
+    id: 'boss5',
+    order: 4,
+    name: 'Le Régisseur Inversé',
+    epithet: 'Gardien du Temps Renversé',
+    blurb: 'Au sommet de l’Horloge Inverse, le Régisseur rejoue les attaques du joueur en sens inverse. Trois phases, trois couloirs : sa phase finale répète une phrase de huit temps, toujours annoncée une mesure à l’avance.',
+    unlockHint: 'Vaincre La Baleine des Marées',
+    accent: '#ffd27a',
+    accent2: '#c58aff',
+    level: boss5Level,
   },
 ];
 

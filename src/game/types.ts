@@ -61,7 +61,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -75,11 +75,12 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   lanes: 'Couloirs 3D',
   tide: 'Marée',
   bounce: 'Rebond',
+  reverse: 'Temps inversé',
   rewrite: 'Rature',
   echo: 'Écho',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon';
 
 export interface TempSpec {
   period: number;
@@ -126,6 +127,38 @@ export interface BounceWall {
   h: number;
 }
 
+/** v2.2: a zone where time runs backwards. Decor scrolls back, floating platforms move in reverse and pulsed spikes relight in reverse order. */
+export interface ReverseZone {
+  x: number;
+  w: number;
+}
+
+/** v2.2: a speed pad ("cruche de vitesse"): touching it boosts forward speed for a short time. */
+export interface BoostPad {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  mult: number;
+}
+
+/** v2.2: a teleporter pad; touching it moves Lumen to (toX, toY). */
+export interface Teleporter {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  toX: number;
+  toY: number;
+}
+
+/** v2.2: a hazard that turns on and off with the beat (reverse-clock pulsed spikes in world IX). */
+export interface HazardPulse {
+  periodBeats: number;
+  activeBeats: number;
+  offsetBeats: number;
+}
+
 export interface Hazard {
   id: number;
   kind: 'thorn' | 'orb';
@@ -139,6 +172,8 @@ export interface Hazard {
   bob?: { axis: 'x' | 'y'; amp: number; periodBeats: number; offsetBeats: number };
   /** v2.0 lane depth: lanes this hazard occupies (0 = left, 1 = centre, 2 = right). Absent = all lanes. */
   lanes?: number[];
+  /** v2.2: rhythmic on/off hazard (pulses, reversed inside a reverse zone). */
+  pulse?: HazardPulse;
 }
 
 export interface GravityZone {
@@ -287,6 +322,11 @@ export interface Level {
   bounceWalls?: BounceWall[];
   /** v2.1: levels that use tide/bounce do not enter Mode Miroir. */
   noMirror?: boolean;
+  /** v2.2: reverse-time zones (World IX). */
+  reverseZones?: ReverseZone[];
+  /** v2.2: speed pads and teleporters (Atelier levels and World IX extras). */
+  boosts?: BoostPad[];
+  teleporters?: Teleporter[];
 }
 
 export interface InputFrame {
@@ -431,6 +471,12 @@ export interface RunState {
   /** v2.1 ghost recording: flat samples [t(centiseconds), x, y, lane] every 0.1 s. */
   ghostRec: number[];
   ghostNext: number;
+  /** v2.2: remaining speed-pad boost (seconds) and its multiplier. */
+  speedBoost: number;
+  boostMult: number;
+  teleportCooldown: number;
+  /** v2.2: beats spent inside reverse-time zones. */
+  reverseBeats: number;
 }
 
 export interface RunResult {

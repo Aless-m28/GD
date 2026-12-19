@@ -24,7 +24,7 @@ export interface WorldTheme {
   collect: string;
   player: string;
   playerGlow: string;
-  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre' | 'jardins' | 'mer';
+  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre' | 'jardins' | 'mer' | 'inverse';
 }
 
 export const WORLDS: WorldTheme[] = [
@@ -235,6 +235,32 @@ export const WORLDS: WorldTheme[] = [
     player: '#f0ffff',
     playerGlow: '#58e0ff',
     art: 'mer',
+  },
+  {
+    id: 8,
+    roman: 'IX',
+    name: "L'Horloge Inverse",
+    short: "L'Horloge Inverse",
+    tagline: 'Le temps remonte, et chaque aiguille se souvient de demain.',
+    blurb:
+      "Derrière la mer, une horloge colossale tourne à l'envers dans un ciel de cuivre et de nuit. Dans ses zones inversées, le décor recule, les dalles flottent à rebours et les piques se rallument dans l'ordre inverse, toujours calées sur le rythme. Au sommet veille Le Régisseur Inversé, qui rejoue les attaques du joueur en sens inverse.",
+    music: 'Carillons renversés, basses miroir, percussions à rebours',
+    sky: ['#0e0a1c', '#2a1638', '#6a3a6a', '#ffc27a'],
+    ink: '#080612',
+    far: '#1e1338',
+    mid: '#4a2658',
+    near: '#140b24',
+    stone: '#f0e2f4',
+    stoneLight: '#fff4ff',
+    stoneEdge: '#b07ad0',
+    accent: '#ffd27a',
+    accent2: '#c58aff',
+    glow: '#f4e0ff',
+    danger: '#ff5878',
+    collect: '#ffeab0',
+    player: '#fff2ff',
+    playerGlow: '#d09aff',
+    art: 'inverse',
   },
 ];
 

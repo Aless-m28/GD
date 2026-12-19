@@ -2072,3 +2072,34 @@ button.story-card:hover { transform: translateY(-2px); border-color: rgba(255, 2
 }
 .result-screen .result-hero-copy { max-width: 62%; }
 .touch-ui .tlane { min-width: 54px; }
+
+/* ── v2.2 Atelier & Marathon */
+.atelier-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.atelier-side { padding: 16px; display: flex; flex-direction: column; gap: 10px; max-height: 78vh; overflow: auto; }
+.atelier-side .set-head { margin: 0; }
+.editor-level-list { display: flex; flex-direction: column; gap: 5px; }
+.editor-level-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: #f3edff; cursor: pointer; font: inherit; }
+.editor-level-btn small { color: #b9b2d6; font-size: 11px; }
+.editor-level-btn:hover { border-color: rgba(255,210,140,0.5); }
+.editor-level-btn.active { border-color: #ffcf7a; background: rgba(255,207,122,0.14); }
+.editor-side-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.atelier-main { padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.editor-top { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.editor-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: #c9c2e6; text-transform: uppercase; letter-spacing: 0.08em; }
+.editor-field input, .editor-field select { background: rgba(10,9,24,0.75); border: 1px solid rgba(255,255,255,0.16); color: #fff6e6; border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; text-transform: none; letter-spacing: 0; }
+.editor-stepper { display: flex; align-items: center; gap: 4px; }
+.editor-stepper b { min-width: 44px; text-align: center; font-size: 14px; color: #fff6e6; }
+.editor-stepper small { color: #b9b2d6; font-size: 11px; }
+.editor-palette { display: flex; flex-wrap: wrap; gap: 5px; }
+.editor-tool { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: #efe8ff; font: inherit; font-size: 12px; cursor: pointer; }
+.editor-tool:hover { border-color: rgba(255,210,140,0.55); }
+.editor-tool.active { background: rgba(255,207,122,0.2); border-color: #ffcf7a; color: #fff3d8; }
+.editor-canvas-wrap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; overflow-x: auto; }
+#editor-canvas { width: 100%; height: auto; border-radius: 12px; touch-action: none; cursor: crosshair; display: block; }
+.editor-bottom { display: flex; flex-wrap: wrap; gap: 8px; }
+.editor-code { width: 100%; box-sizing: border-box; background: rgba(10,9,24,0.8); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; color: #ffe9c4; font-family: ui-monospace, monospace; font-size: 12px; padding: 8px 10px; resize: vertical; }
+.marathon-cta { margin: 10px 0 14px; }
+.marathon-title { margin: 8px 0 6px; font-size: 15px; color: #ffe6b8; letter-spacing: 0.04em; }
+.marathon-row { grid-template-columns: 54px minmax(0,1fr) auto auto; }
+.hud-pill.marathon-pill { color: #ffe6b8; }
+@media (max-width: 900px) { .atelier-layout { grid-template-columns: 1fr; } .atelier-side { max-height: none; } }

@@ -429,6 +429,47 @@ export const TRACKS: Record<string, TrackDef> = {
     drums: 'boss', leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
     leadVolume: 0.12, padVolume: 0.08, arpVolume: 0.095, leadOctave: 3, brightness: 0.42, swing: 0.04,
   },
+  // ── World IX · L'Horloge Inverse (v2.2) — 4 pistes originales
+  aiguille: {
+    id: 'aiguille', title: 'La Première Aiguille', subtitle: "Monde IX · L'Horloge Inverse · I",
+    bpm: 152, root: 49, scale: [0, 1, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 5, minor: true }, { deg: 3 }, { deg: 4 }],
+    lead: [0, null, 3, 5, null, 3, 2, null, 1, null, 3, null, 5, 4, null, 3],
+    bass: [0, null, null, 0, 7, null, 0, null, 5, null, 5, null, 3, null, 7, null],
+    arp: [0, 3, null, 1, 4, null, 2, 3, null, 1, 4, null, 2, 3, null, 1],
+    drums: 'clock', leadWave: 'triangle', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.18, padVolume: 0.08, arpVolume: 0.09, leadOctave: 2, brightness: 0.52, swing: 0.04,
+  },
+  contretemps: {
+    id: 'contretemps', title: 'Le Contretemps', subtitle: "Monde IX · L'Horloge Inverse · II",
+    bpm: 160, root: 51, scale: [0, 2, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 6 }, { deg: 5, minor: true }, { deg: 3 }],
+    lead: [0, 2, null, 3, 5, null, 3, 2, null, 4, 3, null, 2, 0, null, 3],
+    bass: [0, 0, null, 0, null, 7, null, 0, 5, null, 5, 5, null, 3, null, 7],
+    arp: [0, null, 3, 1, null, 4, 2, null, 3, 1, null, 4, 2, null, 3, 1],
+    drums: 'theatre', leadWave: 'triangle', bassWave: 'sawtooth', padWave: 'triangle', arpWave: 'triangle',
+    leadVolume: 0.18, padVolume: 0.08, arpVolume: 0.09, leadOctave: 2, brightness: 0.54, swing: 0.06,
+  },
+  heures: {
+    id: 'heures', title: 'Les Heures Renversées', subtitle: "Monde IX · L'Horloge Inverse · III",
+    bpm: 166, root: 50, scale: [0, 1, 3, 5, 7, 8, 11],
+    progression: [{ deg: 0, minor: true }, { deg: 4 }, { deg: 5, minor: true }, { deg: 6 }],
+    lead: [0, 3, 5, null, 7, 5, null, 3, 4, null, 3, 5, null, 7, 8, null],
+    bass: [0, 0, null, 0, 7, null, 0, null, 6, 6, null, 6, 5, null, 7, null],
+    arp: [0, 4, null, 2, 3, null, 1, 4, null, 2, 3, null, 1, 4, null, 2],
+    drums: 'zenith', leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.11, padVolume: 0.075, arpVolume: 0.09, leadOctave: 3, brightness: 0.42, swing: 0.04,
+  },
+  inverse: {
+    id: 'inverse', title: "L'Horloge Inverse", subtitle: "Monde IX · L'Horloge Inverse · IV & Régisseur",
+    bpm: 172, root: 48, scale: [0, 1, 3, 5, 7, 8, 10],
+    progression: [{ deg: 0, minor: true }, { deg: 5, minor: true }, { deg: 4 }, { deg: 3 }],
+    lead: [0, null, 3, 5, 7, null, 5, 3, 2, null, 4, 5, null, 7, 8, 7],
+    bass: [0, 0, null, 0, 7, null, 0, null, 5, 5, null, 5, 3, null, 7, null],
+    arp: [0, 2, null, 4, 1, 3, null, 2, 4, null, 3, 1, null, 2, 4, 3],
+    drums: 'boss', leadWave: 'sawtooth', bassWave: 'sawtooth', padWave: 'sawtooth', arpWave: 'triangle',
+    leadVolume: 0.12, padVolume: 0.08, arpVolume: 0.095, leadOctave: 3, brightness: 0.44, swing: 0.035,
+  },
 };
 
 export const TRACK_IDS = Object.keys(TRACKS);

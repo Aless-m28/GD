@@ -63,7 +63,7 @@ export interface ProgressContext {
   rebonds: number;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -208,16 +208,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 33 niveaux de la campagne.', icon: 'infinity', target: 33, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 37 niveaux de la campagne.', icon: 'infinity', target: 37, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 99 fragments d'aurore de la campagne.", icon: 'shard', target: 99, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 111 fragments d'aurore de la campagne.", icon: 'shard', target: 111, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 99 étoiles de la campagne.', icon: 'crown', target: 99, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 111 étoiles de la campagne.', icon: 'crown', target: 111, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -248,6 +248,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'baleine', name: 'La Baleine des Marées', description: 'Vaincre La Baleine des Marées, quatrième Gardienne.', icon: 'crown', target: 1, unit: 'gardienne', value: (c) => c.baleineDefeated },
   { id: 'rebond_ten', name: 'Effet Ressac', description: 'Rebondir 10 fois sur les murs de tuiles.', icon: 'feather', target: 10, unit: 'rebonds', value: (c) => c.rebonds },
   { id: 'ghost_three', name: 'Chasseur de Fantômes', description: 'Battre 3 fantômes en course.', icon: 'hourglass', target: 3, unit: 'fantômes', value: (c) => c.ghostsBeaten },
+  // ── v2.2 achievements (6): world IX, the inverse clock, the marathon, the Atelier
+  { id: 'world_inverse', name: "L'Heure Renversée", description: "Terminer les 4 niveaux de L'Horloge Inverse.", icon: 'clock', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[8] ?? 0 },
+  { id: 'inverse_master', name: 'Contre le Temps', description: "Terminer les deux niveaux Master de L'Horloge Inverse.", icon: 'hourglass', target: 2, unit: 'niveaux', value: (c) => ['l36', 'l37'].filter((id) => c.save.levels[id]?.completed).length },
+  { id: 'regisseur', name: 'Le Régisseur Inversé', description: 'Vaincre Le Régisseur Inversé, cinquième Gardien.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => (c.save.bosses?.['boss5']?.defeated ? 1 : 0) },
+  { id: 'marathon_clean', name: 'Sans une Seule Chute', description: 'Terminer un Marathon sans jamais tomber.', icon: 'flame', target: 1, unit: 'marathon', value: (c) => c.save.stats.marathonClean ?? 0 },
+  { id: 'marathon_three', name: 'Marathonien', description: 'Terminer 3 Marathons.', icon: 'infinity', target: 3, unit: 'marathons', value: (c) => c.save.stats.marathonRuns ?? 0 },
+  { id: 'atelier_tester', name: "L'Atelier s'éveille", description: "Terminer un niveau créé dans l'Atelier.", icon: 'quill', target: 1, unit: 'niveau', value: (c) => c.save.stats.editorCompletions ?? 0 },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -322,6 +329,9 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'eau', category: 'trail', name: 'Traînée d’Eau', description: 'Un ruban d’eau vive et de gouttelettes qui suit chacun de tes sauts.', requirement: 'Vaincre La Baleine des Marées', preview: ['#bff4ff', '#2aa8e0'], unlocked: (c) => c.baleineDefeated >= 1 },
   { id: 'ecume', category: 'particles', name: 'Écume', description: 'Des embruns salés qui pétillent autour de Lumen.', requirement: 'Terminer les deux niveaux Master de La Mer Sans Fond', preview: ['#ffffff', '#9fe8ff'], unlocked: (c) => ['l32', 'l33'].every((id) => c.save.levels[id]?.completed) },
   { id: 'abysses', category: 'palette', name: 'Abysses', description: 'Le bleu sans fond, l’écume pâle et l’or des profondeurs.', requirement: 'Terminer La Mer Sans Fond', preview: ['#4fe0ff', '#ffe08a', '#04121f'], unlocked: (c) => (c.worldCounts[7] ?? 0) >= 4 },
+  // ── v2.2 cosmetics (2): the gear wing and the time trail
+  { id: 'engrenage', category: 'skin', name: "Aile d'Engrenage", description: "Des ailes de cuivre et de rouages, taillées pour l'Horloge Inverse.", requirement: "Terminer L'Horloge Inverse", preview: ['#fff1d6', '#d98b4a', '#b46ad6'], unlocked: (c) => Boolean(c.worldCompleted[8]) },
+  { id: 'temps', category: 'trail', name: 'Traînée de Temps', description: "Un ruban d'heures qui remonte derrière chaque saut.", requirement: 'Vaincre Le Régisseur Inversé', preview: ['#d6b8ff', '#ffb46a'], unlocked: (c) => Boolean(c.save.bosses?.['boss5']?.defeated) },
   { id: 'vague', category: 'victory', name: 'Grande Vague', description: 'Une lame de lumière monte, se brise et retombe en écume d’étoiles.', requirement: 'Vaincre La Baleine des Marées', preview: ['#8ff0e0', '#ffe08a', '#176a8c'], unlocked: (c) => c.baleineDefeated >= 1 },
 ];
 

@@ -27,6 +27,10 @@ import {
   Updraft,
   TideZone,
   BounceWall,
+  ReverseZone,
+  BoostPad,
+  Teleporter,
+  HazardPulse,
 } from './types';
 
 export interface LevelMeta {
@@ -67,6 +71,8 @@ interface BeatRange {
 
 const FLOOR_THICKNESS = 300;
 const SLAB_THICKNESS = 26;
+/** Player height (px), used to land a teleporter arrival on its pad. */
+const PLAYER_H_FOR_TELEPORT = 42;
 
 export class LevelBuilder {
   readonly meta: LevelMeta;
@@ -87,6 +93,9 @@ export class LevelBuilder {
   private bossSpec: BossSpec | null = null;
   private tides: TideZone[] = [];
   private bounceWalls: BounceWall[] = [];
+  private reverseZones: ReverseZone[] = [];
+  private boosts: BoostPad[] = [];
+  private teleporters: Teleporter[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -631,6 +640,60 @@ export class LevelBuilder {
     return this;
   }
 
+  // ---------------------------------------------------------------- world IX (v2.2)
+
+  /** Reverse-time zone: time runs backwards between these two beats. */
+  reverseZone(beat: number, beats: number): this {
+    this.reverseZones.push({ x: Math.round(this.X(beat)), w: Math.round(beats * this.bpx) });
+    return this;
+  }
+
+  /**
+   * Pulsed spike (v2.2): dangerous only during a rhythmic window. The default
+   * offset makes it SAFE when the runner reaches it on the beat grid; inside a
+   * reverse zone the window is read on the reversed beat, so the spikes relight
+   * in reverse order.
+   */
+  pulseThorn(beat: number, opts: { period?: number; active?: number; lead?: number; w?: number; h?: number; offsetBeats?: number } = {}): this {
+    const periodBeats = opts.period ?? 6;
+    const activeBeats = Math.min(opts.active ?? 2.4, periodBeats - 0.6);
+    // Phase at arrival = activeBeats + half of the safe window.
+    const safePhase = activeBeats + (periodBeats - activeBeats) / 2;
+    const w = opts.w ?? 44;
+    const h = opts.h ?? 34;
+    const xC = this.X(beat);
+    // Inside a reverse zone the sim reads the pulse on the reversed beat: offset from that beat too.
+    const reversed = this.reverseZones.some((z) => xC >= z.x && xC <= z.x + z.w);
+    const offsetBeats = opts.offsetBeats ?? (((safePhase - (reversed ? -beat : beat)) % periodBeats) + periodBeats) % periodBeats;
+    const pulse: HazardPulse = { periodBeats, activeBeats, offsetBeats };
+    this.addHazard({ kind: 'thorn', x: Math.round(xC - w / 2), y: GROUND_Y - h, w, h, dir: 'up', pulse });
+    if (opts.lead !== 0) this.cues.push({ x: xC - w / 2 - (opts.lead ?? 88), type: 'jump' });
+    return this;
+  }
+
+  /** Speed pad ("cruche de vitesse"): forward speed boost for a short time. */
+  boostPad(beat: number, opts: { dx?: number; w?: number; h?: number; height?: number; mult?: number } = {}): this {
+    const w = opts.w ?? 54;
+    const h = opts.h ?? 26;
+    const xC = this.X(beat) + (opts.dx ?? 0);
+    const feet = GROUND_Y - (opts.height ?? 0);
+    this.boosts.push({ x: Math.round(xC - w / 2), y: Math.round(feet - h), w, h, mult: opts.mult ?? 1.3 });
+    return this;
+  }
+
+  /** Teleporter pair: touching the pad at `beatA` moves Lumen to `beatB`. */
+  teleportPair(beatA: number, beatB: number, opts: { heightA?: number; heightB?: number; dx?: number } = {}): this {
+    const w = 46;
+    const h = 52;
+    const xa = this.X(beatA) + (opts.dx ?? 0);
+    const xb = this.X(beatB) + (opts.dx ?? 0);
+    const ya = GROUND_Y - (opts.heightA ?? 0);
+    const yb = GROUND_Y - (opts.heightB ?? 0);
+    // Only the entry pad triggers; Lumen materialises standing on the exit pad.
+    this.teleporters.push({ x: Math.round(xa - w / 2), y: Math.round(ya - h), w, h, toX: Math.round(xb), toY: Math.round(yb - PLAYER_H_FOR_TELEPORT) });
+    return this;
+  }
+
   // ---------------------------------------------------------------- build
 
   private floorIntervals(): BeatRange[] {
@@ -695,6 +758,9 @@ export class LevelBuilder {
       ...(this.meta.noMirror ? { noMirror: true } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
+      ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),
+      ...(this.boosts.length ? { boosts: this.boosts } : {}),
+      ...(this.teleporters.length ? { teleporters: this.teleporters } : {}),
     };
   }
 }

@@ -1,12 +1,24 @@
 # VELUM — Le plateforme des architectures impossibles
 
-**Version 2.1.0 « Le Monde VIII et le Mode Fantôme »**
+**Version 2.2.0 « L'Atelier et L'Horloge Inverse »**
 
 **VELUM** est un jeu de plateforme rythmique original, jouable directement dans le navigateur, écrit en **TypeScript** avec **Vite** et **Three.js / WebGL2** (rendu 3D temps réel) ; le portrait de personnalisation et le repli sans WebGL utilisent encore le Canvas 2D. Aucun cube, aucun portail, aucune ressource graphique ou sonore externe : les modèles, les décors, les lumières, les halos et les musiques sont générés par le code et le Web Audio.
 
 > **Jouer en ligne :** [https://aless-m28.github.io/GD/](https://aless-m28.github.io/GD/)
 
 ---
+
+## 0. Nouveautés de la version 2.2 « L'Atelier et L'Horloge Inverse »
+
+- **L'Atelier** : un éditeur de niveaux complet, utilisable à la souris et au doigt. On choisit la grille (12 à 48 colonnes, 4 à 8 lignes), on pose tuiles, piques, ronces, murs de rebond, dalles flottantes, portails, zones de couloir, cruches de vitesse, téléporteurs, blocs de rature, blocs d'écho, trous et fragments d'aurore (3 max), on règle le tempo (80 à 190 BPM), la musique (15 pistes dont les 4 nouvelles) et la palette de l'un des 9 mondes. Le bouton **Tester le niveau** lance immédiatement le niveau dans le moteur du jeu (chrono, étoiles, mort, recommencer) et le résultat est enregistré avec le niveau.
+- **Sauvegarde et partage** : plusieurs niveaux sont conservés dans le navigateur (60 max, sauvegarde v2.2) ; export et import par un **code texte court** `VLM2-…` (JSON compact encodé en base64url, ~120 à 300 caractères) ; **20 niveaux d'exemple** faits main couvrant tous les éléments et tous les mondes, tous terminés par le bot avec 3 fragments et zéro chute.
+- **Monde IX « L'Horloge Inverse »** (niveaux 34 à 37, 2 Hard + 2 Master, hors Miroir) : nouveau mécanisme du **Temps inversé**. Dans les zones inversées, le beat est nié : le décor recule, les dalles flottantes oscillent à l'envers et les piques à pulsation se rallument dans l'ordre inverse, toujours calées sur le rythme. « La Première Aiguille » (34) apprend, « Le Contretemps » (35) et « Les Heures Renversées » (36) compliquent, « L'Horloge Inverse » (37) mélange rebond, trois couloirs et temps inversé. 4 musiques originales (`aiguille` 152, `contretemps` 160, `heures` 166, `inverse` 172 BPM) → **43 pistes**.
+- **Cinquième Gardien « Le Régisseur Inversé »** : 3 phases (« I. La Partition Miroir », « II. Les Répliques », « III. Le Dernier Rappel »), 3 couloirs, 172 BPM, piste `inverse`, attaques annoncées une mesure à l'avance, vagues basses à sauter, lames hautes à esquiver avec changement de couloir ; phase finale en boucle lisible de 8 temps. Le bot le vainc sans chute.
+- **Mode Marathon** : 10 niveaux tirés au sort (déterministes par graine, distincts), enchaînés sans pause, **une seule vie**, **chrono total**, top 20 local conservé dans la sauvegarde, succès spécial « Sans une Seule Chute » pour un Marathon terminé sans mourir.
+- **Récompenses** : 6 nouveaux succès (`world_inverse`, `inverse_master`, `regisseur`, `marathon_clean`, `marathon_three`, `atelier_tester`) → **52 succès** ; 2 cosmétiques (« Aile d'Engrenage » et « Traînée de Temps ») → **44 cosmétiques** ; cibles 37 niveaux / 111 étoiles / 111 fragments.
+- **Compatibilité** : sauvegardes v2.1 relues sans perte (niveaux, succès, cosmétiques, records, fantômes) ; 33 niveaux historiques, 4 Gardiens, 29 miroirs, marée, rebond et fantômes inchangés.
+- **Performance 3D** (Three.js, Chromium headless SwiftShader, 1440×900, `artifacts/perf.json`) : plafond inchangé **40 appels de dessin / 90 000 triangles / 3 lumières**. High : l34 33 calls / 24 066 tris, l35 33 / 24 066, l36 34 / 24 462, l37 38 / 26 902, boss5 31 / 23 882, Atelier ex04 32 / 9 832 ; max global high 40 calls / 65 904 tris (endless). Low : l34 33 / 16 338, l35 33 / 16 330, l36 33 / 17 454, l37 39 / 18 670, boss5 31 / 16 110, Atelier 32 / 7 296 ; max low 40 calls / 20 174 tris.
+- **Vérifications** : `npx tsc --noEmit` et `npx vite build` verts ; **Vitest 9 fichiers, 135 tests verts** (dont 16 nouveaux dans `tests/v22.test.ts` : éditeur, code import/export, 20 exemples joués par le bot, temps inversé, Régisseur, Marathon, budget, compatibilité) ; **Playwright local et déployé : 151 vérifications**, éditeur à la souris et au doigt compris.
 
 ## 1. Concept et direction artistique
 
@@ -373,3 +385,16 @@ Bon voyage à travers les architectures impossibles.
 - **Récompenses** : 5 nouveaux succès (`world_mer`, `mer_hard`, `baleine`, `rebond_ten`, `ghost_three`) → **46 succès** ; 6 nouveaux cosmétiques (Ondine « Aile Aquatique » et Spectre, traînée Eau « Traînée d'Eau », particules Écume, palette Abysses, victoire Vague) → **42 cosmétiques** ; sauvegardes v2.0 compatibles.
 - **Performance** : budget 3D mesuré en `high` et en `low` sur les 4 nouveaux niveaux et le boss, sans nouvelle lumière (3 lumières, 1 ombre, qualité auto conservée), plafond 40 appels de dessin en jeu / 90 000 triangles. Chiffres mesurés : voir section 9.
 - **Compatibilité** : 29 niveaux historiques, 3 Gardiens historiques, 27 miroirs et les 93 tests v2.0 restent verts ; la suite compte désormais 119 tests (dont 26 tests `tests/v21.test.ts`).
+
+
+---
+
+## 16. Notes de version 2.2.0 « L'Atelier et L'Horloge Inverse »
+
+- **Éditeur (`src/game/editor.ts`)** : type `EditorLevel` (nom, tempo, piste, monde, grille, éléments), 13 types d'éléments (`T`, `P`, `R`, `B`, `F`, `O`, `L`, `V`, `W`, `I`, `E`, `X`, `*`) + gomme, assainissement strict, compilation `editorToLevel()` en `Level` réel (solides, pièges à pulsation, dalles flottantes, murs de rebond avec corniche, cruches de vitesse, paires de téléporteurs, rature, écho, porte de fin, indices du bot), code partageable `VLM2-`, 20 exemples `ex01`–`ex20`.
+- **Temps inversé (`sim.ts`, `builder.ts`, `renderer3d.ts`)** : `reverseZone()` / `inReverseAt()` / `beatAtX()` / `floatOffsetAt()` / `pulseDangerous()`, `pulseThorn()`, `boostPad()`, `teleportPair()` ; le rendu 3D des dalles flottantes lit le beat inversé par dalle.
+- **Contenu** : `levels_inverse.ts` (l34–l37), monde IX dans `worlds.ts` (art `inverse`), 4 pistes dans `tracks.ts` (43), `boss5` dans `bosses.ts` (5 Gardiens).
+- **Marathon (`src/game/marathon.ts`)** : tirage déterministe par graine (mulberry32), 10 niveaux distincts, tri du top 20, `commitMarathon()`.
+- **Sauvegarde (`save.ts`)** : `editorLevels`, `marathon { runs, bestTime, completed }`, compteurs `marathonRuns`, `marathonClean`, `editorTries`, `editorCompletions`, `commitEditorPlay()`, normalisation compatible v2.1.
+- **Interface (`app.ts`, `styles.css`)** : écran Atelier (liste exemples + niveaux créés, grille canvas cliquable et tactile, palette d'outils, réglages, test immédiat, export/import), onglet Marathon dans Modes (top 20 local, lancement), HUD marathon (1 vie, compteur x/10, chrono total), résultat éditeur et marathon, textes et compteurs à jour.
+- **Hors vérification** : les mesures p95/fps en headless reposent sur SwiftShader (rendu logiciel, 3 à 8 fps) et ne représentent pas un GPU réel ; seuls les budgets 3D (draw calls, triangles, lumières) sont interprétés. Le presse-papiers n'est pas toujours autorisé en headless (le champ de code reste rempli et sélectionnable).
