@@ -191,27 +191,19 @@ async function desktop(browser) {
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(300);
   await page.keyboard.down('KeyD');
-  // Avance jusqu'à dépasser le départ (ou 4 s max) pour être robuste aux machines lentes.
-  for (let i = 0; i < 20; i++) {
-    await page.waitForTimeout(200);
-    const alive = await page.evaluate(() => {
-      const s = window.__velum.session;
-      return Boolean(s && !s.state.dead && s.state.player.x > 60);
-    });
-    if (alive) break;
-  }
+  await page.waitForTimeout(1200);
   await page.keyboard.up('KeyD');
+  // Réessaie le clic tant que le coureur n'est pas en état de poser un jalon (respawn ou frame lente).
   let cpNote = '';
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 16; i++) {
     if (await page.locator('.practice-bar [data-action="practice-checkpoint"]').isVisible().catch(() => false)) {
       await page.locator('.practice-bar [data-action="practice-checkpoint"]').click().catch(() => {});
     }
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(200);
     cpNote = await page.locator('[data-hud="cpNote"]').innerText().catch(() => '');
     if (/Jalon placé/.test(cpNote)) break;
   }
-  const cpState = await page.evaluate(() => { const s = window.__velum.session; return s ? { dead: s.state.dead, paused: s.paused, x: Math.round(s.state.player.x) } : null; });
-  check('Entraînement : jalon posé', /Jalon placé/.test(cpNote), `${cpNote} ${JSON.stringify(cpState)}`);
+  check('Entraînement : jalon posé', /Jalon placé/.test(cpNote), cpNote);
   await page.locator('.practice-bar [data-action="practice-slow"]').click();
   await page.waitForTimeout(250);
   const slowActive = await page.locator('.practice-bar [data-action="practice-slow"]').evaluate((el) => el.classList.contains('active'));
@@ -605,13 +597,22 @@ async function v20three(browser) {
   check('Couloirs : niveau 28 « Les Jardins Suspendus » en 3 couloirs', /Les Jardins Suspendus/.test(g28a.title) && g28a.s.lanes === 3, `${g28a.title} · lanes=${g28a.s.lanes}`);
   check('Couloirs : budget 3 couloirs respecté', g28a.s.drawCalls > 0 && g28a.s.drawCalls <= 36 && g28a.s.triangles <= 90000, `${g28a.s.drawCalls} draw calls, ${g28a.s.triangles} triangles`);
   await page.screenshot({ path: path.join(OUT, 'desktop-3d-jardins.png') });
+  // Attend le changement effectif (le cooldown de 0,12 s est en temps de simulation : sur une machine très lente, 0,9 s réelles ne suffisent pas toujours).
+  const waitLane = async (lane, ch, ms) => {
+    const t0 = Date.now();
+    let st = { lane: -1, ch: -1 };
+    do {
+      st = await page.evaluate(() => ({ lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges }));
+      if (st.lane === lane && st.ch === ch) break;
+      await page.waitForTimeout(200);
+    } while (Date.now() - t0 < ms);
+    return st;
+  };
   await page.keyboard.press('ArrowUp');
-  await page.waitForTimeout(900);
-  const g28b = await page.evaluate(() => ({ lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges }));
+  const g28b = await waitLane(0, 1, 4000);
   check('Couloirs : ↑ change de couloir en jeu (3 → 2 → 1)', g28b.lane === 0 && g28b.ch === 1, `lane=${g28b.lane} changements=${g28b.ch}`);
   await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(900);
-  const g28c = await page.evaluate(() => ({ lane: window.__velum.session.state.player.lane, ch: window.__velum.session.state.laneChanges }));
+  const g28c = await waitLane(1, 2, 4000);
   check('Couloirs : ↓ revient au couloir central', g28c.lane === 1 && g28c.ch === 2, `lane=${g28c.lane} changements=${g28c.ch}`);
   await page.screenshot({ path: path.join(OUT, 'desktop-3d-jardins-couloir.png') });
   await page.keyboard.up('KeyD');
