@@ -44,7 +44,7 @@ export interface LevelMeta {
   lengthBeats: number;
   trackId: string;
   mechanics: Mechanic[];
-  generated?: { kind: 'endless' | 'daily'; seed: number };
+  generated?: { kind: 'endless' | 'daily' | 'epreuve'; seed: number };
   /** v2.0: 3 = three lanes (left / centre / right). */
   lanes?: number;
   /** v2.1: level excluded from Mode Miroir (tide / rebound levels). */

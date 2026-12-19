@@ -278,9 +278,9 @@ describe('v2.2 — Le Régisseur Inversé et le Marathon', () => {
     expect(sortMarathonRuns(save.marathon.runs).map((r) => r.time)).toEqual(save.marathon.runs.map((r) => r.time));
   });
 
-  it('compte 52 succès, 44 cosmétiques, dont l’Aile d’Engrenage et la Traînée de Temps', () => {
-    expect(ACHIEVEMENTS).toHaveLength(52);
-    expect(COSMETICS).toHaveLength(44);
+  it('compte 58 succès, 46 cosmétiques, dont l’Aile d’Engrenage et la Traînée de Temps', () => {
+    expect(ACHIEVEMENTS).toHaveLength(58);
+    expect(COSMETICS).toHaveLength(46);
     for (const id of ['world_inverse', 'inverse_master', 'regisseur', 'marathon_clean', 'marathon_three', 'atelier_tester']) expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     expect(COSMETIC_MAP.engrenage.category).toBe('skin');
     expect(COSMETIC_MAP.engrenage.name).toBe("Aile d'Engrenage");

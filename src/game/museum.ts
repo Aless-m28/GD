@@ -1,0 +1,146 @@
+// Le Musée de VELUM (v2.3): a sober, fast gallery inside the menus.
+// It exposes the cosmetics with their descriptions, a concept book for the nine
+// worlds and the five Guardians (inline vector illustrations + creation notes),
+// the 43 tracks (playable, with name and world of origin) and all achievements.
+
+import { BOSSES } from './bosses';
+import { CAMPAIGN_LEVELS } from './levels';
+import { WORLDS, themeForWorld } from './worlds';
+import { TRACKS, TrackDef } from '../audio/tracks';
+
+export interface ConceptEntry {
+  id: string;
+  kind: 'world' | 'guardian';
+  roman: string;
+  name: string;
+  subtitle: string;
+  creation: string;
+  palette: [string, string, string];
+  art: string;
+  levels?: string[];
+}
+
+const WORLD_CREATION: string[] = [
+  "Premier monde et premier souvenir de Lumen. L'Atelier des Aubes est né d'une contrainte simple : apprendre à sauter sans jamais punir. Ses arches de plâtre rose tiennent sur une mer de nuages, et chaque obstacle y est une leçon de mesure.",
+  "Le monde de l'eau et de la mémoire. Les Jardins suspendus ont été dessinés autour de la marée : le sol monte et descend au rythme de la musique, et la gravité se retourne comme une vague. Les lotus y retiennent les chutes.",
+  "La Bibliothèque est le monde de l'encre et de l'or. Deux vérités y cohabitent : le Voile permet de passer de l'une à l'autre, la Rature efface les murs d'encre et l'Écho rejoue chaque geste avec une seconde de retard.",
+  "L'Horloge de Verre a été conçue comme une mécanique de précision : ses plateformes battent la mesure, ses aiguilles tournent dans le ciel, et ses souffles s'ouvrent exactement sur le temps fort.",
+  "Le Cœur du Zénith est le soleil noir de VELUM. On y a rassemblé les courants ascendants, les fleurs de rappel et les grands vides : c'est le monde de l'élan pur, celui qui apprend à lâcher prise.",
+  "Le Théâtre des Heures est le cœur dramatique du jeu : rideaux rouges, fosse vide, masques et partitions. Ses six niveaux introduisent la Rature, l'Écho et les trois premiers Gardiens, chacun sur une scène dédiée.",
+  "Les Jardins Suspendus sont un rêve de jour : les premiers couloirs à trois voies et la mode Miroir. On y apprend à se déplacer de gauche à droite sans jamais perdre la mesure.",
+  "La Mer Sans Fond a apporté la marée et le rebond : dalles flottantes, eaux montantes, murs de tuiles à charger. Son décor abyssal est éclairé par les méduses et la lumière de la Baleine.",
+  "Le monde le plus récent : L'Horloge Inverse retourne le temps à l'intérieur de ses zones inversées. Le décor recule, les piques se rallument à l'envers et la dernière scène mêle rebond, couloirs et temps remonté.",
+];
+
+const GUARDIAN_CREATION: Record<string, string> = {
+  boss1:
+    "Le Métronome devait être le premier obstacle du Théâtre : un gardien-musique qui compte chaque seconde à voix haute. Son corps de balancier, ses trois paliers et ses frappes annoncées une mesure à l'avance ont servi de modèle à tous les suivants.",
+  boss2:
+    "La Cantatrice est née d'une question : et si un Gardien ne frappait pas, mais chantait ? Ses notes basses roulent au sol et ses aigus percent le plafond ; il faut passer entre les deux.",
+  boss3:
+    "L'Horloger Noir assemble les deux premiers Gardiens en un seul mécanisme : trois phases, des aiguilles croisées et une dernière boucle lisible comme une évidence.",
+  boss4:
+    "La Baleine des Marées est la Gardienne du monde VIII. Elle nage d'un couloir à l'autre à chaque phase ; ses vagues basses se sautent, ses lames hautes s'esquivent, et son chant est une nappe d'eau qui monte.",
+  boss5:
+    "Le Régisseur Inversé est le cinquième et dernier Gardien. Son idée de création : rejouer les attaques du joueur à l'envers. Ses trois phases, « La Partition Miroir », « Les Répliques » et « Le Dernier Rappel », se lisent dans le temps inversé de l'Horloge.",
+};
+
+export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
+  id: `world-${i}`,
+  kind: 'world' as const,
+  roman: w.roman,
+  name: w.name,
+  subtitle: `${w.tagline} · ${w.music}`,
+  creation: WORLD_CREATION[i] ?? w.blurb,
+  palette: [w.accent, w.accent2, w.ink],
+  art: worldArtSvg(i),
+  levels: CAMPAIGN_LEVELS.filter((l) => l.world === i).map((l) => l.name),
+}));
+
+export const GUARDIAN_CONCEPTS: ConceptEntry[] = BOSSES.map((b) => ({
+  id: `guardian-${b.id}`,
+  kind: 'guardian' as const,
+  roman: ['I', 'II', 'III', 'IV', 'V'][b.order] ?? String(b.order + 1),
+  name: b.name,
+  subtitle: `${b.epithet} · ${b.level.bpm} BPM`,
+  creation: GUARDIAN_CREATION[b.id] ?? b.blurb,
+  palette: [b.accent, b.accent2, themeForWorld(b.level.world).ink],
+  art: guardianArtSvg(b.order, b.accent, b.accent2),
+}));
+
+export const CONCEPT_BOOK: ConceptEntry[] = [...WORLD_CONCEPTS, ...GUARDIAN_CONCEPTS];
+
+export interface MuseumTrack {
+  id: string;
+  title: string;
+  subtitle: string;
+  bpm: number;
+  worldId: number | null;
+  origin: string;
+  drums: string;
+}
+
+function trackOrigin(track: TrackDef): { worldId: number | null; origin: string } {
+  const lvl = CAMPAIGN_LEVELS.find((l) => l.trackId === track.id);
+  if (lvl) return { worldId: lvl.world, origin: `${WORLDS[lvl.world].roman} · ${WORLDS[lvl.world].name}` };
+  const boss = BOSSES.find((b) => b.level.trackId === track.id);
+  if (boss) return { worldId: boss.level.world, origin: `Gardien · ${boss.name}` };
+  const special: Record<string, string> = {
+    vestibule: 'Menu · Vestibule de VELUM',
+    journal: 'Rituel du jour',
+    endless: 'La Course sans Fin · L’Épreuve',
+    miroir: 'Mode Miroir · Les Jardins Suspendus',
+    atelier: 'Atelier · Créations',
+  };
+  return { worldId: null, origin: special[track.id] ?? 'Atelier de VELUM' };
+}
+
+export const MUSEUM_TRACKS: MuseumTrack[] = Object.values(TRACKS).map((t) => {
+  const o = trackOrigin(t);
+  return { id: t.id, title: t.title, subtitle: t.subtitle, bpm: t.bpm, worldId: o.worldId, origin: o.origin, drums: t.drums };
+});
+
+/** Compact inline SVG motif for a world (uses the world palette, no external asset). */
+export function worldArtSvg(worldIndex: number): string {
+  const t = themeForWorld(worldIndex);
+  const [a, b, c] = [t.accent, t.accent2, t.ink];
+  const motifs = [
+    // I — arches and dawn
+    `<path d="M20 150 A60 60 0 0 1 140 150" fill="none" stroke="${a}" stroke-width="5"/><path d="M45 150 A35 35 0 0 1 115 150" fill="none" stroke="${b}" stroke-width="4"/><circle cx="80" cy="58" r="20" fill="${a}" opacity=".9"/><path d="M10 158 H150" stroke="${c}" stroke-width="3"/>`,
+    // II — lotus and tide
+    `<path d="M8 120 Q45 96 80 120 T152 120" fill="none" stroke="${a}" stroke-width="5"/><path d="M24 142 Q52 124 80 142 T136 142" fill="none" stroke="${b}" stroke-width="4"/><circle cx="80" cy="70" r="17" fill="${b}" opacity=".85"/><path d="M80 92 Q64 112 80 128 Q96 112 80 92Z" fill="${a}"/>`,
+    // III — open book and glyph
+    `<path d="M80 52 L34 66 V140 L80 126 L126 140 V66 Z" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 52 V126" stroke="${b}" stroke-width="4"/><path d="M46 86 H68 M46 102 H68 M92 86 H114 M92 102 H114" stroke="${b}" stroke-width="4"/>`,
+    // IV — clock hands
+    `<circle cx="80" cy="96" r="48" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 96 V62 M80 96 L108 108" stroke="${b}" stroke-width="6" stroke-linecap="round"/><path d="M80 40 V48 M136 96 H128 M80 152 V144 M24 96 H32" stroke="${a}" stroke-width="4"/>`,
+    // V — black sun
+    `<circle cx="80" cy="96" r="34" fill="${c}" stroke="${a}" stroke-width="5"/><path d="M80 36 V54 M80 138 V156 M20 96 H38 M122 96 H140 M38 54 L50 66 M110 126 L122 138 M122 54 L110 66 M50 126 L38 138" stroke="${b}" stroke-width="4"/>`,
+    // VI — theatre masks
+    `<path d="M42 58 Q80 44 118 58 V100 Q118 136 80 148 Q42 136 42 100Z" fill="none" stroke="${a}" stroke-width="5"/><path d="M58 86 Q66 78 74 86 M86 86 Q94 78 102 86" stroke="${b}" stroke-width="4" fill="none"/><path d="M64 112 Q80 126 96 112" stroke="${a}" stroke-width="4" fill="none"/>`,
+    // VII — suspended leaves
+    `<path d="M80 156 V54" stroke="${a}" stroke-width="4"/><path d="M80 78 Q52 70 46 46 Q74 50 80 78Z" fill="${a}" opacity=".9"/><path d="M80 104 Q108 96 114 72 Q86 76 80 104Z" fill="${b}" opacity=".9"/><path d="M80 132 Q52 124 46 100 Q74 104 80 132Z" fill="${b}" opacity=".7"/>`,
+    // VIII — wave and whale
+    `<path d="M8 122 Q40 98 72 122 T136 122 Q152 122 152 138 H8Z" fill="${a}" opacity=".55"/><path d="M36 100 Q64 72 104 88 Q120 94 122 76 Q136 90 132 108 Q86 114 36 100Z" fill="${b}"/><circle cx="112" cy="90" r="3" fill="${c}"/>`,
+    // IX — reverse clock
+    `<circle cx="80" cy="96" r="46" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 132 V96 L54 82" stroke="${b}" stroke-width="6" stroke-linecap="round"/><path d="M106 60 L116 46 M116 46 L102 46 M116 46 L116 60" stroke="${a}" stroke-width="4" fill="none"/>`,
+  ];
+  return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="mg${worldIndex}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${b}" stop-opacity=".35"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="${c}"/><rect width="160" height="180" rx="14" fill="url(#mg${worldIndex})"/>${motifs[worldIndex] ?? motifs[0]}</svg>`;
+}
+
+/** Compact inline SVG emblem for a Guardian. */
+export function guardianArtSvg(order: number, accent: string, accent2: string): string {
+  const motifs = [
+    `<path d="M80 30 L92 150 H68Z" fill="${accent}"/><circle cx="80" cy="44" r="16" fill="${accent2}"/><path d="M40 156 H120" stroke="${accent2}" stroke-width="5"/>`,
+    `<path d="M56 140 Q56 62 80 40 Q104 62 104 140Z" fill="none" stroke="${accent}" stroke-width="6"/><circle cx="80" cy="86" r="18" fill="${accent2}"/><path d="M40 150 Q80 126 120 150" fill="none" stroke="${accent}" stroke-width="4"/>`,
+    `<circle cx="80" cy="96" r="44" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 96 V58 M80 96 L110 110" stroke="${accent2}" stroke-width="6"/><circle cx="80" cy="96" r="7" fill="${accent2}"/>`,
+    `<path d="M24 112 Q60 70 112 86 Q132 92 136 70 Q152 88 146 110 Q94 126 24 112Z" fill="${accent}"/><path d="M30 140 Q72 118 124 134" fill="none" stroke="${accent2}" stroke-width="5"/><circle cx="122" cy="92" r="4" fill="${accent2}"/>`,
+    `<circle cx="80" cy="96" r="46" fill="none" stroke="${accent}" stroke-width="6" stroke-dasharray="10 7"/><path d="M80 130 V96 L112 78" stroke="${accent2}" stroke-width="7" stroke-linecap="round"/><path d="M44 52 L60 62 M116 52 L100 62" stroke="${accent}" stroke-width="4"/>`,
+  ];
+  const motif = motifs[Math.min(order, motifs.length - 1)];
+  return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="gb${order}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${accent2}" stop-opacity=".35"/><stop offset="100%" stop-color="#0c0a1c" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="#0c0a1c"/><rect width="160" height="180" rx="14" fill="url(#gb${order})"/>${motif}</svg>`;
+}
+
+/** A small color swatch row for a cosmetic preview. */
+export function swatchHtml(preview: string[]): string {
+  return `<span class="museum-swatches">${preview.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
+}

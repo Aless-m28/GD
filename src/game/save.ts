@@ -10,6 +10,8 @@ import { MarathonRun, MARATHON_TOP, sortMarathonRuns } from './marathon';
 import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
 import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
 import { STORY_MAP } from './story';
+import { CHRONICLE_MAP } from './chronicle';
+import { EpreuveScore, EPREUVE_TOP, epreuveMultiplier, epreuveScore, epreuveTier, sortEpreuveScores } from './epreuve';
 import { Difficulty, GameMode, Level, RunResult, RunState } from './types';
 import { starsFor } from './sim';
 
@@ -112,6 +114,14 @@ export interface StatsData {
   marathonClean: number;
   editorTries: number;
   editorCompletions: number;
+  // ── v2.3
+  duoRuns: number;
+  duoRescues: number;
+  epreuveRuns: number;
+  epreuveBestWave: number;
+  epreuveBestTier: number;
+  epreuveBestScore: number;
+  museumVisits: number;
 }
 
 export interface SaveData {
@@ -138,6 +148,8 @@ export interface SaveData {
   editorLevels: EditorLevel[];
   /** v2.2: Marathon local leaderboard (top 20). */
   marathon: { runs: MarathonRun[]; bestTime: number | null; completed: boolean };
+  /** v2.3: L'Épreuve local leaderboard (top 20, score and wave reached). */
+  epreuve: { scores: EpreuveScore[]; bestWave: number; bestScore: number };
 }
 
 export const SAVE_KEY = 'velum.save.v1';
@@ -188,6 +200,13 @@ export function defaultSave(): SaveData {
       marathonClean: 0,
       editorTries: 0,
       editorCompletions: 0,
+      duoRuns: 0,
+      duoRescues: 0,
+      epreuveRuns: 0,
+      epreuveBestWave: 0,
+      epreuveBestTier: 0,
+      epreuveBestScore: 0,
+      museumVisits: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -201,6 +220,7 @@ export function defaultSave(): SaveData {
     storyRead: [],
     editorLevels: [],
     marathon: { runs: [], bestTime: null, completed: false },
+    epreuve: { scores: [], bestWave: 0, bestScore: 0 },
     settings: {
       music: 0.65,
       sfx: 0.8,
@@ -291,6 +311,13 @@ export function normalizeSave(raw: unknown): SaveData {
       marathonClean: Math.floor(num(s.marathonClean, 0, 0, 1e6)),
       editorTries: Math.floor(num(s.editorTries, 0, 0, 1e6)),
       editorCompletions: Math.floor(num(s.editorCompletions, 0, 0, 1e6)),
+      duoRuns: Math.floor(num(s.duoRuns, 0, 0, 1e6)),
+      duoRescues: Math.floor(num(s.duoRescues, 0, 0, 1e9)),
+      epreuveRuns: Math.floor(num(s.epreuveRuns, 0, 0, 1e6)),
+      epreuveBestWave: Math.floor(num(s.epreuveBestWave, 0, 0, 1e6)),
+      epreuveBestTier: Math.floor(num(s.epreuveBestTier, 0, 0, 4)),
+      epreuveBestScore: Math.floor(num(s.epreuveBestScore, 0, 0, 1e9)),
+      museumVisits: Math.floor(num(s.museumVisits, 0, 0, 1e6)),
     };
   }
   if (isObj(src.mirror)) {
@@ -312,7 +339,7 @@ export function normalizeSave(raw: unknown): SaveData {
     }
   }
   if (Array.isArray(src.storyRead)) {
-    base.storyRead = Array.from(new Set(src.storyRead.filter((x): x is string => typeof x === 'string' && Boolean(STORY_MAP[x]))));
+    base.storyRead = Array.from(new Set(src.storyRead.filter((x): x is string => typeof x === 'string' && (Boolean(STORY_MAP[x]) || Boolean(CHRONICLE_MAP[x])))));
   }
   if (isObj(src.achievements)) {
     for (const [id, ts] of Object.entries(src.achievements)) {
@@ -398,6 +425,30 @@ export function normalizeSave(raw: unknown): SaveData {
       runs: sorted,
       bestTime: sorted.length > 0 ? sorted[0].time : null,
       completed: bool(src.marathon.completed, sorted.length > 0),
+    };
+  }
+  // v2.3: L'Épreuve leaderboard and Duo/Museum counters (absent from v2.2 saves).
+  if (isObj(src.epreuve)) {
+    const scores: EpreuveScore[] = [];
+    if (Array.isArray(src.epreuve.scores)) {
+      for (const r of src.epreuve.scores.slice(0, EPREUVE_TOP * 2)) {
+        if (!isObj(r)) continue;
+        const score = Math.floor(num(r.score, 0, 0, 1e9));
+        const wave = Math.floor(num(r.wave, 0, 0, 1e6));
+        if (score <= 0 || wave <= 0) continue;
+        scores.push({
+          score,
+          wave,
+          date: Math.floor(num(r.date, 0, 0, 1e15)),
+          seed: Math.floor(num(r.seed, 1, 0, 0xffffffff)),
+        });
+      }
+    }
+    const sorted = sortEpreuveScores(scores);
+    base.epreuve = {
+      scores: sorted,
+      bestWave: Math.max(Math.floor(num(src.epreuve.bestWave, 0, 0, 1e6)), ...sorted.map((r) => r.wave), 0),
+      bestScore: Math.max(Math.floor(num(src.epreuve.bestScore, 0, 0, 1e9)), ...sorted.map((r) => r.score), 0),
     };
   }
   // The import may contain unlocked tables that are older than the records.
@@ -869,6 +920,53 @@ export function commitMarathon(
   }
   const sync = syncUnlocks(save);
   return { sync, newRecord, improved: Boolean(result.finished), starsGained: 0, newShards: 0, rank, bestTime: save.marathon.bestTime, clean };
+}
+
+/** v2.3 L'Épreuve: record a run in the local top 20 with the wave reached. */
+export function commitEpreuve(
+  save: SaveData,
+  seed: number,
+  state: RunState,
+  result: RunResult,
+  wave: number,
+): CommitOutcome & { score: number; wave: number; rank: number; tier: number; mult: number } {
+  addCommonStats(save, state);
+  save.stats.epreuveRuns += 1;
+  const w = Math.max(1, Math.floor(wave));
+  const score = Math.max(0, epreuveScore(result, w));
+  const tier = epreuveTier(Math.max(0, w - 1));
+  const mult = epreuveMultiplier(Math.max(0, w - 1));
+  const entry: EpreuveScore = { score, wave: w, date: Date.now(), seed: seed >>> 0 };
+  const prevBest = save.epreuve.bestScore;
+  save.epreuve.scores = sortEpreuveScores([...save.epreuve.scores, entry]);
+  save.epreuve.bestWave = Math.max(save.epreuve.bestWave, w);
+  save.epreuve.bestScore = Math.max(save.epreuve.bestScore, score);
+  save.stats.epreuveBestWave = Math.max(save.stats.epreuveBestWave, w);
+  save.stats.epreuveBestTier = Math.max(save.stats.epreuveBestTier, tier);
+  save.stats.epreuveBestScore = Math.max(save.stats.epreuveBestScore, score);
+  const rank = save.epreuve.scores.findIndex((r) => r === entry) + 1;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: score > prevBest, improved: score > prevBest, starsGained: 0, newShards: 0, score, wave: w, rank, tier, mult };
+}
+
+/** v2.3 Duo: record the shared rescues and a completed run. */
+export function commitDuo(
+  save: SaveData,
+  state: RunState,
+  rescues: number,
+  finished: boolean,
+): CommitOutcome & { rescues: number } {
+  addCommonStats(save, state);
+  save.stats.duoRescues += Math.max(0, Math.floor(rescues));
+  if (finished) save.stats.duoRuns += 1;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: false, improved: false, starsGained: 0, newShards: 0, rescues: Math.max(0, Math.floor(rescues)) };
+}
+
+/** v2.3 Musée: count a visit and reconcile unlocks. */
+export function commitMuseumVisit(save: SaveData): SyncResult {
+  save.stats.museumVisits += 1;
+  return syncUnlocks(save);
 }
 
 export function allLevelStars(save: SaveData): number {

@@ -1,5 +1,5 @@
 // Real frame-time + 3D render budget measurements in Chromium (33 levels + Endless + 4 bosses + a mirror,
-// plus a low-quality pass on the v2.1 scenes: l30-l33 and the Whale).
+// plus a low-quality pass on the v2.1 scenes: l30-l33 and the Whale; and v2.3 Duo split/co-op, L'Épreuve and the Museum).
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/perf.mjs
 // The app exposes its test hook when the URL has ?debug=1 (see src/ui/app.ts).
 import { chromium } from 'playwright';
@@ -201,6 +201,38 @@ try {
     await measure(page, `low ${id}`);
   }
 
+  // ── v2.3 pass: Duo split on 3 levels, Duo co-op, L'Épreuve at 3 tiers, and the Museum.
+  await page.evaluate(() => window.__velum.renderer.setQuality('high'));
+  for (const id of ['l01', 'l14', 'l37']) {
+    await launchSpec(page, { mode: 'duo', levelId: id, split: true });
+    await page.waitForSelector('.ui-game .hud');
+    await page.waitForTimeout(300);
+    await measure(page, `duo split ${id}`);
+  }
+  await launchSpec(page, { mode: 'duo', levelId: 'l14', split: false });
+  await page.waitForSelector('.ui-game .hud');
+  await page.waitForTimeout(300);
+  await measure(page, 'duo coop l14');
+  for (const wave of [1, 8, 17]) {
+    await launchSpec(page, { mode: 'epreuve' });
+    await page.waitForSelector('.ui-game .hud');
+    await page.waitForTimeout(300);
+    if (wave > 1) {
+      await page.evaluate((w) => {
+        const st = window.__velum.session.state;
+        st.player.x = st.level.startX + (w - 1) * 8 * st.level.beatPx + 16;
+        st.player.y = st.level.groundY;
+      }, wave);
+      await page.waitForTimeout(350);
+    }
+    await measure(page, `epreuve w${wave}`);
+  }
+  await page.evaluate(() => window.__velum.go('museum'));
+  await page.waitForSelector('.museum-card');
+  await page.waitForTimeout(400);
+  await measure(page, 'museum');
+  await page.evaluate(() => window.__velum.renderer.setQuality('high'));
+
   if (errors.length > 0) {
     failed++;
     console.log(`  erreurs console/page: ${errors.slice(0, 3).join(' | ')}`);
@@ -230,6 +262,7 @@ try {
     },
     v21: results.filter((r) => /^(l3[0-3]|boss4|low l3[0-3]|low boss4)$/.test(r.label)),
     v22: results.filter((r) => /^(l3[4-7]|boss5|atelier|low l3[4-7]|low boss5|low atelier)/.test(r.label) || /ex04/.test(r.label)),
+    v23: results.filter((r) => /^(duo |epreuve |museum)/.test(r.label)),
     levels: results.filter((r) => /^l\d+$/.test(r.label)),
     extra: results.filter((r) => !/^l\d+$/.test(r.label)),
   };

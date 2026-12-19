@@ -1,6 +1,6 @@
 # VELUM — Le plateforme des architectures impossibles
 
-**Version 2.2.0 « L'Atelier et L'Horloge Inverse »**
+**Version 2.3.0 « Le Duo, L'Épreuve et Le Musée »**
 
 **VELUM** est un jeu de plateforme rythmique original, jouable directement dans le navigateur, écrit en **TypeScript** avec **Vite** et **Three.js / WebGL2** (rendu 3D temps réel) ; le portrait de personnalisation et le repli sans WebGL utilisent encore le Canvas 2D. Aucun cube, aucun portail, aucune ressource graphique ou sonore externe : les modèles, les décors, les lumières, les halos et les musiques sont générés par le code et le Web Audio.
 
@@ -19,6 +19,17 @@
 - **Compatibilité** : sauvegardes v2.1 relues sans perte (niveaux, succès, cosmétiques, records, fantômes) ; 33 niveaux historiques, 4 Gardiens, 29 miroirs, marée, rebond et fantômes inchangés.
 - **Performance 3D** (Three.js, Chromium headless SwiftShader, 1440×900, `artifacts/perf.json`) : plafond inchangé **40 appels de dessin / 90 000 triangles / 3 lumières**. High : l34 33 calls / 24 066 tris, l35 33 / 24 066, l36 34 / 24 462, l37 38 / 26 902, boss5 31 / 23 882, Atelier ex04 32 / 9 832 ; max global high 40 calls / 65 904 tris (endless). Low : l34 33 / 16 338, l35 33 / 16 330, l36 33 / 17 454, l37 39 / 18 670, boss5 31 / 16 110, Atelier 32 / 7 296 ; max low 40 calls / 20 174 tris.
 - **Vérifications** : `npx tsc --noEmit` et `npx vite build` verts ; **Vitest 9 fichiers, 135 tests verts** (dont 16 nouveaux dans `tests/v22.test.ts` : éditeur, code import/export, 20 exemples joués par le bot, temps inversé, Régisseur, Marathon, budget, compatibilité) ; **Playwright local et déployé : 151 vérifications**, éditeur à la souris et au doigt compris.
+
+## 0. Nouveautés de la version 2.3 « Le Duo, L'Épreuve et Le Musée »
+
+- **Mode Duo local** : deux joueurs sur le même écran, sur n'importe lequel des **37 niveaux existants** sans modifier un seul niveau. Deux dispositions : **écran partagé horizontal** (chacun sa vue, son Lumen et sa couleur — or/rose pour le joueur 1, azur/argent pour le joueur 2) ou **même écran** (les deux Lumens courent côte à côte dans la même scène). Contrôles : **J1 ZQSD + Espace** (Z saut, Espace élan), **J2 Flèches + Entrée** (↑ saut, Entrée élan) ; sur tablette, **deux zones tactiles** distinctes (4 boutons chacune, gauche/droite pour J1, droite pour J2). Règles : **3 vies communes** (une chute non rattrapée coûte un point), **sauvetage en plein vol** (toucher l'autre Lumen en l'air le relance sans perdre de vie), **compteur de sauvetages** affiché dans le HUD, résultat détaillé (sauvetages, vies communes, chutes). Terminer un niveau débloque l'**Aile de Duo**.
+- **L'Épreuve** : une arène sans fin générée par vagues d'obstacles **calées sur le tempo (138 BPM, 8 temps par vague, 3 vagues par palier, 5 paliers)**. La difficulté monte par palier (multiplicateur de score **×1 → ×1,25 → ×1,5 → ×1,8 → ×2,2**), des **bonus à ramasser** (fragments, éclats, fleurs, cruches) parsèment l'arène, et la mort est **définitive** (une seule vie). **Classement local des 20 meilleurs scores** avec la vague atteinte, le palier et la date, conservé dans la sauvegarde ; 5 paliers de difficulté nommés.
+- **Le Musée de VELUM** : une vraie salle dans les menus (entrée dédiée dans la navigation), **belle, sobre et rapide** (ouverture < 1 s mesurée). Quatre salles : **Cosmétiques** (les **46** apparences/traînées/particules/palettes/victoires avec leur description, leur état et leur condition), **Carnet de concepts** (les **9 mondes** et les **5 Gardiens** avec **illustrations vectorielles SVG** générées par le code et texte de création), **Musiques** (les **43 pistes** écoutables avec nom, BPM et monde d'origine), **Succès** (les **58 succès** consultables avec progression). Chaque visite compte (`museumVisits`) et débloque la **Traînée de Musée** et le succès **Visiteur**.
+- **La Chronique de Lumen** : **12 fragments narratifs** débloqués avec les étoiles (seuils 0, 6, 12, 20, 28, 38, 48, 58, 70, 82, 94, 106) qui racontent qui est Lumen et pourquoi il court, plus un **épilogue final « La Cinquième Aiguille »** gardé par les **5 Gardiens** battus. Tous les textes existent en **français et en anglais** (sélecteur FR/EN dans l'écran Récit), en plus des 10 fragments historiques conservés.
+- **Récompenses** : **6 nouveaux succès** (`duo_ecran`, `duo_sauveur`, `epreuve_palier`, `epreuve_score`, `musee_visiteur`, `cinq_aiguilles`) → **58 succès** ; **2 nouveaux cosmétiques** (« Aile de Duo » apparence, « Traînée de Musée » traînée) → **46 cosmétiques**. Aucun succès, cosmétique, niveau, monde, musique ou texte existant supprimé.
+- **Compatibilité** : sauvegardes v2.2 relues sans perte (niveaux, étoiles, records, succès, cosmétiques, Marathon, Atelier, fantômes, Récit) ; les nouveaux champs (Épreuve, compteurs Duo/Épreuve/Musée, fragments de la Chronique) sont ajoutés avec des valeurs par défaut sûres.
+- **Performance 3D** (Three.js, Chromium headless SwiftShader, 1440×900, `artifacts/perf.json`) : plafond inchangé **40 appels de dessin / 90 000 triangles / 3 lumières**. En Duo, le décor est allégé (étoiles, contours et particules coupés, densité de décor réduite) et en écran partagé chaque moitié garde le corps, la tête, l'intérieur et les ailes du Lumen : **24 à 26 appels de dessin** mesurés sur les 3 niveaux Duo (l01, l14, l37) et en co-op, **16 à 21 appels / ~31 000 triangles** sur L'Épreuve aux 3 paliers, **~21 appels / ~10 600 triangles** sur le Musée.
+- **Vérifications** : `npx tsc --noEmit`, `npx vite build` verts ; **Vitest 10 fichiers, 154 tests verts** (dont **19 nouveaux** dans `tests/v23.test.ts` : Duo sur les 37 niveaux, sauvetage, vies communes, contrôles des deux joueurs, Épreuve, Musée, Chronique FR/EN, épilogue, 58 succès / 46 cosmétiques, compatibilité v2.2, budget) ; **Playwright local et déployé** : **151 vérifications historiques + la section v2.3** (Duo clavier P1/P2, sauvetage, vies, co-op, tablette au doigt, Épreuve, Musée, Chronique FR/EN, épilogue), détail au rapport de livraison.
 
 ## 1. Concept et direction artistique
 
@@ -188,7 +199,7 @@ Chaque piste a son tempo (100 à 172 BPM), ses nappes, basses, arpèges, percuss
 
 ## 6 bis. Récit
 
-Une campagne narrative courte entièrement en français, intégrée au menu (tuile **Récit**, entrée dédiée dans la navigation) et aux transitions : **10 fragments** de texte (Prologue « Le Seuil », 8 chapitres entre les mondes et l'Épilogue « Quand le Rideau Tombe ») se débloquent en avançant dans la campagne et en vaincant les Gardiens. Un fragment débloqué s'ouvre automatiquement à la fin de la course suivante (ou depuis l'écran Récit) et est marqué lu. Deux personnages secondaires accompagnent Lumen : **Plume**, la grue de papier qui souffle sur les seuils, et **le Régisseur des Heures**, maître de scène du Théâtre. La lecture est enregistrée dans la sauvegarde.
+Une campagne narrative courte entièrement en français, intégrée au menu (tuile **Récit**, entrée dédiée dans la navigation) et aux transitions : **10 fragments** de texte (Prologue « Le Seuil », 8 chapitres entre les mondes et l'Épilogue « Quand le Rideau Tombe ») se débloquent en avançant dans la campagne et en vaincant les Gardiens. Un fragment débloqué s'ouvre automatiquement à la fin de la course suivante (ou depuis l'écran Récit) et est marqué lu. Deux personnages secondaires accompagnent Lumen : **Plume**, la grue de papier qui souffle sur les seuils, et **le Régisseur des Heures**, maître de scène du Théâtre. La lecture est enregistrée dans la sauvegarde. La **Chronique de Lumen** (v2.3) ajoute 12 fragments débloqués par les étoiles et un épilogue final gardé par les cinq Gardiens, en français et en anglais.
 
 ---
 
@@ -226,9 +237,9 @@ npm install          # installe les dépendances depuis package-lock.json
 npm run dev          # serveur de développement Vite (http://localhost:5173, réseau local activé)
 npm run build        # vérification TypeScript + build de production dans dist/
 npm run preview      # sert dist/ localement (http://localhost:4173)
-npm test             # suite Vitest (bot, physique, modes, sauvegarde, contenu, v1.1, v2.0, v2.1)
+npm test             # suite Vitest (bot, physique, modes, sauvegarde, contenu, v1.1, v2.0, v2.1, v2.2, v2.3)
 npm run test:e2e     # vérification navigateur Playwright, WebGL SwiftShader inclus (nécessite un serveur sur BASE_URL)
-npm run test:perf    # mesures de temps de frame + budget 3D par niveau (BASE_URL)
+npm run test:perf    # mesures de temps de frame + budget 3D par niveau, Duo, Épreuve et Musée (BASE_URL)
 ```
 
 Pour la vérification de bout en bout :
@@ -398,3 +409,16 @@ Bon voyage à travers les architectures impossibles.
 - **Sauvegarde (`save.ts`)** : `editorLevels`, `marathon { runs, bestTime, completed }`, compteurs `marathonRuns`, `marathonClean`, `editorTries`, `editorCompletions`, `commitEditorPlay()`, normalisation compatible v2.1.
 - **Interface (`app.ts`, `styles.css`)** : écran Atelier (liste exemples + niveaux créés, grille canvas cliquable et tactile, palette d'outils, réglages, test immédiat, export/import), onglet Marathon dans Modes (top 20 local, lancement), HUD marathon (1 vie, compteur x/10, chrono total), résultat éditeur et marathon, textes et compteurs à jour.
 - **Hors vérification** : les mesures p95/fps en headless reposent sur SwiftShader (rendu logiciel, 3 à 8 fps) et ne représentent pas un GPU réel ; seuls les budgets 3D (draw calls, triangles, lumières) sont interprétés. Le presse-papiers n'est pas toujours autorisé en headless (le champ de code reste rempli et sélectionnable).
+
+---
+
+## 17. Notes de version 2.3.0 « Le Duo, L'Épreuve et Le Musée »
+
+- **Duo (`src/game/duo.ts`, `input.ts`, `renderer3d.ts`, `app.ts`)** : `DuoState` (deux `RunState` en mode `duo` avec 0 vie dans la simulation, vies communes, sauvetages, événements `rescue`/`life`/`finish`/`over`), `canRescue()` (sauveur en l'air, boîte de contact 58×66 px), `reviveAt()` exporté depuis `sim.ts`. Rendu `renderDuo` : écran partagé par deux passes `setScissor`/`setViewport` dont les compteurs sont additionnés dans `getStats()`, ou co-op avec un second Lumen cloné (`lumen2`, matériaux propres). `setDuoLight(true)` allège le décor et le rendu en split retire aura, halo et sprite pour tenir sous 40 appels. Contrôles : `setDuoMode`, `consumeDuoFrames`, touches `d1-*`/`d2-*`, zones tactiles `.duo-pads`.
+- **L'Épreuve (`src/game/epreuve.ts`)** : `buildEpreuve(seed, waves)` construit l'arène via `LevelBuilder` (138 BPM, 8 temps par vague, 3 vagues par palier, 5 paliers, multiplicateurs 1 / 1,25 / 1,5 / 1,8 / 2,2, monde 4, piste `endless`, `generated.kind = 'epreuve'`), extension de 30 vagues dans la détection de fin, une seule vie. `epreuveTier`, `epreuveMultiplier`, `epreuveWaveAt`, `epreuveWaveReached`, `epreuveScore`, `sortEpreuveScores`, top 20 `EPREUVE_TOP`.
+- **Musée (`src/game/museum.ts`, `app.ts`, `styles.css`)** : `WORLD_CONCEPTS` (9), `GUARDIAN_CONCEPTS` (5), `CONCEPT_BOOK` (14), `worldArtSvg`, `guardianArtSvg`, `MUSEUM_TRACKS` (43, monde d'origine), onglets Cosmétiques / Carnet de concepts / Musiques / Succès dans `viewMuseum()`, lecture via `museumPlay`/`museumStop`, `commitMuseumVisit()`.
+- **Chronique (`src/game/chronicle.ts`)** : `CHRONICLE` (12 fragments + `epilogue_final`), seuils d'étoiles, FR/EN (`title`/`titleEn`, `paragraphs`/`paragraphsEn`, `speaker`/`speakerEn`), `unlockedChronicleIds`, `unreadChronicleIds`, `chronicleAsFragment` ; le Récit historique `STORY` (10 fragments) est conservé intact.
+- **Sauvegarde (`save.ts`)** : champs `duoRuns`, `duoRescues`, `epreuveRuns`, `epreuveBestWave`, `epreuveBestTier`, `epreuveBestScore`, `museumVisits`, `save.epreuve = { scores, bestWave, bestScore }` ; `commitDuo()`, `commitEpreuve()` (retourne aussi `mult`), `commitMuseumVisit()` ; normalisation compatible v2.2 ; `storyRead` accepte les identifiants de la Chronique.
+- **Progression (`progression.ts`, `renderer.ts`)** : 6 succès et 2 cosmétiques (couleurs `duo` et `musee`).
+- **Vérifications** : 154 tests Vitest (10 fichiers), `tests/v23.test.ts` couvre les 37 niveaux Duo, le sauvetage en l'air, les 3 vies communes, les deux flux de contrôle, les paliers et le top 20 de L'Épreuve, le Musée (46 / 9 / 5 / 43 / 58), la Chronique FR/EN et l'épilogue, la compatibilité v2.2 et le budget 3D. Playwright local et déployé : section v2.3 décrite dans le rapport de livraison.
+- **Hors vérification** : comme pour les versions précédentes, les mesures p95/fps en headless reposent sur SwiftShader (rendu logiciel, quelques images par seconde) et ne représentent pas un GPU réel ; seuls les budgets 3D (draw calls, triangles, lumières) sont interprétés.

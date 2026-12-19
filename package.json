@@ -1,9 +1,9 @@
 {
   "name": "velum-gd",
   "private": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
-  "description": "VELUM — a hand-crafted rhythmic platformer through impossible architectures.",
+  "description": "VELUM \u2014 a hand-crafted rhythmic platformer through impossible architectures.",
   "license": "MIT",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

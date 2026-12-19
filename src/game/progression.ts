@@ -61,6 +61,13 @@ export interface ProgressContext {
   merHardCompleted: number;
   ghostsBeaten: number;
   rebonds: number;
+  // ── v2.3
+  duoRuns: number;
+  duoRescues: number;
+  epreuveBestTier: number;
+  epreuveBestWave: number;
+  epreuveBestScore: number;
+  museumVisits: number;
 }
 
 export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4];
@@ -178,6 +185,12 @@ export function makeContext(save: SaveData): ProgressContext {
     merHardCompleted: ['l30', 'l31'].filter((id) => save.levels[id]?.completed).length,
     ghostsBeaten: save.stats.ghostsBeaten ?? 0,
     rebonds: save.stats.rebounds ?? 0,
+    duoRuns: save.stats.duoRuns ?? 0,
+    duoRescues: save.stats.duoRescues ?? 0,
+    epreuveBestTier: save.stats.epreuveBestTier ?? 0,
+    epreuveBestWave: save.stats.epreuveBestWave ?? 0,
+    epreuveBestScore: save.stats.epreuveBestScore ?? 0,
+    museumVisits: save.stats.museumVisits ?? 0,
   };
 }
 
@@ -255,6 +268,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'marathon_clean', name: 'Sans une Seule Chute', description: 'Terminer un Marathon sans jamais tomber.', icon: 'flame', target: 1, unit: 'marathon', value: (c) => c.save.stats.marathonClean ?? 0 },
   { id: 'marathon_three', name: 'Marathonien', description: 'Terminer 3 Marathons.', icon: 'infinity', target: 3, unit: 'marathons', value: (c) => c.save.stats.marathonRuns ?? 0 },
   { id: 'atelier_tester', name: "L'Atelier s'éveille", description: "Terminer un niveau créé dans l'Atelier.", icon: 'quill', target: 1, unit: 'niveau', value: (c) => c.save.stats.editorCompletions ?? 0 },
+  // ── v2.3 achievements (6): the Duo, L'Épreuve, the Museum, the five Guardians
+  { id: 'duo_ecran', name: 'Deux Lumières', description: 'Terminer un niveau en Duo local.', icon: 'gamepad', target: 1, unit: 'niveau', value: (c) => c.duoRuns },
+  { id: 'duo_sauveur', name: "L'Une pour l'Autre", description: 'Réussir 5 sauvetages en plein vol en Duo.', icon: 'heart', target: 5, unit: 'sauvetages', value: (c) => c.duoRescues },
+  { id: 'epreuve_palier', name: "L'Épreuve des Trois", description: "Atteindre le palier III de L'Épreuve.", icon: 'flame', target: 2, unit: 'palier', value: (c) => c.epreuveBestTier },
+  { id: 'epreuve_score', name: "Maître de l'Arène", description: "Dépasser 6 000 points dans L'Épreuve.", icon: 'trophy', target: 6000, unit: 'points', value: (c) => c.epreuveBestScore },
+  { id: 'musee_visiteur', name: 'Visiteur du Musée', description: 'Entrer dans le Musée de VELUM.', icon: 'palette', target: 1, unit: 'visite', value: (c) => c.museumVisits },
+  { id: 'cinq_aiguilles', name: 'Les Cinq Aiguilles', description: 'Vaincre les cinq Gardiens.', icon: 'crown', target: 5, unit: 'Gardiens', value: (c) => c.bossesDefeated },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -333,6 +353,9 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'engrenage', category: 'skin', name: "Aile d'Engrenage", description: "Des ailes de cuivre et de rouages, taillées pour l'Horloge Inverse.", requirement: "Terminer L'Horloge Inverse", preview: ['#fff1d6', '#d98b4a', '#b46ad6'], unlocked: (c) => Boolean(c.worldCompleted[8]) },
   { id: 'temps', category: 'trail', name: 'Traînée de Temps', description: "Un ruban d'heures qui remonte derrière chaque saut.", requirement: 'Vaincre Le Régisseur Inversé', preview: ['#d6b8ff', '#ffb46a'], unlocked: (c) => Boolean(c.save.bosses?.['boss5']?.defeated) },
   { id: 'vague', category: 'victory', name: 'Grande Vague', description: 'Une lame de lumière monte, se brise et retombe en écume d’étoiles.', requirement: 'Vaincre La Baleine des Marées', preview: ['#8ff0e0', '#ffe08a', '#176a8c'], unlocked: (c) => c.baleineDefeated >= 1 },
+  // ── v2.3 cosmetics (2): the Duo wing and the Museum trail
+  { id: 'duo', category: 'skin', name: 'Aile de Duo', description: 'Deux ailes jumelles, l’une d’or et l’autre de roseau, pour courir à deux sur le même écran.', requirement: 'Terminer un niveau en Duo local', preview: ['#fff3dc', '#ffcf7a', '#7ad7ff'], unlocked: (c) => c.duoRuns >= 1 },
+  { id: 'musee', category: 'trail', name: 'Traînée de Musée', description: 'Un fil de lumière pâle, comme la trace d’un pinceau sur le mur d’une galerie.', requirement: 'Entrer dans le Musée de VELUM', preview: ['#f4f0ff', '#c9b8ff', '#ffe6b8'], unlocked: (c) => c.museumVisits >= 1 },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

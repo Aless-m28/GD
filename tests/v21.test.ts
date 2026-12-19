@@ -554,9 +554,9 @@ function COSMETRIC_ID_OK(save: ReturnType<typeof defaultSave>): boolean {
 }
 
 describe('Récompenses v2.1 : 5 succès, 6 cosmétiques, sauvegardes v2.0 compatibles', () => {
-  it('compte 52 succès et 44 cosmétiques, dont l’Aile Aquatique et la Traînée d’Eau', () => {
-    expect(ACHIEVEMENTS).toHaveLength(52);
-    expect(COSMETICS).toHaveLength(44);
+  it('compte 58 succès et 46 cosmétiques, dont l’Aile Aquatique et la Traînée d’Eau', () => {
+    expect(ACHIEVEMENTS).toHaveLength(58);
+    expect(COSMETICS).toHaveLength(46);
     for (const id of ['world_mer', 'mer_hard', 'baleine', 'rebond_ten', 'ghost_three']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }

@@ -6,6 +6,10 @@ import { BOSSES, BossDef, getBoss } from '../game/bosses';
 import { InputManager } from '../game/input';
 import { mirrorLevel } from '../game/mirror';
 import { STORY, STORY_CHARACTERS, STORY_MAP, StoryFragment, unreadStoryIds, unlockedStoryIds } from '../game/story';
+import { CHRONICLE, CHRONICLE_MAP, CHRONICLE_COUNT, chronicleAsFragment, isChronicleId, unreadChronicleIds, unlockedChronicleIds } from '../game/chronicle';
+import { DUO_LIVES, DuoState, createDuo, duoFrameFor, stepDuo } from '../game/duo';
+import { EPREUVE_TIER_ACCENTS, EPREUVE_TIER_NAMES, EPREUVE_TOP, buildEpreuve, epreuveTier, epreuveWaveReached } from '../game/epreuve';
+import { CONCEPT_BOOK, MUSEUM_TRACKS, guardianArtSvg, swatchHtml, worldArtSvg } from '../game/museum';
 import {
   decodeEditorCode,
   EDITOR_BPM_MAX,
@@ -53,6 +57,7 @@ import {
   dailyStreakFrom,
   makeContext,
   SyncResult,
+  achievementProgress,
   cosmeticsByCategory,
 } from '../game/progression';
 import { RenderLook, lookFromSelected } from '../game/renderer';
@@ -69,9 +74,12 @@ import {
   commitCampaign,
   commitChallenge,
   commitDaily,
+  commitDuo,
   commitEditorPlay,
   commitEndless,
+  commitEpreuve,
   commitMarathon,
+  commitMuseumVisit,
   commitBoss,
   commitMirror,
   commitTimeAttack,
@@ -116,19 +124,21 @@ import {
 import { WORLDS, themeForWorld } from '../game/worlds';
 import { icon } from './icons';
 
-type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
-type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon';
+type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'museum' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
+type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon' | 'duo' | 'epreuve';
 
 interface RetrySpec {
   mode: GameMode;
   levelId?: string;
   challengeId?: string;
   bossId?: string;
+  /** v2.3 Duo: true = horizontal split screen, false = both on one screen. */
+  split?: boolean;
 }
 
 interface NextSpec {
   label: string;
-  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge' | 'mirror' | 'boss' | 'atelier' | 'marathon';
+  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge' | 'mirror' | 'boss' | 'atelier' | 'marathon' | 'duo' | 'epreuve' | 'museum';
   id?: string;
   tab?: ModesTab;
 }
@@ -191,6 +201,11 @@ interface Session {
   endlessTarget?: number;
   editorLevelId?: string;
   marathon?: MarathonState;
+  /** v2.3: Duo state (both players + shared lives + rescues). */
+  duo?: DuoState;
+  /** v2.3: L'Épreuve arena seed and wave count (the arena extends while alive). */
+  epreuveSeed?: number;
+  epreuveWaves?: number;
   eyebrow: string;
   hudTitle: string;
 }
@@ -334,6 +349,12 @@ class VelumApp {
   private editorTool: ElemType | 'erase' = 'T';
   private editorPainting = false;
   private cosmeticCat: CosmeticCategory = 'skin';
+  // v2.3
+  private duoLevelId = 'l01';
+  private duoSplit = true;
+  private storyLang: 'fr' | 'en' = 'fr';
+  private museumTab: 'cosmetics' | 'concepts' | 'tracks' | 'achievements' = 'cosmetics';
+  private museumTrack: string | null = null;
   private lastTs = 0;
 
   constructor() {
@@ -759,6 +780,44 @@ class VelumApp {
         this.audio.playSfx('start');
         await this.startSpec({ mode: 'marathon' });
         break;
+      case 'duo-select':
+        if (getLevel(id)) {
+          this.duoLevelId = id;
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      case 'duo-mode':
+        this.duoSplit = data.split !== '0';
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      case 'start-duo':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'duo', levelId: this.duoLevelId, split: this.duoSplit });
+        break;
+      case 'story-lang':
+        this.storyLang = data.lang === 'en' ? 'en' : 'fr';
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      case 'museum-tab':
+        this.museumTab = (data.tab as 'cosmetics' | 'concepts' | 'tracks' | 'achievements') ?? 'cosmetics';
+        this.audio.playSfx('ui');
+        this.renderUI();
+        break;
+      case 'museum-play':
+        if (MUSEUM_TRACKS.some((t) => t.id === id)) {
+          this.museumTrack = id;
+          this.audio.playMusic(id, true);
+          this.renderUI();
+        }
+        break;
+      case 'museum-stop':
+        this.museumTrack = null;
+        this.audio.playMusic('vestibule', false);
+        this.renderUI();
+        break;
       case 'story-open':
         this.openStoryModal(id);
         break;
@@ -863,14 +922,23 @@ class VelumApp {
     if (this.screen === 'story') this.renderUI();
   }
 
-  /** Open one Récit fragment in the reader; opening counts as reading it. */
+  /** Open one Récit or Chronique fragment in the reader; opening counts as reading it. */
   private openStoryModal(id: string): void {
-    const def = STORY_MAP[id];
+    const legacy = STORY_MAP[id];
+    const chron = CHRONICLE_MAP[id];
+    const def = legacy ?? (chron ? chronicleAsFragment(chron, this.storyLang) : undefined);
     if (!def) return;
     const ctx = makeContext(this.save);
-    if (!unlockedStoryIds(ctx).includes(id)) {
-      this.showToast('Ce fragment du Récit est encore scellé.', 'bad', 'lock');
-      return;
+    if (legacy) {
+      if (!unlockedStoryIds(ctx).includes(id)) {
+        this.showToast('Ce fragment du Récit est encore scellé.', 'bad', 'lock');
+        return;
+      }
+    } else {
+      if (!unlockedChronicleIds(this.save, ctx.stars, ctx.bossesDefeated).includes(id)) {
+        this.showToast(this.storyLang === 'en' ? 'This chronicle fragment is still sealed.' : 'Ce fragment de la Chronique est encore scellé.', 'bad', 'lock');
+        return;
+      }
     }
     const isNew = markStoryRead(this.save, id);
     if (isNew) {
@@ -881,13 +949,13 @@ class VelumApp {
     }
     this.showModal(
       `
-      <span class="eyebrow">Récit · ${esc(def.chapter)}</span>
+      <span class="eyebrow">${legacy ? `Récit · ${esc(def.chapter)}` : esc(def.chapter)}</span>
       <h2>${esc(def.title)}</h2>
       <p class="story-speaker">${icon('feather', 14)} ${esc(def.speaker)}</p>
       <div class="story-text">${def.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
       <div class="modal-actions">
-        <span class="story-count">${this.save.storyRead.length}/${STORY.length} fragments lus</span>
-        <button class="btn gold" data-action="reset-cancel">${icon('check', 16)} Continuer</button>
+        <span class="story-count">${this.save.storyRead.length}/${STORY.length + CHRONICLE.length} fragments lus</span>
+        <button class="btn gold" data-action="reset-cancel">${icon('check', 16)} ${this.storyLang === 'en' ? 'Continue' : 'Continuer'}</button>
       </div>
       `,
       'story-panel',
@@ -981,8 +1049,16 @@ class VelumApp {
     this.hud = null;
     this.result = null;
     this.input.setEnabled(false);
+    this.renderer.setDuoLight(false);
     this.screen = screen;
     this.audio.setDuck(1);
+    if (screen === 'museum') {
+      if (this.museumTrack) this.museumTrack = null;
+      commitMuseumVisit(this.save);
+      this.saveManager.save(this.save);
+      this.look = lookFromSelected(this.save.selected);
+    }
+    if (screen !== 'museum' && this.museumTrack) this.museumTrack = null;
     this.audio.playMusic('vestibule', false);
     this.renderUI();
   }
@@ -1009,6 +1085,9 @@ class VelumApp {
     let bossDef: BossDef | undefined;
     let editorLevelId: string | undefined;
     let marathon: MarathonState | undefined;
+    let duo: DuoState | undefined;
+    let epreuveSeed: number | undefined;
+    let epreuveWaves: number | undefined;
     let retry: RetrySpec = { ...spec };
 
     if (mode === 'campaign' || mode === 'practice' || mode === 'timeattack') {
@@ -1090,11 +1169,24 @@ class VelumApp {
       level = levels[0];
       lives = 1;
       retry = { mode: 'marathon' };
+    } else if (mode === 'duo') {
+      level = getLevel(spec.levelId ?? this.duoLevelId) ?? CAMPAIGN_LEVELS[0];
+      const split = spec.split ?? this.duoSplit;
+      duo = createDuo(level, split);
+      this.duoLevelId = level.id;
+      this.duoSplit = split;
+      retry = { mode: 'duo', levelId: level.id, split };
+    } else if (mode === 'epreuve') {
+      epreuveSeed = ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1;
+      epreuveWaves = 24;
+      level = buildEpreuve(epreuveSeed, epreuveWaves);
+      lives = 1;
+      retry = { mode: 'epreuve' };
     }
 
     if (!level) return;
     mode = spec.mode;
-    const state = createRun(level, { mode, modifiers, timeLimit, lives });
+    const state = mode === 'duo' && duo ? duo.a : createRun(level, { mode, modifiers, timeLimit, lives });
     const eyebrowMap: Record<GameMode, string> = {
       campaign: `Monde ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
       practice: 'Entraînement',
@@ -1106,6 +1198,8 @@ class VelumApp {
       boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : bossDef?.id === 'boss5' ? "Gardien de l'Horloge Inverse · L'Horloge Inverse" : 'Gardien des Heures · Théâtre des Heures',
       editor: `Atelier · ${WORLDS[level.world]?.name ?? ''}`,
       marathon: `Marathon · Niveau 1/${MARATHON_COUNT} · ${WORLDS[level.world].roman}`,
+      duo: duo && duo.split ? 'Duo local · Écran partagé' : 'Duo local · Même écran',
+      epreuve: "L'Épreuve · Arène sans fin",
     };
     const titleMap: Record<GameMode, string> = {
       campaign: level.name,
@@ -1118,6 +1212,8 @@ class VelumApp {
       boss: bossDef?.name ?? level.name,
       editor: level.name,
       marathon: level.name,
+      duo: level.name,
+      epreuve: "L'Épreuve",
     };
 
     // v2.1 Mode Fantome: local save only. Campaign and time attack replay the best run if the option is on.
@@ -1145,14 +1241,19 @@ class VelumApp {
       endlessTarget: 320,
       editorLevelId,
       marathon,
+      duo,
+      epreuveSeed,
+      epreuveWaves,
       eyebrow: eyebrowMap[mode],
       hudTitle: titleMap[mode],
     };
     this.screen = 'game';
     this.renderGameUI(this.session);
     this.input.clearQueues();
+    this.input.setDuoMode(mode === 'duo');
     this.input.setLaneMode(level.lanes === 3);
     this.input.setEnabled(true);
+    this.renderer.setDuoLight(mode === 'duo');
     this.renderer.resetRun(state);
     this.audio.setDuck(1);
     this.audio.playMusic(level.trackId, true);
@@ -1186,6 +1287,10 @@ class VelumApp {
         const total = { ...res, time: s.marathon.totalTime + res.time };
         commitMarathon(this.save, s.marathon.seed, s.state, total);
       }
+    } else if (s.mode === 'duo' && s.duo) {
+      commitDuo(this.save, s.duo.a, s.duo.rescues, false);
+    } else if (s.mode === 'epreuve' && s.epreuveSeed !== undefined) {
+      commitEpreuve(this.save, s.epreuveSeed, s.state, res, epreuveWaveReached(s.state));
     }
   }
 
@@ -1200,7 +1305,7 @@ class VelumApp {
 
   private async convertToPractice(): Promise<void> {
     const s = this.session;
-    if (!s || s.level.generated || s.mode === 'mirror' || s.mode === 'boss' || s.mode === 'marathon' || s.mode === 'editor') return;
+    if (!s || s.level.generated || s.mode === 'mirror' || s.mode === 'boss' || s.mode === 'marathon' || s.mode === 'editor' || s.mode === 'duo' || s.mode === 'epreuve') return;
     const levelId = s.level.id;
     this.commitAbandoned(s);
     this.audio.setDuck(1);
@@ -1223,6 +1328,9 @@ class VelumApp {
     else if (s.mode === 'mirror') this.modesTab = 'mirror';
     else if (s.mode === 'boss') this.modesTab = 'boss';
     else if (s.mode === 'marathon') this.modesTab = 'marathon';
+    else if (s.mode === 'duo') this.modesTab = 'duo';
+    else if (s.mode === 'epreuve') this.modesTab = 'epreuve';
+    this.renderer.setDuoLight(false);
     this.audio.setDuck(1);
     this.audio.resume();
     this.go(dest);
@@ -1321,6 +1429,12 @@ class VelumApp {
       this.go('atelier');
     } else if (next.act === 'marathon') {
       await this.startSpec({ mode: 'marathon' });
+    } else if (next.act === 'duo') {
+      await this.startSpec({ mode: 'duo', levelId: this.duoLevelId, split: this.duoSplit });
+    } else if (next.act === 'epreuve') {
+      await this.startSpec({ mode: 'epreuve' });
+    } else if (next.act === 'museum') {
+      this.go('museum');
     } else if (next.act === 'modes') {
       this.modesTab = next.tab ?? this.modesTab;
       this.go('modes');
@@ -1348,6 +1462,10 @@ class VelumApp {
     const s = this.session;
     if (!s) return;
     const st = s.state;
+    if (s.mode === 'duo' && s.duo) {
+      this.updateDuo(s, dt);
+      return;
+    }
 
     const ghostPose = s.ghost && this.save.settings.ghost ? ghostPoseAt(s.ghost, st.realTime) : null;
     if (s.paused) {
@@ -1378,6 +1496,67 @@ class VelumApp {
 
     this.renderer.renderGame(st, s.look, dt, ghostPose);
     this.updateHud();
+  }
+
+  /** v2.3 Duo frame: two input frames per tick, shared lives, mid-air rescues, split or co-op rendering. */
+  private updateDuo(s: Session, dt: number): void {
+    const duo = s.duo!;
+    const lookB = this.duoLookB(s.look);
+    if (s.paused) {
+      this.renderer.renderDuo(duo.a, s.look, duo.b, lookB, dt, duo.split);
+      return;
+    }
+    if (s.ending !== 'none') {
+      s.endingTimer -= dt;
+      this.renderer.renderDuo(duo.a, s.look, duo.b, lookB, dt, duo.split);
+      this.updateHud();
+      if (s.endingTimer <= 0) {
+        this.renderer.setDuoLight(false);
+        this.finishSession();
+      }
+      return;
+    }
+    s.acc += dt;
+    let steps = 0;
+    while (s.acc >= TICK && steps < 10 && s.ending === 'none') {
+      const [fa, fb] = this.input.consumeDuoFrames();
+      stepDuo(duo, duoFrameFor(duo.a, fa), duoFrameFor(duo.b, fb), TICK);
+      const evA = drainEvents(duo.a);
+      const evB = drainEvents(duo.b);
+      if (evA.length > 0) this.consumeEvents(s, evA);
+      if (evB.length > 0) this.renderer.handleEvents(evB, duo.b, lookB);
+      for (const ev of duo.events) {
+        if (ev === 'rescue') {
+          this.audio.playSfx('checkpoint');
+          s.hintIndex = -2;
+        } else if (ev === 'life') {
+          this.audio.playSfx('death');
+        } else if (ev === 'finish') {
+          s.ending = 'finish';
+          s.endingTimer = 0.95;
+          this.input.clearQueues();
+          this.input.setEnabled(false);
+          this.audio.setDuck(0.55);
+        } else if (ev === 'over') {
+          s.ending = 'lost';
+          s.endingTimer = 0.9;
+          this.input.clearQueues();
+          this.input.setEnabled(false);
+          this.audio.setDuck(0.6);
+        }
+      }
+      s.state = duo.a;
+      s.acc -= TICK;
+      steps++;
+    }
+    if (steps >= 10) s.acc = 0;
+    this.renderer.renderDuo(duo.a, s.look, duo.b, lookB, dt, duo.split);
+    this.updateHud();
+  }
+
+  /** Player 2 gets its own colour pair so the two Lumens read clearly at a glance. */
+  private duoLookB(base: RenderLook): RenderLook {
+    return { ...base, skinId: 'duo', core: '#eaf8ff', glow: '#63cfff', accent: '#ffd68a', trailId: 'eau', trailA: '#c8f4ff', trailB: '#4fc8f0', particlesId: 'lucioles' };
   }
 
   private consumeEvents(s: Session, events: string[]): void {
@@ -1435,6 +1614,14 @@ class VelumApp {
       this.input.setEnabled(false);
       this.audio.setDuck(0.6);
       return;
+    }
+    // L'Épreuve: the arena extends by 30 waves while the runner stays alive.
+    if (s.mode === 'epreuve' && s.epreuveSeed !== undefined && !st.dead) {
+      const level = st.level;
+      if (st.player.x > level.finishX - 26 * level.beatPx) {
+        s.epreuveWaves = (s.epreuveWaves ?? 24) + 30;
+        st.level = buildEpreuve(s.epreuveSeed, s.epreuveWaves);
+      }
     }
     // Endless: seamlessly extend the course when approaching the end.
     if (s.mode === 'endless' && s.endlessSeed !== undefined && !st.dead) {
@@ -1679,6 +1866,47 @@ class VelumApp {
         ? `Dix niveaux tirés au sort (graine ${s.marathon.seed}), un seul souffle. ${outcome.clean ? 'Terminé sans aucune chute !' : ''}`.trim()
         : `Chute au niveau ${s.marathon.index + 1}/${MARATHON_COUNT} · ${level.name}. Une seule vie : le Marathon s'arrête ici.`;
       next = { label: 'Retour aux modes', act: 'modes', tab: 'marathon' };
+    } else if (s.mode === 'epreuve') {
+      const wave = epreuveWaveReached(st);
+      const outcome = commitEpreuve(this.save, s.epreuveSeed ?? 1, st, res, wave);
+      sync = outcome.sync;
+      newRecord = outcome.newRecord;
+      score = outcome.score;
+      const tier = outcome.tier;
+      badgeMain = ['I', 'II', 'III', 'IV', 'V'][tier] ?? 'I';
+      badgeSub = 'Palier';
+      badgeColor = EPREUVE_TIER_ACCENTS[tier] ?? '#ffc65c';
+      title = "L'Épreuve s'achève";
+      cells = [
+        { label: 'Score', value: displayScore(outcome.score), hint: `Record : ${displayScore(this.save.epreuve.bestScore)}` },
+        { label: 'Vague atteinte', value: String(wave), hint: `Record : vague ${this.save.epreuve.bestWave}` },
+        { label: 'Palier', value: EPREUVE_TIER_NAMES[tier] ?? EPREUVE_TIER_NAMES[0] },
+        { label: 'Multiplicateur', value: `×${outcome.mult}` },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Classement local', value: outcome.rank > 0 ? `${outcome.rank}${outcome.rank === 1 ? 'er' : 'e'} / ${EPREUVE_TOP}` : 'Non classé' },
+      ];
+      note = `Arène sans fin : vagues calées sur le tempo, difficulté par palier, bonus à ramasser. Une seule vie — la moindre chute met fin à L'Épreuve.`;
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'epreuve' };
+    } else if (s.mode === 'duo' && s.duo) {
+      const d = s.duo;
+      const finished = d.finished;
+      const outcome = commitDuo(this.save, d.a, d.rescues, finished);
+      sync = outcome.sync;
+      stars = 0;
+      badgeMain = finished ? '✦' : '—';
+      badgeSub = 'Duo';
+      badgeColor = finished ? '#ffd36a' : '#ff8f7a';
+      title = finished ? 'Duo terminé' : 'Le duo s’arrête';
+      cells = [
+        { label: 'Temps', value: displayTime(finished ? d.a.realTime : Math.max(d.a.realTime, d.b.realTime)) },
+        { label: 'Sauvetages', value: String(d.rescues), hint: 'Toucher l’autre Lumen en plein vol' },
+        { label: 'Vies communes', value: `${d.lives}/${DUO_LIVES}` },
+        { label: 'Chutes', value: String(d.deaths) },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Combo max', value: `×${Math.max(d.a.maxCombo, d.b.maxCombo)}` },
+      ];
+      note = `Duo local à deux sur ${level.name} (${d.split ? 'écran partagé horizontal' : 'même écran'}). Chaque chute non rattrapée coûte une vie commune ; toucher l’autre en l’air le sauve.`;
+      next = { label: 'Retour au Duo', act: 'modes', tab: 'duo' };
     } else {
       // Practice: no save commit, no statistics.
       stars = res.finished ? res.stars : 0;
@@ -1706,7 +1934,7 @@ class VelumApp {
 
     const rewards: string[] = [];
     const rewardIcons: string[] = [];
-    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon')) {
+    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon' || s.mode === 'epreuve')) {
       rewards.push('Nouveau record');
       rewardIcons.push('trophy');
     }
@@ -1742,10 +1970,17 @@ class VelumApp {
 
     let storyId: string | undefined;
     if (s.mode !== 'practice') {
-      const unread = unreadStoryIds(this.save, makeContext(this.save));
+      const sctx = makeContext(this.save);
+      const unread = unreadStoryIds(this.save, sctx);
+      const unreadC = unreadChronicleIds(this.save, sctx.stars, sctx.bossesDefeated);
       if (unread.length > 0) {
         storyId = unread[0];
         rewards.push(`Récit : ${STORY_MAP[storyId]?.title ?? 'nouveau fragment'}`);
+        rewardIcons.push('book');
+      } else if (unreadC.length > 0) {
+        storyId = unreadC[0];
+        const cdef = CHRONICLE_MAP[storyId];
+        rewards.push(`Chronique : ${(this.storyLang === 'en' ? cdef?.titleEn : cdef?.title) ?? 'nouveau fragment'}`);
         rewardIcons.push('book');
       }
     }
@@ -1779,6 +2014,7 @@ class VelumApp {
       next,
     };
 
+    this.renderer.setDuoLight(false);
     this.session = null;
     this.hud = null;
     this.input.setEnabled(false);
@@ -1848,6 +2084,9 @@ class VelumApp {
         case 'story':
           inner = this.viewStory();
           break;
+        case 'museum':
+          inner = this.viewMuseum();
+          break;
         case 'customize':
           inner = this.viewCustomize();
           break;
@@ -1881,6 +2120,7 @@ class VelumApp {
       ['practice', 'Entraînement', 'target'],
       ['atelier', 'Atelier', 'quill'],
       ['story', 'Récit', 'book'],
+      ['museum', 'Musée', 'diamond'],
       ['customize', 'Personnalisation', 'palette'],
       ['achievements', 'Succès', 'trophy'],
       ['stats', 'Statistiques', 'chart'],
@@ -2150,6 +2390,8 @@ class VelumApp {
       ['boss', 'Gardiens des Heures', 'mask'],
       ['challenge', 'Défis du Veilleur', 'flame'],
       ['marathon', 'Marathon', 'infinity'],
+      ['duo', 'Duo local', 'heart'],
+      ['epreuve', "L'Épreuve", 'flame'],
     ];
     return `<div class="seg-tabs" role="tablist" aria-label="Modes de jeu">${tabs
       .map(([t, label, ic]) => `<button class="seg-tab ${this.modesTab === t ? 'active' : ''}" role="tab" aria-selected="${this.modesTab === t}" data-action="modes-tab" data-tab="${t}">${icon(ic, 16)} ${label}</button>`)
@@ -2165,6 +2407,8 @@ class VelumApp {
     else if (this.modesTab === 'mirror') body = this.viewMirror();
     else if (this.modesTab === 'boss') body = this.viewBosses();
     else if (this.modesTab === 'marathon') body = this.viewMarathon();
+    else if (this.modesTab === 'duo') body = this.viewDuo();
+    else if (this.modesTab === 'epreuve') body = this.viewEpreuve();
     else body = this.viewChallenges();
     const attempts =
       this.save.stats.endlessRuns +
@@ -2173,19 +2417,215 @@ class VelumApp {
       this.save.stats.dailyRuns +
       (this.save.stats.mirrorRuns ?? 0) +
       (this.save.stats.bossRuns ?? 0) +
-      (this.save.stats.marathonRuns ?? 0);
+      (this.save.stats.marathonRuns ?? 0) +
+      (this.save.stats.duoRuns ?? 0) +
+      (this.save.stats.epreuveRuns ?? 0);
     return `
     <main class="screen page modes-screen">
       <div class="page-head">
         <div>
           <span class="eyebrow">Modes</span>
           <h1>Au-delà de la campagne</h1>
-          <p>Huit façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles.</p>
+          <p>Dix façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles — dont le Duo local et L'Épreuve.</p>
         </div>
         <div class="head-stat"><b>${attempts}</b><span>tentatives en modes</span></div>
       </div>
       ${this.modesTabs()}
       <div class="mode-body">${body}</div>
+    </main>`;
+  }
+
+  private viewDuo(): string {
+    const st = this.save.stats;
+    const level = getLevel(this.duoLevelId) ?? CAMPAIGN_LEVELS[0];
+    const world = themeForWorld(level.world);
+    const pick = CAMPAIGN_LEVELS.map((l) => {
+      const w = themeForWorld(l.world);
+      return `<button class="duo-pick ${l.id === this.duoLevelId ? 'active' : ''}" data-action="duo-select" data-id="${l.id}" style="--wa:${w.accent}">
+        <span class="dp-num">${String(l.index + 1).padStart(2, '0')}</span>
+        <span class="dp-name">${esc(l.name)}</span>
+        <small>${w.roman} · ${l.bpm} BPM</small>
+      </button>`;
+    }).join('');
+    return `
+    <section class="glass mode-panel duo-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('heart', 14)} Duo local</span>
+          <h2>Deux Lumens, un seul rêve</h2>
+          <p>Deux joueurs sur le même écran, sur n'importe lequel des 37 niveaux existants — sans qu'aucun niveau ne soit modifié. Choisissez l'écran partagé horizontal (chacun sa vue, son Lumen et sa couleur) ou le mode solidaire (les deux Lumens courent côte à côte dans la même vue).</p>
+          <div class="mode-facts">
+            <span class="chip">${icon('heart', 13)} ${DUO_LIVES} vies communes</span>
+            <span class="chip">${icon('feather', 13)} Sauvetage en plein vol</span>
+            <span class="chip">${icon('gamepad', 13)} ZQSD + Espace · Flèches + Entrée</span>
+            <span class="chip">${icon('touch', 13)} Deux zones tactiles</span>
+          </div>
+        </div>
+        <div class="head-stat"><b>${st.duoRuns}/${st.duoRescues}</b><span>niveaux terminés · sauvetages</span></div>
+      </div>
+      <div class="duo-rules">
+        <div class="duo-rule"><span class="dr-ico">${icon('heart', 18)}</span><b>Vies communes</b><p>Les deux joueurs partagent ${DUO_LIVES} vies. Une chute non rattrapée retire un point au duo ; à zéro, le duo s'arrête.</p></div>
+        <div class="duo-rule"><span class="dr-ico">${icon('feather', 18)}</span><b>Sauvetage en l'air</b><p>Si l'un tombe alors que l'autre est en plein vol et le touche, il le relance : pas de vie perdue, un sauvetage de plus au compteur.</p></div>
+        <div class="duo-rule"><span class="dr-ico">${icon('gamepad', 18)}</span><b>Contrôles</b><p>Joueur 1 : <kbd>Q</kbd><kbd>D</kbd> courir, <kbd>Z</kbd> sauter, <kbd>Espace</kbd> élan. Joueur 2 : <kbd>←</kbd><kbd>→</kbd> courir, <kbd>↑</kbd> sauter, <kbd>Entrée</kbd> élan. Sur tablette : une zone tactile par joueur.</p></div>
+        <div class="duo-rule"><span class="dr-ico">${icon('trophy', 18)}</span><b>Récompenses</b><p>Terminer un niveau débloque le succès « Deux Lumières » ; 5 sauvetages débloquent « L'Une pour l'Autre » et le niveau terminé ouvre l'Aile de Duo.</p></div>
+      </div>
+      <div class="duo-layout">
+        <div class="duo-setup glass">
+          <span class="eyebrow">Écran</span>
+          <div class="duo-toggle">
+            <button class="btn ${this.duoSplit ? 'primary' : 'ghost'}" data-action="duo-mode" data-split="1">${icon('grid', 15)} Écran partagé</button>
+            <button class="btn ${!this.duoSplit ? 'primary' : 'ghost'}" data-action="duo-mode" data-split="0">${icon('heart', 15)} Même écran</button>
+          </div>
+          <span class="eyebrow">Niveau (37 seuils)</span>
+          <div class="duo-picks">${pick}</div>
+        </div>
+        <div class="duo-side glass" style="--wa:${world.accent};--wa2:${world.accent2}">
+          <span class="eyebrow">Monde ${world.roman} · ${world.name}</span>
+          <h3>${esc(level.name)}</h3>
+          <p class="wh-tag">« ${esc(level.subtitle)} »</p>
+          <div class="next-meta">${diffBadge(level.difficulty)}<span class="chip mini">${icon('wave', 12)} ${level.bpm} BPM</span><span class="chip mini">${icon('spark', 12)} ${trackFor(level.trackId).title}</span><span class="chip mini">${icon('clock', 12)} ${displayTime(level.parTime)}</span></div>
+          <p class="soft-note">${this.duoSplit ? 'Écran partagé horizontal : Joueur 1 à gauche, Joueur 2 à droite.' : 'Même écran : les deux Lumens courent ensemble dans la même scène.'} Le niveau d'origine n'est pas modifié : mêmes obstacles, même musique, même rythme.</p>
+          <button class="btn primary lg" data-action="start-duo">${icon('play', 18)} Lancer le Duo</button>
+          <div class="duo-mini-stats">
+            <div><b>${st.duoRuns}</b><span>niveaux terminés en Duo</span></div>
+            <div><b>${st.duoRescues}</b><span>sauvetages réussis</span></div>
+          </div>
+        </div>
+      </div>
+    </section>`;
+  }
+
+  private viewEpreuve(): string {
+    const ep = this.save.epreuve;
+    const st = this.save.stats;
+    const tiers = EPREUVE_TIER_NAMES.map((name, i) => `<li style="--tc:${EPREUVE_TIER_ACCENTS[i]}"><span class="tier-roman">${['I', 'II', 'III', 'IV', 'V'][i]}</span><span><b>${name}</b><small>vagues ${i * 3 + 1} à ${(i + 1) * 3} · multiplicateur ×${[1, 1.25, 1.5, 1.8, 2.2][i]}</small></span></li>`).join('');
+    const rows = ep.scores.length
+      ? ep.scores
+          .map((r, i) => `<div class="epreuve-row"><span class="er-rank">#${i + 1}</span><b class="er-score">${displayScore(r.score)}</b><span class="er-wave">Vague ${r.wave}</span><span class="er-tier">${EPREUVE_TIER_NAMES[epreuveTier(Math.max(0, r.wave - 1))]}</span><small>${new Date(r.date).toLocaleDateString('fr-FR')}</small></div>`)
+          .join('')
+      : '<p class="empty-note">Aucun score inscrit. L\'arène attend son premier souffle.</p>';
+    return `
+    <section class="glass mode-panel epreuve-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('flame', 14)} L'Épreuve</span>
+          <h2>L'arène sans fin</h2>
+          <p>Des vagues d'obstacles générées en rythme, calées sur le tempo (138 BPM, 8 temps par vague). La difficulté monte par palier : chaque palier ajoute orbes, fossés, doubles sauts, rangs de ronces et fleurs de rappel. Des bonus (cruches de vitesse, fleurs, fragments d'aurore) parsèment l'arène, et un multiplicateur récompense les paliers élevés.</p>
+          <div class="mode-facts">
+            <span class="chip">${icon('heart', 13)} Une seule vie — mort définitive</span>
+            <span class="chip">${icon('flame', 13)} 5 paliers · multiplicateur ×1 à ×2,2</span>
+            <span class="chip">${icon('shard', 13)} Bonus à ramasser</span>
+            <span class="chip">${icon('trophy', 13)} Top ${EPREUVE_TOP} local avec vague atteinte</span>
+          </div>
+          <div class="record-row">
+            <div class="record-box"><span class="eyebrow">Meilleur score</span><b>${displayScore(st.epreuveBestScore)}</b></div>
+            <div class="record-box"><span class="eyebrow">Meilleure vague</span><b>${st.epreuveBestWave}</b></div>
+            <div class="record-box"><span class="eyebrow">Runs lancés</span><b>${st.epreuveRuns}</b></div>
+          </div>
+          <div class="mode-actions">
+            <button class="btn primary lg" data-action="start-mode" data-mode="epreuve">${icon('play', 18)} Entrer dans l'arène</button>
+            <span class="soft-note">Chaque chute met fin au run : le score et la vague atteinte entrent au classement local.</span>
+          </div>
+        </div>
+        <aside class="mh-side">
+          <div class="mini-panel">
+            <span class="eyebrow">Les cinq paliers</span>
+            <ol class="tier-list">${tiers}</ol>
+          </div>
+        </aside>
+      </div>
+      <div class="epreuve-board glass">
+        <div class="eb-head"><span class="eyebrow">${icon('trophy', 14)} Classement local · Top ${EPREUVE_TOP}</span><span class="chip mini">${ep.scores.length}/${EPREUVE_TOP}</span></div>
+        <div class="epreuve-rows">${rows}</div>
+      </div>
+    </section>`;
+  }
+
+  private viewMuseum(): string {
+    const ctx = makeContext(this.save);
+    const unlockedCos = new Set(this.save.cosmeticsUnlocked);
+    const tabs: ['cosmetics' | 'concepts' | 'tracks' | 'achievements', string, string, string][] = [
+      ['cosmetics', 'Cosmétiques', 'palette', `${COSMETICS.length}`],
+      ['concepts', 'Carnet de concepts', 'book', `${CONCEPT_BOOK.length}`],
+      ['tracks', 'Musiques', 'sound', `${MUSEUM_TRACKS.length}`],
+      ['achievements', 'Succès', 'trophy', `${ACHIEVEMENTS.length}`],
+    ];
+    let body = '';
+    if (this.museumTab === 'cosmetics') {
+      const cats: [CosmeticCategory, string][] = [
+        ['skin', 'Apparences'],
+        ['trail', 'Traînées'],
+        ['particles', 'Particules'],
+        ['palette', 'Palettes'],
+        ['victory', 'Victoires'],
+      ];
+      body = cats
+        .map(([cat, label]) => {
+          const cards = cosmeticsByCategory(cat)
+            .map((c) => {
+              const open = c.unlocked(ctx) || unlockedCos.has(c.id);
+              return `<article class="museum-card cos-card ${open ? '' : 'locked'}">
+                <div class="mc-top">${swatchHtml(c.preview)}${open ? `<span class="done-badge">${icon('check', 12)} ${this.save.cosmeticsUnlocked.includes(c.id) ? (this.save.selected[cat] === c.id ? 'Porté' : 'Acquis') : 'Débloqué'}</span>` : `<span class="lock-pill">${icon('lock', 12)} Scellé</span>`}</div>
+                <h4>${esc(c.name)}</h4>
+                <p>${esc(c.description)}</p>
+                <small class="mc-req">${icon(open ? 'check' : 'lock', 11)} ${esc(c.requirement)}</small>
+              </article>`;
+            })
+            .join('');
+          return `<div class="museum-cat"><span class="eyebrow">${label} · ${cosmeticsByCategory(cat).length}</span><div class="museum-grid">${cards}</div></div>`;
+        })
+        .join('');
+    } else if (this.museumTab === 'concepts') {
+      body = `<div class="concept-grid">${CONCEPT_BOOK.map(
+        (c) => `<article class="concept-card ${c.kind}" style="--ca:${c.palette[0]};--cb:${c.palette[1]}">
+          <div class="concept-art">${c.kind === 'world' ? worldArtSvg(Number(c.id.split('-')[1])) : guardianArtSvg(Number(c.roman ? ['I', 'II', 'III', 'IV', 'V'].indexOf(c.roman) : 0), c.palette[0], c.palette[1])}</div>
+          <div class="concept-copy">
+            <span class="eyebrow">${c.kind === 'world' ? 'Monde' : 'Gardien'} ${esc(c.roman)}</span>
+            <h3>${esc(c.name)}</h3>
+            <p class="cc-sub">${esc(c.subtitle)}</p>
+            <p>${esc(c.creation)}</p>
+            ${c.levels && c.levels.length ? `<div class="concept-levels">${c.levels.map((n) => `<span class="chip mini">${esc(n)}</span>`).join('')}</div>` : ''}
+          </div>
+        </article>`,
+      ).join('')}</div>`;
+    } else if (this.museumTab === 'tracks') {
+      const rows = MUSEUM_TRACKS.map(
+        (t, i) => `<div class="track-row ${this.museumTrack === t.id ? 'playing' : ''}">
+          <span class="tr-num">${String(i + 1).padStart(2, '0')}</span>
+          <span class="tr-name"><b>${esc(t.title)}</b><small>${esc(t.subtitle)}</small></span>
+          <span class="tr-origin">${esc(t.origin)}</span>
+          <span class="tr-bpm">${t.bpm} BPM</span>
+          <button class="btn ${this.museumTrack === t.id ? 'primary' : 'ghost'} sm" data-action="${this.museumTrack === t.id ? 'museum-stop' : 'museum-play'}" data-id="${t.id}">${icon(this.museumTrack === t.id ? 'pause' : 'play', 13)} ${this.museumTrack === t.id ? 'Arrêter' : 'Écouter'}</button>
+        </div>`,
+      ).join('');
+      body = `<div class="track-list">${rows}</div>`;
+    } else {
+      const rows = ACHIEVEMENTS.map((a) => {
+        const prog = achievementProgress(a, ctx);
+        const got = Boolean(this.save.achievements[a.id]) || prog.done;
+        return `<div class="museum-ach-row ${got ? 'on' : ''}" style="${got ? '--ac:' + (prog.done ? '#ffd36a' : '#8fe3c0') : ''}">
+          <span class="ma-ico">${icon(a.icon, 18)}</span>
+          <span class="ma-copy"><b>${esc(a.name)}</b><small>${esc(a.description)}</small></span>
+          <span class="ma-prog">${got ? icon('check', 14) : `${prog.value}/${prog.target}`}</span>
+          <span class="ma-unit">${esc(a.unit)}</span>
+        </div>`;
+      }).join('');
+      body = `<div class="museum-ach-list">${rows}</div>`;
+    }
+    return `
+    <main class="screen page museum-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">${icon('diamond', 14)} Le Musée de VELUM</span>
+          <h1>La salle des choses gardées</h1>
+          <p>Une galerie sobre et rapide : les ${COSMETICS.length} cosmétiques avec leur description, le carnet de concepts des ${WORLDS.length} mondes et des ${BOSSES.length} Gardiens, les ${MUSEUM_TRACKS.length} musiques écoutables avec leur monde d'origine, et les ${ACHIEVEMENTS.length} succès consultables.</p>
+        </div>
+        <div class="head-stat"><b>${Object.keys(this.save.achievements).length}/${ACHIEVEMENTS.length}</b><span>succès · ${this.save.stats.museumVisits} visite${this.save.stats.museumVisits > 1 ? 's' : ''}</span></div>
+      </div>
+      <div class="seg-tabs museum-tabs" role="tablist" aria-label="Salles du Musée">
+        ${tabs.map(([t, label, ic, count]) => `<button class="seg-tab ${this.museumTab === t ? 'active' : ''}" role="tab" aria-selected="${this.museumTab === t}" data-action="museum-tab" data-tab="${t}">${icon(ic, 16)} ${label} <i class="tab-count">${count}</i></button>`).join('')}
+      </div>
+      <section class="museum-body glass" data-museum-tab="${this.museumTab}">${body}</section>
     </main>`;
   }
 
@@ -2527,6 +2967,7 @@ class VelumApp {
 
   private viewStory(): string {
     const ctx = makeContext(this.save);
+    const english = this.storyLang === 'en';
     const unlocked = new Set(unlockedStoryIds(ctx));
     const read = new Set(this.save.storyRead ?? []);
     const nextUnread = STORY.find((f) => unlocked.has(f.id) && !read.has(f.id));
@@ -2549,27 +2990,64 @@ class VelumApp {
           <p class="st-speaker">${icon('feather', 13)} ${esc(f.speaker)}</p>
           <p class="st-excerpt">${open ? esc(f.paragraphs[0].slice(0, 150)) + '…' : `${icon('lock', 13)} ${esc(f.hint)}`}</p>
         </div>
-        <span class="st-state">${isRead ? `<span class="done-badge">${icon('check', 13)} Lu</span>` : open ? '<span class="open-badge">À lire</span>' : `<span class="lock-pill">${icon('lock', 13)} Scellé</span>`}</span>`;
+        <span class="st-state">${isRead ? `<span class="done-badge">${icon('check', 13)} ${english ? 'Read' : 'Lu'}</span>` : open ? `<span class="open-badge">${english ? 'To read' : 'À lire'}</span>` : `<span class="lock-pill">${icon('lock', 13)} ${english ? 'Sealed' : 'Scellé'}</span>`}</span>`;
       return open
         ? `<button class="story-card ${isRead ? 'read' : ''} ${isNext ? 'is-next' : ''}" data-action="story-open" data-id="${f.id}">${inner}</button>`
         : `<div class="story-card locked" aria-disabled="true">${inner}</div>`;
     }).join('');
+    // v2.3: La Chronique de Lumen — 12 fragments débloqués par les étoiles + épilogue final (5 Gardiens).
+    const chronUnlocked = new Set(unlockedChronicleIds(this.save, ctx.stars, ctx.bossesDefeated));
+    const chronRead = CHRONICLE.filter((f) => read.has(f.id)).length;
+    const chronCards = CHRONICLE.map((f) => {
+      const open = chronUnlocked.has(f.id);
+      const isRead = read.has(f.id);
+      const view = chronicleAsFragment(f, this.storyLang);
+      const inner = `
+        <span class="st-order">${f.final ? '✦' : String(f.order + 1).padStart(2, '0')}</span>
+        <div class="st-copy">
+          <span class="st-chapter">${esc(view.chapter)}</span>
+          <h3>${esc(view.title)}</h3>
+          <p class="st-speaker">${icon('feather', 13)} ${esc(view.speaker)}</p>
+          <p class="st-excerpt">${open ? esc(view.paragraphs[0].slice(0, 150)) + '…' : `${icon(f.final ? 'crown' : 'star', 13)} ${esc(view.hint)}`}</p>
+        </div>
+        <span class="st-state">${isRead ? `<span class="done-badge">${icon('check', 13)} ${english ? 'Read' : 'Lu'}</span>` : open ? `<span class="open-badge">${english ? 'To read' : 'À lire'}</span>` : `<span class="lock-pill">${icon('lock', 13)} ${english ? 'Sealed' : 'Scellé'}</span>`}</span>`;
+      return open
+        ? `<button class="story-card chron-card ${f.final ? 'final' : ''} ${isRead ? 'read' : ''} ${!isRead ? 'is-next' : ''}" data-action="story-open" data-id="${f.id}">${inner}</button>`
+        : `<div class="story-card chron-card locked ${f.final ? 'final' : ''}" aria-disabled="true">${inner}</div>`;
+    }).join('');
+    const total = STORY.length + CHRONICLE.length;
     return `
     <main class="screen page story-screen">
       <div class="page-head">
         <div>
-          <span class="eyebrow">Récit</span>
-          <h1>Le Récit de VELUM</h1>
-          <p>Dix fragments d'histoire se débloquent en traversant les mondes et en vainquant les Gardiens. Deux personnages secondaires — Plume, la grue de papier, et le Régisseur des Heures — accompagnent Lumen jusqu'à la fin. Chaque fragment se lit ici ou s'ouvre automatiquement à sa découverte.</p>
+          <span class="eyebrow">Récit · Chronique de Lumen · FR / EN</span>
+          <h1>${english ? 'The Story of VELUM' : 'Le Récit de VELUM'}</h1>
+          <p>${english
+            ? 'Ten story fragments unlock as you cross the worlds and defeat the Guardians. Twelve more chronicle fragments unlock with your stars and tell who Lumen is and why he runs; a final epilogue opens when all five Guardians are defeated. All chronicle texts exist in French and English.'
+            : 'Dix fragments d’histoire se débloquent en traversant les mondes et en vainquant les Gardiens. Douze fragments de la Chronique de Lumen se débloquent avec les étoiles et racontent qui est Lumen et pourquoi il court ; un épilogue final s’ouvre quand les cinq Gardiens sont vaincus. Tous les textes de la Chronique existent en français et en anglais.'}</p>
+          <div class="story-lang">
+            <button class="btn ${!english ? 'primary' : 'ghost'} sm" data-action="story-lang" data-lang="fr">FR</button>
+            <button class="btn ${english ? 'primary' : 'ghost'} sm" data-action="story-lang" data-lang="en">EN</button>
+          </div>
         </div>
-        <div class="head-stat"><b>${readCount}/${STORY.length}</b><span>fragments lus</span></div>
+        <div class="head-stat"><b>${readCount + chronRead}/${total}</b><span>${english ? 'fragments read' : 'fragments lus'}</span></div>
       </div>
       <section class="story-cast">${casts}</section>
       <div class="story-progress glass">
         <div class="bar"><i style="width:${Math.round((readCount / STORY.length) * 100)}%"></i></div>
-        <span>${readCount}/${STORY.length} fragments lus${nextUnread ? ` · prochain : « ${esc(nextUnread.title)} »` : readCount >= STORY.length ? ' · Récit complet' : ''}</span>
+        <span>${readCount}/${STORY.length} ${english ? 'story fragments read' : 'fragments du Récit lus'}${nextUnread ? ` · ${english ? 'next' : 'prochain'} : « ${esc(nextUnread.title)} »` : readCount >= STORY.length ? (english ? ' · Story complete' : ' · Récit complet') : ''}</span>
       </div>
       <div class="story-grid">${cards}</div>
+      <div class="chron-head glass">
+        <div>
+          <span class="eyebrow">${icon('star', 14)} ${english ? 'Chronicle of Lumen' : 'Chronique de Lumen'}</span>
+          <h2>${english ? 'Who Lumen is, and why he runs' : 'Qui est Lumen, et pourquoi il court'}</h2>
+          <p>${english ? 'Twelve fragments unlock with your stars (6, 12, 20, 28, 38, 48, 58, 70, 82, 94, 106) ; the final epilogue opens when the five Guardians are defeated.' : 'Douze fragments se débloquent avec tes étoiles (6, 12, 20, 28, 38, 48, 58, 70, 82, 94, 106) ; l’épilogue final s’ouvre quand les cinq Gardiens sont vaincus.'}</p>
+          <div class="bar"><i style="width:${Math.round((chronRead / CHRONICLE.length) * 100)}%"></i></div>
+          <span class="chron-count">${chronRead}/${CHRONICLE.length} ${english ? 'chronicle fragments read' : 'fragments de la Chronique lus'} · ${icon('star', 12)} ${ctx.stars}/${STAR_MAX} · ${icon('crown', 12)} ${ctx.bossesDefeated}/${BOSSES.length}</span>
+        </div>
+      </div>
+      <div class="story-grid chron-grid">${chronCards}</div>
     </main>`;
   }
 
@@ -2871,7 +3349,7 @@ class VelumApp {
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 2.2.0 « L'Atelier et L'Horloge Inverse ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.3.0 « Le Duo, L'Épreuve et Le Musée ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;
@@ -3221,6 +3699,8 @@ class VelumApp {
           ${chronoOk ? `<span class="hud-pill chrono" data-hud="chronoPill"><span>Chrono</span><i><b data-hud="chronoFill"></b></i></span>` : ''}
           ${s.mode === 'endless' ? `<span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill lives" data-hud="lives"></span>` : ''}
           ${s.mode === 'marathon' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="marathon"></span>` : ''}
+          ${s.mode === 'duo' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill duo-pill" data-hud="duo"></span>` : ''}
+          ${s.mode === 'epreuve' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill epreuve-pill" data-hud="epreuve"></span>` : ''}
           ${st.options.timeLimit ? `<span class="hud-pill limit" data-hud="limit"></span>` : ''}
           ${rewriteOk ? `<span class="hud-pill rewrite" data-hud="rewritePill">${icon('quill', 13)}<span>Rature</span><kbd>X</kbd></span>` : ''}
           ${s.mode === 'practice' ? `<span class="hud-pill cp-note" data-hud="cpNote"></span>` : ''}
@@ -3246,7 +3726,22 @@ class VelumApp {
                </div>`
             : ''
         }
-        <div class="touch-ui" aria-hidden="true">
+        ${s.mode === 'duo' ? `<div class="duo-pads" aria-hidden="true">
+          <div class="duo-pad p1">
+            <span class="duo-tag">Joueur 1</span>
+            <button class="tbtn tleft" data-touch="d1-left" aria-label="Joueur 1 reculer">${icon('arrow-left', 22)}</button>
+            <button class="tbtn tright" data-touch="d1-right" aria-label="Joueur 1 avancer">${icon('arrow-right', 22)}</button>
+            <button class="tbtn tdash" data-touch="d1-dash" aria-label="Joueur 1 élan">${icon('bolt', 18)}</button>
+            <button class="tbtn tjump" data-touch="d1-jump" aria-label="Joueur 1 sauter">${icon('spark', 22)}</button>
+          </div>
+          <div class="duo-pad p2">
+            <span class="duo-tag">Joueur 2</span>
+            <button class="tbtn tleft" data-touch="d2-left" aria-label="Joueur 2 reculer">${icon('arrow-left', 22)}</button>
+            <button class="tbtn tright" data-touch="d2-right" aria-label="Joueur 2 avancer">${icon('arrow-right', 22)}</button>
+            <button class="tbtn tdash" data-touch="d2-dash" aria-label="Joueur 2 élan">${icon('bolt', 18)}</button>
+            <button class="tbtn tjump" data-touch="d2-jump" aria-label="Joueur 2 sauter">${icon('spark', 22)}</button>
+          </div>
+        </div>` : `<div class="touch-ui" aria-hidden="true">
           <div class="touch-pad touch-left">
             <button class="tbtn tleft" data-touch="left" aria-label="Reculer">${icon('arrow-left', 26)}</button>
             <button class="tbtn tright" data-touch="right" aria-label="Avancer">${icon('arrow-right', 26)}</button>
@@ -3259,7 +3754,7 @@ class VelumApp {
             ${s.mode === 'practice' ? `<button class="tbtn tsmall tslow" data-action="practice-slow" aria-label="Ralenti">${icon('hourglass', 19)}<span>Ralenti</span></button>` : chronoOk ? `<button class="tbtn tsmall tslow" data-touch="slow" aria-label="Chronostase">${icon('hourglass', 19)}<span>Chrono</span></button>` : ''}
             <button class="tbtn tjump" data-touch="jump" aria-label="Sauter">${icon('spark', 26)}<span>Saut</span></button>
           </div>
-        </div>
+        </div>`}
         <div class="pause-overlay" data-hud="pauseOverlay" aria-hidden="true">
           <div class="pause-panel" role="dialog" aria-modal="true" aria-label="Pause">
             <span class="eyebrow">Pause</span>
@@ -3268,7 +3763,7 @@ class VelumApp {
             <div class="pause-actions">
               <button class="btn primary lg" data-action="resume">${icon('play', 18)} Reprendre</button>
               <button class="btn ghost" data-action="restart">${icon('retry', 16)} Recommencer</button>
-              ${!level.generated && s.mode !== 'mirror' && s.mode !== 'boss' ? `<button class="btn ghost" data-action="to-practice">${icon('target', 16)} Passer en entraînement</button>` : ''}
+              ${!level.generated && s.mode !== 'mirror' && s.mode !== 'boss' && s.mode !== 'duo' && s.mode !== 'epreuve' ? `<button class="btn ghost" data-action="to-practice">${icon('target', 16)} Passer en entraînement</button>` : ''}
               <button class="btn ghost" data-action="quit">${icon('arrow-left', 16)} Quitter</button>
             </div>
             <p class="pause-tip">${icon('keyboard', 14)} <kbd>Échap</kbd> ou <kbd>P</kbd> pour reprendre · <kbd>R</kbd> pour recommencer</p>
@@ -3343,6 +3838,32 @@ class VelumApp {
       const lives = Math.max(0, st.lives);
       h.lives.innerHTML = `${icon('heart', 12)} ${'◆ '.repeat(lives).trim() || '—'}`;
       h.lives.classList.toggle('low', lives <= 1);
+    }
+    if (s.mode === 'duo' && s.duo) {
+      const d = s.duo;
+      if (h.lives) {
+        h.lives.innerHTML = `${icon('heart', 12)} ${'◆ '.repeat(Math.max(0, d.lives)).trim() || '—'}`;
+        h.lives.classList.toggle('low', d.lives <= 1);
+      }
+      const dp = this.ui.querySelector<HTMLElement>('[data-hud="duo"]');
+      if (dp) {
+        dp.innerHTML = `${icon('feather', 12)} Sauvetages : ${d.rescues} · ${d.split ? 'Écran partagé' : 'Même écran'}`;
+        dp.classList.toggle('flash', d.rescueFlash > 0);
+      }
+    }
+    if (s.mode === 'epreuve') {
+      const wave = epreuveWaveReached(st);
+      const tier = epreuveTier(Math.max(0, wave - 1));
+      if (h.lives) {
+        h.lives.innerHTML = `${icon('heart', 12)} ${st.dead ? '—' : '1 vie'}`;
+        h.lives.classList.toggle('low', true);
+      }
+      if (h.tier) {
+        h.tier.innerHTML = `${icon('flame', 12)} ${EPREUVE_TIER_NAMES[tier]}`;
+        h.tier.style.setProperty('--tc', EPREUVE_TIER_ACCENTS[tier]);
+      }
+      const ep = this.ui.querySelector<HTMLElement>('[data-hud="epreuve"]');
+      if (ep) ep.innerHTML = `${icon('wave', 12)} Vague ${wave} · ×${[1, 1.25, 1.5, 1.8, 2.2][tier]}`;
     }
     if (h.tier && s.mode === 'endless') {
       const tier = endlessTier(st.beat);

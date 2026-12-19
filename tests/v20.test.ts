@@ -170,9 +170,9 @@ describe('v2.0 — couloirs 3D', () => {
     }
   });
 
-  it('roadmap : le monde VII s’ouvre après le niveau 27, le monde VIII après le 29, avec 52 succès et 44 cosmétiques', () => {
-    expect(ACHIEVEMENTS).toHaveLength(52);
-    expect(COSMETICS).toHaveLength(44);
+  it('roadmap : le monde VII s’ouvre après le niveau 27, le monde VIII après le 29, avec 58 succès et 46 cosmétiques', () => {
+    expect(ACHIEVEMENTS).toHaveLength(58);
+    expect(COSMETICS).toHaveLength(46);
     const save = defaultSave();
     expect(isLevelUnlocked(save, CAMPAIGN_LEVELS.findIndex((l) => l.id === 'l28'))).toBe(false);
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 6)) save.levels[l.id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7 };

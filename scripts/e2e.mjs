@@ -1,4 +1,4 @@
-// End-to-end verification of VELUM v2.1 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
+// End-to-end verification of VELUM v2.3 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/e2e.mjs
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -217,7 +217,7 @@ async function desktop(browser) {
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(400);
-  check('Personnalisation : 14 apparences', (await page.locator('.cos-card').count()) === 14);
+  check('Personnalisation : 15 apparences', (await page.locator('.cos-card').count()) === 15);
   check('Personnalisation : aperçu portrait dessiné', await page.evaluate(() => {
     const c = document.getElementById('portrait-canvas');
     return Boolean(c && c.width > 100 && c.height > 100);
@@ -230,7 +230,7 @@ async function desktop(browser) {
   // Succès.
   await page.locator('.nav-item[data-screen="achievements"]').click();
   await page.waitForSelector('.achievements-screen');
-  check('Succès : 52 cartes', (await page.locator('.ach-card').count()) === 52);
+  check('Succès : 58 cartes', (await page.locator('.ach-card').count()) === 58);
 
   // Statistiques.
   await page.locator('.nav-item[data-screen="stats"]').click();
@@ -312,9 +312,10 @@ async function desktop(browser) {
   // Récit : 10 fragments, ouverture du premier, lecture enregistrée.
   await page.locator('.nav-item[data-screen="story"]').click();
   await page.waitForSelector('.story-screen');
-  check('Récit : 10 fragments et 2 personnages secondaires', (await page.locator('.story-card').count()) === 10 && (await page.locator('.cast-card').count()) === 2);
+  check('Récit : 10 fragments + 13 cartes de Chronique et 2 personnages secondaires', (await page.locator('.story-card:not(.chron-card)').count()) === 10 && (await page.locator('.chron-card').count()) === 13 && (await page.locator('.cast-card').count()) === 2);
   const openStory = await page.locator('button.story-card').count();
-  check('Récit : fragments débloqués par la progression', openStory === 2, `${openStory} fragments ouverts (seuil + grue)`);
+  const openLegacy = (await page.locator('button.story-card[data-id="seuil"]').count()) === 1 && (await page.locator('button.story-card[data-id="grue"]').count()) === 1;
+  check('Récit : fragments débloqués par la progression', openStory >= 3 && openLegacy && (await page.locator('button.chron-card[data-id="chron_01"]').count()) === 1 && (await page.locator('.chron-card.locked').count()) >= 1, `${openStory} fragments ouverts (histoires + Chronique I)`);
   await page.locator('button.story-card').first().click();
   await page.waitForSelector('.story-panel');
   const storyBody = await page.locator('.story-panel .story-text').innerText();
@@ -390,7 +391,7 @@ async function mobile(browser) {
   await page.waitForSelector('.story-screen');
   await page.waitForTimeout(250);
   const overflowStory = await page.evaluate(() => document.querySelector('.ui-scroll')?.scrollWidth - window.innerWidth || 0);
-  check('Mobile : écran Récit sans débordement (10 fragments)', (await page.locator('.story-card').count()) === 10 && overflowStory <= 2, `débordement=${overflowStory}px`);
+  check('Mobile : écran Récit sans débordement (23 fragments)', (await page.locator('.story-card:not(.chron-card)').count()) === 10 && (await page.locator('.chron-card').count()) === 13 && overflowStory <= 2, `débordement=${overflowStory}px`);
   await page.screenshot({ path: path.join(OUT, 'mobile-story.png') });
   check('Mobile : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
@@ -513,7 +514,7 @@ async function showcase(browser) {
   // Récit : 10 fragments, ouverture du dernier (épilogue) débloqué par la sauvegarde complète.
   await page.locator('.nav-item[data-screen="story"]').click();
   await page.waitForSelector('.story-screen');
-  check('Récit : les 10 fragments sont ouverts sur une sauvegarde complète', (await page.locator('button.story-card').count()) === 10);
+  check('Récit : les 10 fragments et les 12 fragments de Chronique sont ouverts (épilogue encore scellé sans le 5e Gardien)', (await page.locator('button.story-card:not(.chron-card)').count()) === 10 && (await page.locator('button.chron-card').count()) === 12 && (await page.locator('.chron-card.final.locked').count()) === 1);
   check('Récit : 8 fragments déjà lus', (await page.locator('.story-card .done-badge').count()) === 8, `${await page.locator('.story-card .done-badge').count()} lus`);
   await page.locator('button.story-card[data-id="epilogue"]').click();
   await page.waitForSelector('.story-panel');
@@ -670,7 +671,7 @@ async function v21mer(browser) {
   const heroChips = await page.locator('.hero-chips').innerText();
   check('v2.2 Accueil : /37 niveaux et /111 fragments', /\/37 niveaux/.test(heroChips) && /\/111 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
   const homeText = await page.locator('.home-screen').innerText();
-  check('v2.2 Accueil : 43 pistes, 52 succès, 44 cosmétiques, 9 mondes annoncés', /43/.test(homeText) && /52/.test(homeText) && /44/.test(homeText) && /9\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 90));
+  check('v2.3 Accueil : 43 pistes, 58 succès, 46 cosmétiques, 9 mondes annoncés', /43/.test(homeText) && /58/.test(homeText) && /46/.test(homeText) && /9\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 90));
 
   // Options : bascule Mode Fantôme.
   await page.locator('.nav-item[data-screen="settings"]').click();
@@ -685,7 +686,7 @@ async function v21mer(browser) {
   await page.waitForTimeout(250);
   check('v2.1 Options : la bascule rallume le Mode Fantôme', (await page.evaluate(() => window.__velum.save.settings.ghost)) === true);
   const setText = await page.locator('.settings-screen').innerText();
-  check('v2.2 Options : version 2.2.0 et 37 niveaux / 29 miroirs / 43 pistes', /2\.2\.0/.test(setText) && /37/.test(setText) && /29/.test(setText) && /43/.test(setText));
+  check('v2.3 Options : version 2.3.0 et 37 niveaux / 29 miroirs / 43 pistes', /2\.3\.0/.test(setText) && /37/.test(setText) && /29/.test(setText) && /43/.test(setText));
 
   // Campagne : le monde VIII existe avec ses 4 niveaux (2 Hard + 2 Master).
   await page.locator('.nav-item[data-screen="campaign"]').click();
@@ -1109,6 +1110,326 @@ async function v22monde(browser) {
   await context.close();
 }
 
+
+// ─────────────────────────────────────────────────── v2.3 : Duo, Épreuve, Musée, Chronique
+async function v23duo(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await page.evaluate(() => window.__velum.go('modes'));
+  await page.waitForSelector('.modes-screen');
+  await page.locator('.seg-tab[data-tab="duo"]').click();
+  await page.waitForSelector('.duo-setup');
+  const setupText = await page.locator('.modes-screen').innerText();
+  check('v2.3 Duo : onglet dédié, règles claires et 37 niveaux au choix', /ZQSD/.test(setupText) && /[Ff]lèches/.test(setupText) && /Sauvetage/i.test(setupText) && /vies communes/i.test(setupText) && /Sauvetages/i.test(setupText) && (await page.locator('.duo-pick').count()) === 37, `niveaux=${await page.locator('.duo-pick').count()}`);
+  await page.locator('.duo-pick[data-id="l02"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-action="start-duo"]').first().click();
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.waitForTimeout(500);
+  const d0 = await page.evaluate(() => {
+    const a = window.__velum;
+    const d = a.session.duo;
+    return { screen: a.screen, mode: a.session.mode, split: d.split, lives: d.lives, a: d.a.player.x, b: d.b.player.x, stats: a.renderer.getStats(), hud: document.querySelector('.hud')?.innerText ?? '', eyebrow: a.session.eyebrow };
+  });
+  check('v2.3 Duo : écran partagé horizontal, 2 Lumens, 3 vies communes, compteur de sauvetages', d0.mode === 'duo' && d0.split === true && d0.lives === 3 && /Duo local · Écran partagé/i.test(d0.eyebrow) && /Sauvetages : 0/.test(d0.hud) && /Écran partagé/.test(d0.hud), `lives=${d0.lives} · ${d0.eyebrow}`);
+  check('v2.3 Duo : budget 3D du split respecté (≤ 40 draw calls, ≤ 90 000 tris, 3 lumières)', d0.stats.drawCalls > 0 && d0.stats.drawCalls <= 40 && d0.stats.triangles <= 90000 && d0.stats.lights === 3, `${d0.stats.drawCalls} calls, ${d0.stats.triangles} tris`);
+  await page.keyboard.down('KeyD');
+  await page.keyboard.down('ArrowRight');
+  await page.waitForTimeout(900);
+  await page.keyboard.up('KeyD');
+  await page.keyboard.up('ArrowRight');
+  await page.waitForTimeout(500);
+  const d1 = await page.evaluate(() => { const d = window.__velum.session.duo; return { a: d.a.player.x, b: d.b.player.x }; });
+  check('v2.3 Duo clavier : D déplace le joueur 1 et Flèche droite le joueur 2', d1.a > d0.a + 2 && d1.b > d0.b + 2, `P1 ${d0.a.toFixed(0)}→${d1.a.toFixed(0)} · P2 ${d0.b.toFixed(0)}→${d1.b.toFixed(0)}`);
+  await page.waitForTimeout(500);
+  await page.keyboard.down('KeyA');
+  await page.waitForTimeout(1000);
+  await page.keyboard.up('KeyA');
+  const d2 = await page.evaluate(() => { const d = window.__velum.session.duo; return { a: d.a.player.x, b: d.b.player.x }; });
+  check('v2.3 Duo clavier : Q ne déplace que le joueur 1', d2.a < d1.a - 1 && Math.abs(d2.b - d1.b) < 6, `P1 ${d1.a.toFixed(0)}→${d2.a.toFixed(0)} · P2 ${d1.b.toFixed(0)}→${d2.b.toFixed(0)}`);
+  await page.keyboard.down('KeyW');
+  const jump1 = await page.waitForFunction(() => { const d = window.__velum.session?.duo; return d && (!d.a.player.grounded || d.a.player.vy < -20); }, null, { timeout: 4000 }).then(() => true).catch(() => false);
+  await page.keyboard.up('KeyW');
+  check('v2.3 Duo clavier : Z (KeyW) fait sauter le joueur 1', jump1);
+  await page.waitForTimeout(700);
+  await page.keyboard.down('ArrowUp');
+  const jump2 = await page.waitForFunction(() => { const d = window.__velum.session?.duo; return d && (!d.b.player.grounded || d.b.player.vy < -20); }, null, { timeout: 4000 }).then(() => true).catch(() => false);
+  await page.keyboard.up('ArrowUp');
+  check('v2.3 Duo clavier : Flèche haut fait sauter le joueur 2', jump2);
+  await page.waitForTimeout(700);
+  await page.keyboard.down('Space');
+  const dash1 = await page.waitForFunction(() => { const d = window.__velum.session?.duo; return d && d.a.player.dashTimer > 0; }, null, { timeout: 4000 }).then(() => true).catch(() => false);
+  await page.keyboard.up('Space');
+  check('v2.3 Duo clavier : Espace déclenche l’élan du joueur 1', dash1);
+  await page.waitForTimeout(500);
+  await page.keyboard.down('Enter');
+  const dash2 = await page.waitForFunction(() => { const d = window.__velum.session?.duo; return d && d.b.player.dashTimer > 0; }, null, { timeout: 4000 }).then(() => true).catch(() => false);
+  await page.keyboard.up('Enter');
+  check('v2.3 Duo clavier : Entrée déclenche l’élan du joueur 2', dash2);
+  await page.screenshot({ path: path.join(OUT, 'desktop-v23-duo.png') });
+  await page.evaluate(() => {
+    const d = window.__velum.session.duo;
+    d.a.player.x = 420; d.a.player.y = 300; d.a.player.grounded = false; d.a.player.vy = -40; d.a.dead = true;
+    d.b.player.x = 420; d.b.player.y = 300; d.b.player.grounded = false; d.b.player.vy = -320;
+  });
+  const rescued = await page.waitForFunction(() => { const d = window.__velum.session?.duo; return d && d.rescues >= 1; }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+  await page.waitForTimeout(250);
+  const r1 = await page.evaluate(() => { const d = window.__velum.session.duo; return { rescues: d.rescues, lives: d.lives, aDead: d.a.dead, hud: document.querySelector('.hud')?.innerText ?? '' }; });
+  check('v2.3 Duo : sauvetage en l’air (P2 touche P1), compteur +1 et vies intactes', rescued && r1.rescues === 1 && r1.lives === 3 && r1.aDead === false && /Sauvetages : 1/.test(r1.hud), `sauvetages=${r1.rescues} vies=${r1.lives}`);
+  for (let i = 0; i < 3; i++) {
+    const target = 2 - i;
+    await page.evaluate(() => {
+      const d = window.__velum.session?.duo;
+      if (!d) return;
+      d.a.player.x = 600; d.a.player.y = 300; d.a.player.grounded = false; d.a.player.vy = -40; d.a.dead = true;
+      d.b.player.x = 120; d.b.player.y = 518; d.b.player.grounded = true; d.b.player.vy = 0;
+    });
+    if (target > 0) await page.waitForFunction((n) => { const d = window.__velum.session?.duo; return d && d.lives === n; }, target, { timeout: 6000 }).catch(() => {});
+    else await page.waitForFunction(() => { const s = window.__velum.session; return !s || s.ending === 'lost'; }, null, { timeout: 6000 }).catch(() => {});
+    await page.waitForTimeout(120);
+  }
+  await page.waitForSelector('.result-screen', { timeout: 15000 });
+  const dRes = await page.evaluate(() => ({ text: document.querySelector('.result-screen')?.innerText ?? '', lives: window.__velum.session?.duo?.lives ?? 0, ending: window.__velum.session?.ending ?? '' }));
+  check('v2.3 Duo : 3 chutes non rattrapées vident les vies communes et arrêtent le duo', /Le duo s’arrête/.test(dRes.text) && /VIES COMMUNES/.test(dRes.text) && /0\/3/.test(dRes.text) && /SAUVETAGES/.test(dRes.text) && /CHUTES/.test(dRes.text), dRes.ending);
+  check('v2.3 Duo : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+
+  const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page2 = await ctx2.newPage();
+  const errors2 = [];
+  trackErrors(page2, errors2);
+  await page2.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page2.waitForSelector('.home-screen', { timeout: 15000 });
+  await page2.locator('[data-action="nav"][data-screen="modes"]').first().click();
+  await page2.waitForSelector('.modes-screen');
+  await page2.locator('.seg-tab[data-tab="duo"]').click();
+  await page2.waitForSelector('.duo-setup');
+  const sameScreenBtn = page2.locator('.duo-toggle [data-action="duo-mode"]').filter({ hasText: /même écran|Même écran|ensemble/i }).first();
+  if (await sameScreenBtn.count()) await sameScreenBtn.click();
+  const splitWanted = (await sameScreenBtn.count()) ? false : true;
+  await page2.locator('[data-action="start-duo"]').first().click();
+  await page2.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page2.waitForTimeout(600);
+  await page2.waitForFunction(() => { const a = window.__velum; const d = a.session?.duo; return d && !d.split && a.renderer.lumen2 && a.renderer.lumen2.visible; }, null, { timeout: 8000 }).catch(() => {});
+  const coop0 = await page2.evaluate(() => {
+    const a = window.__velum;
+    const d = a.session.duo;
+    return { split: d.split, stats: a.renderer.getStats(), eyebrow: a.session.eyebrow, l2: Boolean(a.renderer.lumen2 && a.renderer.lumen2.visible), hud: document.querySelector('.hud')?.innerText ?? '' };
+  });
+  check('v2.3 Duo : mode même écran (co-op) avec deux Lumens dans la même scène', coop0.split === splitWanted && coop0.l2 === true && /Même écran|même écran|Ensemble/i.test(coop0.eyebrow + coop0.hud), `${coop0.eyebrow}`);
+  check('v2.3 Duo co-op : budget 3D respecté', coop0.stats.drawCalls > 0 && coop0.stats.drawCalls <= 40 && coop0.stats.triangles <= 90000 && coop0.stats.lights === 3, `${coop0.stats.drawCalls} calls, ${coop0.stats.triangles} tris`);
+  await page2.evaluate(() => {
+    const d = window.__velum.session.duo;
+    for (const r of [d.a, d.b]) {
+      r.player.x = r.level.finishX - 60;
+      r.player.y = r.level.groundY - r.player.h;
+      r.player.grounded = true;
+    }
+  });
+  await page2.keyboard.down('KeyD');
+  await page2.keyboard.down('ArrowRight');
+  await page2.waitForSelector('.result-screen', { timeout: 20000 });
+  await page2.keyboard.up('KeyD');
+  await page2.keyboard.up('ArrowRight');
+  const coopRes = await page2.evaluate(() => ({
+    text: document.querySelector('.result-screen')?.innerText ?? '',
+    runs: window.__velum.save.stats.duoRuns,
+    cos: window.__velum.save.cosmeticsUnlocked.includes('duo'),
+    ach: Boolean(window.__velum.save.achievements.duo_ecran),
+  }));
+  check('v2.3 Duo : niveau terminé à deux → écran « Duo terminé », run compté, Aile de Duo et succès', /Duo terminé/.test(coopRes.text) && coopRes.runs === 1 && coopRes.cos && coopRes.ach, `runs=${coopRes.runs} aile=${coopRes.cos}`);
+  await page2.screenshot({ path: path.join(OUT, 'desktop-v23-duo-result.png') });
+  check('v2.3 Duo co-op : aucune erreur console/page', errors2.length === 0, errors2.slice(0, 3).join(' | '));
+  await ctx2.close();
+}
+
+async function holdTwoPads(page, selA, selB, ms) {
+  return page.evaluate(({ selA, selB, ms }) => new Promise((resolve) => {
+    const a = document.querySelector(selA);
+    const b = document.querySelector(selB);
+    if (!a || !b) return resolve(false);
+    const mk = (type, id) => new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 51, bubbles: true, cancelable: true });
+    a.dispatchEvent(mk('pointerdown', 51));
+    b.dispatchEvent(mk('pointerdown', 52));
+    setTimeout(() => {
+      const upA = mk('pointerup', 51);
+      const upB = mk('pointerup', 52);
+      a.dispatchEvent(upA); document.dispatchEvent(upA);
+      b.dispatchEvent(upB); document.dispatchEvent(upB);
+      resolve(true);
+    }, ms);
+  }), { selA, selB, ms });
+}
+
+async function v23touch(browser) {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await page.evaluate(() => window.__velum.startSpec({ mode: 'duo', levelId: 'l01', split: true }));
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.waitForTimeout(500);
+  const pads = await page.evaluate(() => {
+    const wrap = document.querySelector('.duo-pads');
+    const cs = wrap ? getComputedStyle(wrap) : null;
+    const p1 = document.querySelector('.duo-pad.p1');
+    const p2 = document.querySelector('.duo-pad.p2');
+    const r1 = p1?.getBoundingClientRect();
+    const r2 = p2?.getBoundingClientRect();
+    return { display: cs?.display ?? 'none', n1: document.querySelectorAll('.duo-pad.p1 [data-touch]').length, n2: document.querySelectorAll('.duo-pad.p2 [data-touch]').length, r1: r1 ? [r1.x, r1.y, r1.width, r1.height] : null, r2: r2 ? [r2.x, r2.y, r2.width, r2.height] : null, vw: innerWidth };
+  });
+  check('v2.3 Duo tablette : deux zones tactiles distinctes (P1 à gauche, P2 à droite), 4 boutons chacune', pads.display !== 'none' && pads.n1 === 4 && pads.n2 === 4 && pads.r1 && pads.r2 && pads.r1[0] < pads.r2[0] && pads.r1[0] >= 0 && pads.r2[0] + pads.r2[2] <= pads.vw + 1, `display=${pads.display} p1=${pads.n1} p2=${pads.n2}`);
+  const t0 = await page.evaluate(() => { const d = window.__velum.session.duo; return { a: d.a.player.x, b: d.b.player.x }; });
+  await holdTwoPads(page, '[data-touch="d1-right"]', '[data-touch="d2-right"]', 900);
+  await page.waitForTimeout(150);
+  const t1 = await page.evaluate(() => { const d = window.__velum.session.duo; return { a: d.a.player.x, b: d.b.player.x }; });
+  check('v2.3 Duo au doigt : les deux joueurs avancent en même temps sur leurs zones tactiles', t1.a > t0.a + 2 && t1.b > t0.b + 2, `P1 ${t0.a.toFixed(0)}→${t1.a.toFixed(0)} · P2 ${t0.b.toFixed(0)}→${t1.b.toFixed(0)}`);
+  await page.screenshot({ path: path.join(OUT, 'mobile-v23-duo.png') });
+  check('v2.3 Duo tactile : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+async function v23epreuve(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await page.locator('[data-action="nav"][data-screen="modes"]').first().click();
+  await page.waitForSelector('.modes-screen');
+  await page.locator('.seg-tab[data-tab="epreuve"]').click();
+  await page.waitForSelector('.epreuve-panel');
+  const panel = await page.locator('.epreuve-panel').innerText();
+  check('v2.3 Épreuve : onglet dédié (arène sans fin, paliers, multiplicateur, top 20)', /sans fin/i.test(panel) && /palier/i.test(panel) && /multiplicateur/i.test(panel) && /20/.test(panel) && (await page.locator('[data-action="start-mode"][data-mode="epreuve"]').count()) === 1);
+  await page.locator('[data-action="start-mode"][data-mode="epreuve"]').click();
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.waitForTimeout(500);
+  const e0 = await page.evaluate(() => ({ mode: window.__velum.session.mode, bpm: window.__velum.session.level.bpm, kind: window.__velum.session.level.generated?.kind, hud: document.querySelector('.hud')?.innerText ?? '', stats: window.__velum.renderer.getStats() }));
+  check('v2.3 Épreuve : arène sans fin calée sur le tempo (138 BPM), HUD vague et multiplicateur', e0.mode === 'epreuve' && e0.bpm === 138 && e0.kind === 'epreuve' && /Vague 1/.test(e0.hud) && /×1/.test(e0.hud), `${e0.bpm} BPM · ${e0.hud.replace(/\s+/g, ' ').slice(0, 40)}`);
+  check('v2.3 Épreuve : budget 3D respecté', e0.stats.drawCalls > 0 && e0.stats.drawCalls <= 40 && e0.stats.triangles <= 90000 && e0.stats.lights === 3, `${e0.stats.drawCalls} calls, ${e0.stats.triangles} tris`);
+  await page.evaluate(() => { const st = window.__velum.session.state; st.player.x = st.level.startX + 5 * 8 * st.level.beatPx + 24; st.player.y = st.level.groundY; });
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('KeyD');
+  const e1 = await page.evaluate(() => ({ hud: document.querySelector('.hud')?.innerText ?? '', stats: window.__velum.renderer.getStats(), score: window.__velum.session.state.score }));
+  check('v2.3 Épreuve : palier II et multiplicateur ×1,25 atteints en rythme', /Vague [6-8]/.test(e1.hud) && /×1\.25|×1\.5|×1\.8|×2\.2/.test(e1.hud), e1.hud.replace(/\s+/g, ' ').slice(0, 60));
+  await page.screenshot({ path: path.join(OUT, 'desktop-v23-epreuve.png') });
+  await page.evaluate(() => { const st = window.__velum.session.state; st.dead = true; st.lives = 0; st.deathCause = 'Chute'; });
+  await page.waitForSelector('.result-screen', { timeout: 15000 });
+  const er = await page.evaluate(() => ({ text: document.querySelector('.result-screen')?.innerText ?? '', scores: window.__velum.save.epreuve.scores, stats: { runs: window.__velum.save.stats.epreuveRuns, wave: window.__velum.save.stats.epreuveBestWave, score: window.__velum.save.stats.epreuveBestScore } }));
+  check('v2.3 Épreuve : mort définitive, vague atteinte et score inscrits au classement local', /L['’]Épreuve s['’]achève/.test(er.text) && /VAGUE ATTEINTE/.test(er.text) && /MULTIPLICATEUR/.test(er.text) && /CLASSEMENT LOCAL/.test(er.text) && er.scores.length === 1 && er.scores[0].wave >= 5 && er.scores[0].score > 0 && er.stats.runs === 1, `vague=${er.scores[0]?.wave} score=${er.scores[0]?.score}`);
+  await page.evaluate(() => document.querySelector('[data-action="result-next"]')?.click());
+  await page.waitForSelector('.epreuve-board', { timeout: 8000 });
+  const board = await page.locator('.epreuve-board').innerText();
+  check('v2.3 Épreuve : top 20 local affiché avec la vague atteinte', (await page.locator('.epreuve-row').count()) === 1 && /#1/.test(board) && /Vague/.test(board) && /1\/20/.test(board), board.replace(/\s+/g, ' ').slice(0, 80));
+  await page.screenshot({ path: path.join(OUT, 'desktop-v23-epreuve-board.png') });
+  check('v2.3 Épreuve : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+async function v23museum(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  const t0 = Date.now();
+  await page.locator('[data-action="nav"][data-screen="museum"]').first().click();
+  await page.waitForSelector('.museum-card', { timeout: 8000 });
+  const openMs = Date.now() - t0;
+  const m0 = await page.evaluate(() => ({ visits: window.__velum.save.stats.museumVisits, cards: document.querySelectorAll('.museum-card').length, tabs: [...document.querySelectorAll('.museum-tabs .seg-tab')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()), stats: window.__velum.renderer.getStats(), text: document.querySelector('.museum-screen')?.innerText ?? '' }));
+  check('v2.3 Musée : salle dédiée dans les menus, visite comptée, 46 cosmétiques exposés', m0.visits === 1 && m0.cards === 46 && /Cosmétiques 46/.test(m0.tabs.join('|')) && /Carnet de concepts 14/.test(m0.tabs.join('|')) && /Musiques 43/.test(m0.tabs.join('|')) && /Succès 58/.test(m0.tabs.join('|')), `visite=${m0.visits} cartes=${m0.cards}`);
+  check('v2.3 Musée : ouverture rapide (< 2 s) et budget 3D respecté', openMs < 2000 && m0.stats.drawCalls > 0 && m0.stats.drawCalls <= 40 && m0.stats.triangles <= 90000 && m0.stats.lights === 3, `${openMs} ms · ${m0.stats.drawCalls} calls, ${m0.stats.triangles} tris`);
+  check('v2.3 Musée : chaque cosmétique a sa description ; Aile de Duo et Traînée de Musée présentes', /Aile de Duo/.test(m0.text) && /Traînée de Musée/.test(m0.text) && /Toujours disponible|Terminer/.test(m0.text));
+  await page.locator('.museum-tabs [data-tab="concepts"]').click();
+  await page.waitForSelector('.concept-card');
+  const c0 = await page.evaluate(() => ({ cards: document.querySelectorAll('.concept-card').length, svgs: document.querySelectorAll('.concept-card svg').length, text: document.querySelector('.museum-body')?.innerText ?? '' }));
+  check('v2.3 Musée : carnet de concepts — 9 mondes et 5 Gardiens avec illustrations vectorielles', c0.cards === 14 && c0.svgs === 14 && /Aubes/.test(c0.text) && /Métronome/.test(c0.text) && /Cantatrice/.test(c0.text) && /Horloger Noir/.test(c0.text) && /Baleine/.test(c0.text) && /Régisseur Inversé/.test(c0.text));
+  await page.screenshot({ path: path.join(OUT, 'desktop-v23-musee-concepts.png') });
+  await page.locator('.museum-tabs [data-tab="tracks"]').click();
+  await page.waitForSelector('.track-row');
+  const tr0 = await page.evaluate(() => ({ rows: document.querySelectorAll('.track-row').length, text: document.querySelector('.track-list')?.innerText ?? '' }));
+  check('v2.3 Musée : 43 musiques avec nom et monde d’origine', tr0.rows === 43 && /Horloge Inverse/.test(tr0.text) && /Gardien/.test(tr0.text) && /Vestibule/.test(tr0.text), `pistes=${tr0.rows}`);
+  await page.locator('.track-row [data-action="museum-play"]').first().click();
+  await page.waitForTimeout(350);
+  const playing = await page.evaluate(() => ({ track: window.__velum.museumTrack, playingRows: document.querySelectorAll('.track-row.playing').length, stop: document.querySelectorAll('.track-row [data-action="museum-stop"]').length }));
+  check('v2.3 Musée : une musique s’écoute depuis le Musée (lecture puis arrêt)', Boolean(playing.track) && playing.playingRows === 1 && playing.stop === 1, `piste=${playing.track}`);
+  await page.locator('.track-row [data-action="museum-stop"]').first().click();
+  await page.waitForTimeout(200);
+  const stopped = await page.evaluate(() => window.__velum.museumTrack);
+  check('v2.3 Musée : le bouton Arrêter coupe la musique du Musée', !stopped);
+  await page.locator('.museum-tabs [data-tab="achievements"]').click();
+  await page.waitForSelector('.museum-ach-row');
+  const a0 = await page.evaluate(() => ({ rows: document.querySelectorAll('.museum-ach-row').length, text: document.querySelector('.museum-ach-list')?.innerText ?? '' }));
+  check('v2.3 Musée : 58 succès consultables, dont les 6 nouveaux', a0.rows === 58 && /Duo/.test(a0.text) && /Sauveur|sauvetage/i.test(a0.text) && /Épreuve/i.test(a0.text) && /Visiteur|Musée/i.test(a0.text) && /Cinq aiguilles|cinq Gardiens/i.test(a0.text), `succès=${a0.rows}`);
+  await page.screenshot({ path: path.join(OUT, 'desktop-v23-musee.png') });
+  check('v2.3 Musée : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+async function v23story(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await page.locator('[data-action="nav"][data-screen="story"]').first().click();
+  await page.waitForSelector('.story-screen');
+  const s0 = await page.evaluate(() => ({ cards: document.querySelectorAll('.chron-card').length, locked: document.querySelectorAll('.chron-card.locked').length, text: document.querySelector('.chron-head')?.innerText ?? '' }));
+  check('v2.3 Chronique : 12 fragments + épilogue final, verrouillés au départ (1er offert)', s0.cards === 13 && s0.locked === 12, `cartes=${s0.cards} verrouillées=${s0.locked}`);
+  await page.locator('.chron-card:not(.locked)').first().click();
+  await page.waitForSelector('.story-panel', { timeout: 5000 });
+  const fr = await page.locator('.story-panel').innerText();
+  check('v2.3 Chronique FR : le récit de Lumen s’ouvre (La Fenêtre de l’Atelier)', /La Fenêtre de l[’']Atelier/.test(fr) && /Chronique · I/i.test(fr) && /NARRATEUR/i.test(fr));
+  await page.evaluate(() => document.querySelector('[data-action="reset-cancel"]')?.click());
+  await page.waitForTimeout(250);
+  await page.locator('[data-action="story-lang"][data-lang="en"]').click();
+  await page.waitForTimeout(250);
+  const enHead = await page.locator('.chron-head').innerText();
+  const enCards = await page.locator('.story-grid.chron-grid').innerText();
+  check('v2.3 Chronique EN : en-tête et fragments traduits en anglais', /CHRONICLE OF LUMEN/i.test(enHead) && /why he runs/i.test(enHead) && /The Workshop Window|Chronicle/i.test(enCards));
+  await page.locator('.chron-card:not(.locked)').first().click();
+  await page.waitForSelector('.story-panel', { timeout: 5000 });
+  const en = await page.locator('.story-panel').innerText();
+  check('v2.3 Chronique EN : le premier fragment se lit en anglais', /The Workshop Window/.test(en) && /NARRATOR/.test(en));
+  await page.evaluate(() => document.querySelector('[data-action="reset-cancel"]')?.click());
+  await page.waitForTimeout(250);
+  await page.evaluate(() => {
+    const s = window.__velum.save;
+    for (let i = 1; i <= 37; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
+    for (const b of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5']) s.bosses[b] = { defeated: true, bestTime: 60, completions: 1, deaths: 0, bestAccuracy: 95 };
+    window.__velum.storyLang = 'fr';
+    window.__velum.go('story');
+  });
+  await page.waitForSelector('.story-grid.chron-grid');
+  const sAll = await page.evaluate(() => ({ cards: document.querySelectorAll('.chron-card').length, locked: document.querySelectorAll('.chron-card.locked').length, final: document.querySelectorAll('.chron-card.final').length, text: document.querySelector('.chron-grid')?.innerText ?? '' }));
+  check('v2.3 Chronique : 111 étoiles débloquent les 12 fragments ; 5 Gardiens ouvrent l’épilogue final', sAll.locked === 0 && sAll.final === 1 && /Épilogue final/i.test(sAll.text) && /La Cinquième Aiguille/.test(sAll.text), `verrouillées=${sAll.locked}`);
+  await page.locator('.chron-card.final').click();
+  await page.waitForSelector('.story-panel', { timeout: 5000 });
+  const fin = await page.locator('.story-panel').innerText();
+  check('v2.3 Épilogue : texte final FR (les cinq Gardiens et la Cinquième Aiguille)', /La Cinquième Aiguille/.test(fin) && /cinq Gardiens/i.test(fin));
+  await page.screenshot({ path: path.join(OUT, 'desktop-v23-epilogue.png') });
+  await page.evaluate(() => document.querySelector('[data-action="reset-cancel"]')?.click());
+  await page.waitForTimeout(200);
+  await page.locator('[data-action="story-lang"][data-lang="en"]').click();
+  await page.waitForTimeout(250);
+  await page.locator('.chron-card.final').click();
+  await page.waitForSelector('.story-panel', { timeout: 5000 });
+  const finEn = await page.locator('.story-panel').innerText();
+  check('v2.3 Épilogue : texte final EN (The Fifth Hand)', /The Fifth Hand/.test(finEn) && /Guardians/i.test(finEn));
+  check('v2.3 Chronique/Épilogue : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
 // SwiftShader gives headless Chromium a real WebGL2 context for the 3D renderer.
 const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] };
 if (process.env.PW_CHANNEL) launchOptions.channel = process.env.PW_CHANNEL;
@@ -1125,6 +1446,11 @@ try {
   await v22atelier(browser);
   await v22touch(browser);
   await v22monde(browser);
+  await v23duo(browser);
+  await v23touch(browser);
+  await v23epreuve(browser);
+  await v23museum(browser);
+  await v23story(browser);
 } catch (err) {
   failed++;
   results.push(`  FAIL exception: ${err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : err}`);

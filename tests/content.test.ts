@@ -144,8 +144,8 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     const cats = Object.keys(CATEGORY_LABEL) as CosmeticCategory[];
     expect(cats).toHaveLength(5);
     for (const c of cats) expect(COSMETICS.filter((x) => x.category === c).length, c).toBeGreaterThanOrEqual(4);
-    expect(ACHIEVEMENTS.length).toBe(52);
-    expect(COSMETICS.length).toBe(44);
+    expect(ACHIEVEMENTS.length).toBe(58);
+    expect(COSMETICS.length).toBe(46);
     expect(CHALLENGES.length).toBe(8);
   });
 });

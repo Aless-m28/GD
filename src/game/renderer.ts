@@ -38,6 +38,7 @@ const SKIN_COLORS: Record<string, [string, string, string]> = {
   ondine: ['#f0ffff', '#4fe0ff', '#ffe08a'],
   spectre: ['#e8f6ff', '#8fb8ff', '#ffffff'],
   engrenage: ['#fff1d6', '#d98b4a', '#b46ad6'],
+  duo: ['#fff3dc', '#ffcf7a', '#7ad7ff'],
 };
 const TRAIL_COLORS: Record<string, [string, string]> = {
   comete: ['#ffd9a0', '#ff8a6b'],
@@ -49,6 +50,7 @@ const TRAIL_COLORS: Record<string, [string, string]> = {
   ruban: ['#ffd36a', '#ff8fa3'],
   eau: ['#bff4ff', '#2aa8e0'],
   temps: ['#d6b8ff', '#ffb46a'],
+  musee: ['#f4f0ff', '#c9b8ff'],
 };
 const PALETTE_COLORS: Record<string, [string, string, string]> = {
   aube: ['#ffbe78', '#ff7e8f', '#ffe8bd'],

@@ -80,7 +80,7 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   echo: 'Écho',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve';
 
 export interface TempSpec {
   period: number;
@@ -304,7 +304,7 @@ export interface Level {
   shards: Shard[];
   checkpoint: { x: number; feetY: number } | null;
   cues: BotCue[];
-  generated?: { kind: 'endless' | 'daily'; seed: number };
+  generated?: { kind: 'endless' | 'daily' | 'epreuve'; seed: number };
   /** World VI mechanics (absent on older levels so their shape stays stable). */
   inkWalls?: InkWall[];
   diapasons?: EchoDiapason[];

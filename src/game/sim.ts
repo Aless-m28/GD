@@ -365,6 +365,12 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   state.echoY = feetY - PLAYER_H;
 }
 
+/** v2.3 Duo: revive a fallen runner at an exact spot (partner rescue or shared-life respawn). */
+export function reviveAt(state: RunState, x: number, feetY: number, phase: Phase): void {
+  respawnAt(state, x, feetY, phase);
+  state.deathTimer = 0;
+}
+
 /** Respawn after a death. Returns false when the run is over (no lives left). */
 export function respawnRun(state: RunState): boolean {
   if (!state.dead) return false;

@@ -209,12 +209,29 @@ export class Renderer3D {
   private wingL = new THREE.Group();
   private wingR = new THREE.Group();
   private halo: THREE.Mesh;
+  private lumenAura: THREE.Mesh | null = null;
+  private duoSplitRender = false;
   private lumenSprite: THREE.Sprite;
   private bodyMat: THREE.MeshStandardMaterial;
   private innerMat: THREE.MeshBasicMaterial;
   private glowMat: THREE.MeshBasicMaterial;
   private haloMat: THREE.MeshBasicMaterial;
   private spriteMat: THREE.SpriteMaterial;
+  // v2.3 Duo: second Lumen (cloned model, own materials) and duo rendering state
+  private lumen2: THREE.Group | null = null;
+  private lumen2BodyMat: THREE.MeshStandardMaterial | null = null;
+  private lumen2InnerMat: THREE.MeshBasicMaterial | null = null;
+  private lumen2HaloMat: THREE.MeshBasicMaterial | null = null;
+  private lumen2GlowMat: THREE.MeshBasicMaterial | null = null;
+  private lumen2SpriteMat: THREE.SpriteMaterial | null = null;
+  private lumen2Sprite: THREE.Sprite | null = null;
+  private trailMesh: THREE.Mesh | null = null;
+  private particlePoints: THREE.Points | null = null;
+  private duoLight = false;
+  private duoActive = false;
+  private inDuoRender = false;
+  private duoSplitAspect: number | null = null;
+  private duoStats: { drawCalls: number; triangles: number } | null = null;
 
   // Trail ribbon
   private trailPts: { x: number; y: number; z: number }[] = [];
@@ -355,9 +372,33 @@ export class Renderer3D {
     const auraGeo = new THREE.SphereGeometry(0.62, 16, 12);
     const aura = new THREE.Mesh(auraGeo, this.glowMat);
     this.lumen.add(aura);
+    this.lumenAura = aura;
     this.lumenSprite = new THREE.Sprite(this.spriteMat);
     this.lumenSprite.scale.set(2.0, 2.0, 1);
     this.lumen.add(this.lumenSprite);
+
+    // v2.3 Duo: clone the Lumen model for player 2 and give it its own glowing materials.
+    const matClones = new Map<THREE.Material, THREE.Material>();
+    this.lumen.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(m)) m.forEach((x) => { if (!matClones.has(x)) matClones.set(x, x.clone()); });
+      else if (m && !matClones.has(m)) matClones.set(m, m.clone());
+    });
+    const l2 = this.lumen.clone(true);
+    l2.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.castShadow) mesh.castShadow = false;
+      const m = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(m)) mesh.material = m.map((x) => matClones.get(x) ?? x);
+      else if (m) mesh.material = matClones.get(m) ?? m;
+      if ((o as THREE.Sprite).isSprite) this.lumen2Sprite = o as THREE.Sprite;
+    });
+    this.lumen2 = l2;
+    this.lumen2BodyMat = matClones.get(this.bodyMat) as THREE.MeshStandardMaterial;
+    this.lumen2InnerMat = matClones.get(this.innerMat) as THREE.MeshBasicMaterial;
+    this.lumen2HaloMat = matClones.get(this.haloMat) as THREE.MeshBasicMaterial;
+    this.lumen2GlowMat = matClones.get(this.glowMat) as THREE.MeshBasicMaterial;
+    this.lumen2SpriteMat = matClones.get(this.spriteMat) as THREE.SpriteMaterial;
 
     // ── Trail ribbon
     this.trailPos = new Float32Array(this.trailMax * 2 * 3);
@@ -381,6 +422,7 @@ export class Renderer3D {
     });
     const trailMesh = new THREE.Mesh(this.trailGeo, trailMat);
     trailMesh.frustumCulled = false;
+    this.trailMesh = trailMesh;
     this.scene.add(trailMesh);
 
     // ── Particles
@@ -392,10 +434,15 @@ export class Renderer3D {
     const pMat = new THREE.PointsMaterial({ size: 0.22, vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
     const points = new THREE.Points(this.pGeo, pMat);
     points.frustumCulled = false;
+    this.particlePoints = points;
     this.scene.add(points);
 
     this.scene.add(this.lumen);
     this.lumen.visible = false;
+    if (this.lumen2) {
+      this.scene.add(this.lumen2);
+      this.lumen2.visible = false;
+    }
     this.scene.add(this.hemi, this.sun, this.sun.target, this.playerLight);
 
     if (this.renderer) {
@@ -467,6 +514,16 @@ export class Renderer3D {
     this.applyQuality(this.autoQuality());
   }
 
+  /** v2.3 Duo: lighter decor (no stars, fewer edges, lighter ornamentation) so two views fit the 3D budget. */
+  setDuoLight(v: boolean): void {
+    if (this.duoLight === v) return;
+    this.duoLight = v;
+    this.duoActive = false;
+    this.duoStats = null;
+    if (this.fallback) return;
+    if (this.gameScene) this.clearGame();
+  }
+
   resize(): void {
     if (this.fallback) {
       this.fallback.resize();
@@ -476,7 +533,7 @@ export class Renderer3D {
     const h = Math.max(240, window.innerHeight || 680);
     if (this.cssW === w && this.cssH === h && this.canvas.clientWidth === w) {
       // Still make sure the aspect matches.
-      this.camera.aspect = w / h;
+      this.camera.aspect = this.duoSplitAspect ?? w / h;
       this.camera.updateProjectionMatrix();
       return;
     }
@@ -485,7 +542,7 @@ export class Renderer3D {
     if (this.renderer) {
       this.renderer.setSize(w, h, false);
     }
-    this.camera.aspect = w / h;
+    this.camera.aspect = this.duoSplitAspect ?? w / h;
     this.camera.updateProjectionMatrix();
   }
 
@@ -503,11 +560,12 @@ export class Renderer3D {
     const r = this.renderer!;
     const info = r.info;
     const pr = r.getPixelRatio();
+    const duo = this.duoActive && this.duoStats ? this.duoStats : null;
     return {
       engine: 'three',
       quality: this.quality,
-      drawCalls: info.render.calls,
-      triangles: info.render.triangles,
+      drawCalls: duo ? duo.drawCalls : info.render.calls,
+      triangles: duo ? duo.triangles : info.render.triangles,
       lights: 3,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
@@ -692,7 +750,7 @@ export class Renderer3D {
     this.hemi.intensity = 0.85;
     this.sun.color.set(theme.glow);
     this.sun.intensity = 1.35;
-    this.addStars(theme, group, disposables, skyCenter, 120, this.quality === 'low' ? 220 : 520);
+    if (!this.duoLight) this.addStars(theme, group, disposables, skyCenter, 120, this.quality === 'low' ? 220 : 520);
 
     // ── Ground / platforms: sliced along the winding path, chunked for culling.
     const groundItems: Instance[] = [];
@@ -770,7 +828,7 @@ export class Renderer3D {
       if (slabMesh) slabMesh.frustumCulled = true;
     }
     // Clean outlines on ground slabs (merged line segments = 1 draw call).
-    this.boxEdges(slabItems.slice(0, this.quality === 'low' ? 120 : 400), theme.stoneLight, 0.45, group, disposables);
+    if (!this.duoLight) this.boxEdges(slabItems.slice(0, this.quality === 'low' ? 120 : 400), theme.stoneLight, 0.45, group, disposables);
     // v2.1 floating slabs: their own instanced mesh, moved every frame by the beat.
     let floatSlabs: GameScene['floatSlabs'] = null;
     if (floatItems.length > 0) {
@@ -1002,7 +1060,7 @@ export class Renderer3D {
 
     // ── Decor: impossible architecture along the path (arches, stairs, towers, giant rings).
     const rand = rng(1000 + level.world * 77 + (level.mirrored ? 31 : 0));
-    const decorDensity = this.quality === 'low' ? 1.45 : this.quality === 'high' ? 0.85 : 1.0;
+    const decorDensity = this.duoLight ? 2.8 : this.quality === 'low' ? 1.45 : this.quality === 'high' ? 0.85 : 1.0;
     const arches: Instance[] = [];
     const rings: Instance[] = [];
     const towers: Instance[] = [];
@@ -1211,6 +1269,9 @@ export class Renderer3D {
   // ───────────────────────────────────────────────────────── attract / result
 
   private renderShowcase(timeMs: number, themeIndex: number, bpm: number, look: RenderLook, mode: 'menu' | 'result', finished: boolean): void {
+    this.duoActive = false;
+    this.duoStats = null;
+    this.duoSplitAspect = null;
     if (this.fallback) {
       this.fallback.renderAttractor(timeMs, themeIndex, bpm, look);
       return;
@@ -1319,6 +1380,8 @@ export class Renderer3D {
     this.camRoll = 0;
     this.lastState = state;
     this.gameplayActive = true;
+    this.duoActive = false;
+    this.duoStats = null;
     if (this.showcaseGroup) this.showcaseGroup.visible = false;
   }
 
@@ -1489,13 +1552,20 @@ export class Renderer3D {
     (this.trailGeo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
   }
 
-  renderGame(state: RunState, look: RenderLook, dtRaw: number, ghostPose: GhostPose | null = null): void {
+  renderGame(state: RunState, look: RenderLook, dtRaw: number, ghostPose: GhostPose | null = null, second?: { state: RunState; look: RenderLook }): void {
     if (this.fallback) {
       this.fallback.renderGame(state, look, dtRaw);
       return;
     }
     if (!this.renderer) return;
+    if (!this.inDuoRender) {
+      this.duoActive = false;
+      this.duoStats = null;
+    }
     this.resize();
+    if (this.trailMesh) this.trailMesh.visible = !this.duoLight;
+    if (this.particlePoints) this.particlePoints.visible = !this.duoLight;
+    if (this.lumen2 && !second) this.lumen2.visible = false;
     const dt = Math.min(0.05, Math.max(0.001, dtRaw));
     this.time += dt;
     this.runTime += dt;
@@ -1527,6 +1597,11 @@ export class Renderer3D {
 
     // ── Lumen
     this.lumen.visible = true;
+    // v2.3 Duo split: each half keeps the essentials (body, head, inner, wings) to stay within 40 draw calls.
+    const slim = this.duoSplitRender;
+    if (this.lumenAura) this.lumenAura.visible = !slim;
+    if (this.halo) this.halo.visible = !slim;
+    this.lumenSprite.visible = !slim;
     const dead = state.dead && !state.finished;
     if (dead) this.deathT = Math.min(this.deathT + dt, 1.4);
     else if (!state.dead) this.deathT = 0;
@@ -1588,6 +1663,31 @@ export class Renderer3D {
     this.lumenSprite.scale.setScalar(dashing ? 2.6 : 1.95 + Math.sin(this.time * 5) * 0.12);
     this.playerLight.position.set(lx, ly + 0.4, lz + 0.7);
     this.playerLight.intensity = dead ? 0.8 : dashing ? 6.5 : 3.2;
+
+    // ── v2.3 Duo co-op: player 2's Lumen in the same scene (own wing/trail colour, same camera).
+    if (second && this.lumen2) {
+      const p2 = second.state.player;
+      const px2 = p2.x + p2.w / 2;
+      const lx2 = (px2 - START_X) * S;
+      const ly2 = (GROUND_Y - (p2.y + p2.h / 2)) * S + 0.05 + Math.abs(Math.sin(this.animT * 0.9 + 1.7)) * (p2.grounded ? 0.07 : 0);
+      const lz2 = curveZ(lx2) + this.laneWorldZ(p2.lane, level);
+      const dead2 = second.state.dead && !second.state.finished;
+      this.lumen2.visible = true;
+      this.lumen2.position.set(lx2, dead2 ? Math.max(0.1, ly2 - 0.6) : ly2, lz2);
+      this.lumen2.rotation.set(0, -Math.atan(curveSlope(lx2)) + Math.sin(this.animT * 0.5 + 1) * 0.05, 0);
+      const dashing2 = p2.dashTimer > 0;
+      this.lumen2.scale.set(dashing2 ? 1.5 : 1, dashing2 ? 0.86 : 1, dashing2 ? 0.92 : 1);
+      if (this.lumen2BodyMat) {
+        this.lumen2BodyMat.color.set(second.look.core);
+        this.lumen2BodyMat.emissive.set(second.look.glow);
+        this.lumen2BodyMat.emissiveIntensity = dead2 ? 0.25 : 0.55 + Math.sin(this.time * 5 + 1.4) * 0.08;
+      }
+      this.lumen2InnerMat?.color.set(second.look.core);
+      this.lumen2HaloMat?.color.set(second.look.glow);
+      this.lumen2GlowMat?.color.set(second.look.glow);
+      if (this.lumen2SpriteMat) this.lumen2SpriteMat.color.set(second.look.trailA);
+      this.lumen2Sprite?.scale.setScalar(dashing2 ? 2.4 : 1.85 + Math.sin(this.time * 5 + 1.4) * 0.12);
+    }
 
     // ── Animated scene bits
     if (sc.shards) {
@@ -1783,13 +1883,55 @@ export class Renderer3D {
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 60;
     this.sun.shadow.camera.updateProjectionMatrix();
-    this.sun.castShadow = !this.reducedShadow && this.quality !== 'low';
+    this.sun.castShadow = !this.reducedShadow && this.quality !== 'low' && !this.duoLight;
 
     // Fog hugs the world theme.
     this.fog.color.set(theme.mid).lerp(new THREE.Color(theme.ink), 0.35);
 
     this.renderer.render(this.scene, this.camera);
     this.captureStats();
+  }
+
+  /** v2.3 Duo: render both runs — horizontal split screen (two scissored views) or co-op (same view, two Lumens). */
+  renderDuo(a: RunState, lookA: RenderLook, b: RunState, lookB: RenderLook, dt: number, split: boolean): void {
+    if (this.fallback) {
+      this.fallback.renderGame(a, lookA, dt);
+      return;
+    }
+    if (!this.renderer) return;
+    this.resize();
+    this.duoActive = true;
+    this.inDuoRender = true;
+    if (split) {
+      const w = this.cssW;
+      const h = this.cssH;
+      const half = Math.floor(w / 2);
+      this.duoSplitAspect = half / Math.max(1, h);
+      const r = this.renderer;
+      this.duoSplitRender = true;
+      r.setScissorTest(true);
+      r.setViewport(0, 0, half, h);
+      r.setScissor(0, 0, half, h);
+      this.renderGame(a, lookA, dt, null);
+      const c1 = r.info.render.calls;
+      const t1 = r.info.render.triangles;
+      r.setViewport(half, 0, w - half, h);
+      r.setScissor(half, 0, w - half, h);
+      this.renderGame(b, lookB, dt, null);
+      const c2 = r.info.render.calls;
+      const t2 = r.info.render.triangles;
+      this.duoStats = { drawCalls: c1 + c2, triangles: t1 + t2 };
+      this.duoSplitRender = false;
+      r.setScissorTest(false);
+      r.setViewport(0, 0, w, h);
+      this.duoSplitAspect = null;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+    } else {
+      this.duoStats = null;
+      this.renderGame(a, lookA, dt, null, { state: b, look: lookB });
+    }
+    this.inDuoRender = false;
   }
 
   private captureStats(): void {
