@@ -37,9 +37,10 @@ async function launchSpec(page, spec) {
   if (!ok) throw new Error(`startSpec a échoué: ${JSON.stringify(spec)}`);
 }
 
-async function sampleOnce(page) {
+async function sampleOnce(page, hold = true) {
   // Hold right so the runner really traverses the level during the sample.
-  await page.keyboard.down('KeyD');
+  // Duo and Museum samples run idle so two Lumens never exhaust their shared lives mid-sample.
+  if (hold) await page.keyboard.down('KeyD');
   const m = await page.evaluate(
     (ms) =>
       new Promise((resolve) => {
@@ -69,17 +70,17 @@ async function sampleOnce(page) {
       }),
     SAMPLE_MS,
   );
-  await page.keyboard.up('KeyD');
+  if (hold) await page.keyboard.up('KeyD');
   return m;
 }
 
-async function measure(page, label) {
+async function measure(page, label, hold = true) {
   // Two windows per scene, keep the calmer one (the shared CI VM is noisy).
-  let m = await sampleOnce(page);
+  let m = await sampleOnce(page, hold);
   let second = m;
   if (m.avg > 20) {
     await page.waitForTimeout(150);
-    second = await sampleOnce(page);
+    second = await sampleOnce(page, hold);
     if (second.avg < m.avg) m = second;
   } else {
     second = m;
@@ -207,12 +208,12 @@ try {
     await launchSpec(page, { mode: 'duo', levelId: id, split: true });
     await page.waitForSelector('.ui-game .hud');
     await page.waitForTimeout(300);
-    await measure(page, `duo split ${id}`);
+    await measure(page, `duo split ${id}`, false);
   }
   await launchSpec(page, { mode: 'duo', levelId: 'l14', split: false });
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(300);
-  await measure(page, 'duo coop l14');
+  await measure(page, 'duo coop l14', false);
   for (const wave of [1, 8, 17]) {
     await launchSpec(page, { mode: 'epreuve' });
     await page.waitForSelector('.ui-game .hud');
@@ -230,7 +231,7 @@ try {
   await page.evaluate(() => window.__velum.go('museum'));
   await page.waitForSelector('.museum-card');
   await page.waitForTimeout(400);
-  await measure(page, 'museum');
+  await measure(page, 'museum', false);
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
 
   if (errors.length > 0) {
