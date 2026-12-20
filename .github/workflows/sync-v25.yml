@@ -1,0 +1,31 @@
+name: Sync v2.5
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Télécharger et extraire l'archive v2.5
+        run: |
+          curl -fsSL -o /tmp/v25.tgz "https://tmpfiles.org/dl/1797789009.52d5aa285271a342/w0AhhCHnYoUG/velum-v25.tar.gz"
+          mkdir -p /tmp/v25
+          tar -xzf /tmp/v25.tgz -C /tmp/v25
+          cp -a /tmp/v25/velum/. .
+      - name: Commit et push
+        run: |
+          git config user.name "Aless-m28"
+          git config user.email "aless-m28@users.noreply.github.com"
+          git rm -q --ignore-unmatch .github/workflows/sync-v25.yml
+          git add -A
+          git commit -m "v2.5.0 — Le Partage : Les Serres de Verre, La Jardinière, VLM3-, Défi d'un ami, Écho"
+          git push origin HEAD:main
