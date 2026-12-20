@@ -1,0 +1,20 @@
+name: Sync v2.4.0
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Telecharger l'archive v2.4
+        run: |
+          curl -fsSL https://tmpfiles.org/dl/wTAfhEMs9uYX/velum24.tgz -o /tmp/velum24.tgz
+          tar xzf /tmp/velum24.tgz -C .
+          git rm --ignore-unmatch .github/workflows/sync-v24.yml
+          git config user.name 'Freebuff'
+          git config user.email 'noreply@freebuff.com'
+          git add -A
+          git commit -m 'VELUM v2.4.0 — Les Fondations, Le Beffroi et Le Relais'
+          git push origin HEAD:main
