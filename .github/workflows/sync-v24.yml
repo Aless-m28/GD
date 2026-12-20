@@ -1,0 +1,22 @@
+name: Sync v2.4.0
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Telecharger l'archive v2.4
+        run: |
+          PAGE=$(curl -fsSL https://tmpfiles.org/wQAuh7Ur97X1/velum24b.tgz)
+          URL=$(echo "$PAGE" | grep -oE 'https://tmpfiles\.org/dl/[^"]+velum24b\.tgz' | head -1)
+          curl -fsSL "$URL" -o /tmp/velum24b.tgz
+          tar xzf /tmp/velum24b.tgz -C .
+          git rm --ignore-unmatch .github/workflows/sync-v24.yml
+          git config user.name 'Freebuff'
+          git config user.email 'noreply@freebuff.com'
+          git add -A
+          git commit -m 'VELUM v2.4.0 — correctifs interface et hameçon de test'
+          git push origin HEAD:main
