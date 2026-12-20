@@ -1,10 +1,30 @@
 # VELUM — Le plateforme des architectures impossibles
 
-**Version 2.4.0 « Les Fondations, Le Beffroi et Le Relais »**
+**Version 2.5.0 « Le Partage — Les Serres de Verre »**
 
 **VELUM** est un jeu de plateforme rythmique original, jouable directement dans le navigateur, écrit en **TypeScript** avec **Vite** et **Three.js / WebGL2** (rendu 3D temps réel) ; le portrait de personnalisation et le repli sans WebGL utilisent encore le Canvas 2D. Aucun cube, aucun portail, aucune ressource graphique ou sonore externe : les modèles, les décors, les lumières, les halos et les musiques sont générés par le code et le Web Audio.
 
 > **Jouer en ligne :** [https://aless-m28.github.io/GD/](https://aless-m28.github.io/GD/)
+
+---
+
+## 0. Nouveautés de la version 2.5 « Le Partage — Les Serres de Verre »
+
+- **Monde XI « Les Serres de Verre »** : 4 nouveaux niveaux en vraie 3D (42 à 45, hors Miroir), chacun avec son identité visuelle et sa piste :
+  - « Les Serres de Verre » (42, Hard, 138 BPM, piste `serres`) — verrières d'émeraude ;
+  - « Les Rosiers de Cristal » (43, Master, 144 BPM, piste `rosiers`) — rosiers de verre rose ;
+  - « La Glycine des Vitraux » (44, Master, 150 BPM, piste `glycine`) — glycine mauve et vitraux ;
+  - « Le Dôme de Verre » (45, Master, 156 BPM, piste `verrieres`) — dôme bleu-vert.
+  Nouvelle mécanique : les **parois de verre** (`glassWalls`, primitive `b.glass(beat)`) se brisent quand on les frappe **sur le temps** (fenêtre serrée de 0,16 beat) ; hors tempo, la paroi résiste et coûte une tentative (cause de mort `glass`, compteurs `glassBroken` / `glassMisses`). Une paroi brisée le reste jusqu'au respawn. Le bot termine les quatre niveaux avec 3 fragments, zéro chute, 8 à 10 parois brisées et zéro ratée.
+- **Septième Gardien « La Jardinière »** : boss en **3 phases**, 160 BPM, **musique dédiée** (`jardiniere`), attaques de **vrilles** (`tendril`, 21) et de **racines** (`root`, 19), monde 10. Débloquée après les 4 niveaux des Serres ; le bot la vainc sans chute. Récompense : apparence **Jardinière**, particules **Pétales**, animation **Floraison**, succès **La Jardinière**.
+- **L'Atelier partage ses niveaux** : nouveau code **`VLM3-`**, compressé court (LZSS maison, fenêtre 4095, base64url) qui contient le niveau complet (203 caractères pour `ex04`, 227 pour un code défi) ; les anciens codes **`VLM2-`** restent décodés. Nouveau bouton **Défi** : `encodeDefiCode` ajoute le créateur et son score au niveau.
+- **Mode « Défi d'un ami »** : onglet dédié dans Modes ; on colle un code `VLM3-` (ou `VLM2-`), le niveau complet est joué **hors ligne, sans serveur**, et le score se compare au créateur (`defisPlayed`, `defisBeaten`, succès **Défi relevé**). Un code `VLM2-` sans métadonnées donne « Un ami » à 1 500 points.
+- **Mode « Écho »** : onglet dédié dans Modes ; le niveau choisi (45 niveaux) est rejoué avec le **fantôme du meilleur essai** (enregistré dans la sauvegarde), décalé de **1,5 s** (`ECHO_DELAY_MODE = 1.5`, compté depuis `realTime`), toujours visible. Succès **Écho battu** pour l'avoir battu (`echoRuns`, `echoWon`).
+- **Progression et Musée** : **6 nouveaux succès** (`world_serres`, `verre_dix`, `jardiniere`, `echo_battu`, `defi_ami`, `partage_vlm3`) → **69 succès** ; **8 nouveaux cosmétiques** (`serre`, `jardiniere`, `vrille`, `petales`, `graines`, `roses`, `serres`, `floraison`) → **62 cosmétiques**. Cibles : **45 niveaux**, **135 étoiles**, **135 fragments**. Le Musée expose **11 mondes**, **7 Gardiens**, **53 musiques**, **62 cosmétiques**, **69 succès**, **18 concepts**, **23 fragments** (motif XI, Gardien VII, couleurs des nouveaux cosmétiques).
+- **Compatibilité** : les sauvegardes v2.4 sont relues sans perte ; les champs `levels.*.ghost`, `stats.glassBroken`, `glassMisses`, `echoRuns`, `echoWon`, `defisPlayed`, `defisBeaten`, `vlm3Shared` sont ajoutés avec des valeurs par défaut sûres. L'Atelier, le Duo, le Miroir, l'Épreuve, la Chronique et le Musée v2.4 sont conservés.
+- **Premier écran** (mesure locale headless 1440×900, `scripts/measure_load.mjs`, 5 passes) : médiane `home` **2 708 ms** contre 2 557 ms en v2.4 (+151 ms, +6 %), `load` **130 ms** contre 143 ms (-13 ms), `dom` 89 ms. JS initial **271 Ko** contre 264 Ko (+7 Ko, +2,7 %). Chunks de production : index 291,72 Ko (85,99 gzip), content 86,38 Ko (24,87), audio 42,06 Ko (8,16), renderer3d 102,97 Ko (31,44), three 513,35 Ko (127,73) — toujours aucun chargement de `renderer3d` ni `three` au premier écran. Le premier écran s'alourdit donc très légèrement (+7 Ko de JS, +6 % en temps médian headless).
+- **Performance 3D** (Three.js, Chromium headless SwiftShader, 1440×900, `artifacts/perf.json`, 85 scènes) : plafond inchangé **40 appels de dessin / 90 000 triangles / 3 lumières**. `high` : **max 40 appels de dessin**, **max 65 054 triangles**, **3 lumières** ; `low` : max 40 calls / 22 036 tris / 3 lumières. Monde XI : l42 34 calls / 27 738 tris, l43 33 / 27 810, l44 33 / 27 790, l45 34 / 28 610 ; Jardinière 33 calls / 27 070 tris ; Défi 22 calls / 9 958 tris ; Écho (l42) dans le budget. Le p95 sous SwiftShader sans GPU n'est pas représentatif (seul le budget compte).
+- **Vérifications** : `npx tsc --noEmit` et `npx vite build` verts ; **Vitest 12 fichiers, 193 tests verts** (20 nouveaux dans `tests/v25.test.ts` : paroi de verre sur/hors tempo, monde XI, Jardinière, VLM3 + VLM2-, Défi, Écho, Musée, succès/cosmétiques, budget) ; **Playwright : 18 nouvelles vérifications v2.5** et suite complète **231 vérifications vertes** sur le site déployé ; 7 captures dans `artifacts/` (`desktop-v25-serres.png`, `desktop-v25-dome.png`, `desktop-v25-jardiniere.png`, `desktop-v25-atelier.png`, `desktop-v25-defi.png`, `desktop-v25-echo.png`, `desktop-v25-musee.png`).
 
 ---
 

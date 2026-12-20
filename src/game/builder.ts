@@ -32,6 +32,7 @@ import {
   Teleporter,
   HazardPulse,
   LocalGravityZone,
+  GlassWall,
 } from './types';
 
 export interface LevelMeta {
@@ -98,6 +99,7 @@ export class LevelBuilder {
   private boosts: BoostPad[] = [];
   private teleporters: Teleporter[] = [];
   private localGravityZones: LocalGravityZone[] = [];
+  private glassWalls: GlassWall[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -774,6 +776,39 @@ export class LevelBuilder {
     return this;
   }
 
+  /** v2.5: a pane of glass that shatters when struck on `beat`. */
+  glass(beat: number, opts: { w?: number; h?: number } = {}): this {
+    const w = opts.w ?? 26;
+    const h = opts.h ?? 160;
+    const x = Math.round(this.X(beat));
+    this.glassWalls.push({ x, y: GROUND_Y - h, w, h, beat });
+    return this;
+  }
+
+  /** Boss 7 (v2.5): a tall tendril slam that must be jumped on `beat`. */
+  bossTendril(beat: number, opts: { w?: number; h?: number; jump?: boolean; lead?: number; activeBeats?: number } = {}): this {
+    const w = opts.w ?? 46;
+    const h = opts.h ?? 74;
+    const xC = this.X(beat);
+    const x = Math.round(xC - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    this.bossAttacks.push({ id: this.nextId++, kind: 'tendril', x, y: GROUND_Y - h, w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats });
+    if (opts.jump !== false) this.cues.push({ x: x + w / 2 - (opts.lead ?? 150), type: 'jump' });
+    return this;
+  }
+
+  /** Boss 7 (v2.5): a low root that sweeps the floor and must be jumped on `beat`. */
+  bossRoot(beat: number, opts: { w?: number; h?: number; jump?: boolean; lead?: number; activeBeats?: number } = {}): this {
+    const w = opts.w ?? 96;
+    const h = opts.h ?? 40;
+    const xC = this.X(beat);
+    const x = Math.round(xC - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    this.bossAttacks.push({ id: this.nextId++, kind: 'root', x, y: GROUND_Y - h, w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats });
+    if (opts.jump !== false) this.cues.push({ x: x + w / 2 - (opts.lead ?? 160), type: 'jump' });
+    return this;
+  }
+
   // ---------------------------------------------------------------- build
 
   private floorIntervals(): BeatRange[] {
@@ -837,6 +872,7 @@ export class LevelBuilder {
       ...(this.meta.lanes ? { lanes: this.meta.lanes } : {}),
       ...(this.meta.noMirror ? { noMirror: true } : {}),
       ...(this.localGravityZones.length ? { localGravityZones: this.localGravityZones } : {}),
+      ...(this.glassWalls.length ? { glassWalls: this.glassWalls } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
       ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),

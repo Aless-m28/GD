@@ -8,6 +8,7 @@ import { JARDINS_LEVELS } from './levels_jardins';
 import { MER_LEVELS } from './levels_mer';
 import { INVERSE_LEVELS } from './levels_inverse';
 import { FONDATIONS_LEVELS } from './levels_fondations';
+import { SERRES_LEVELS } from './levels_serres';
 
 function make(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
   const b = new LevelBuilder(meta);
@@ -940,6 +941,7 @@ export const CAMPAIGN_LEVELS: Level[] = [
   ...MER_LEVELS,
   ...INVERSE_LEVELS,
   ...FONDATIONS_LEVELS,
+  ...SERRES_LEVELS,
 ];
 
 /** Levels that can be reflected in Mode Miroir (the 29 historical levels). */

@@ -163,12 +163,122 @@ function b64decode(s: string): string {
   return decodeURIComponent(escape(atob(p + '='.repeat((4 - (p.length % 4)) % 4))));
 }
 
-export const EDITOR_CODE_PREFIX = 'VLM2-';
+export const EDITOR_CODE_PREFIX = 'VLM3-';
+/** v2.5: compressed level code. Also accepts legacy VLM2- codes when decoding. */
+export const EDITOR_CODE_PREFIX_V3 = 'VLM3-';
+export const EDITOR_CODE_PREFIX_V2 = 'VLM2-';
 
-/** Short shareable text code: VLM2-<base64url of a compact JSON>. */
-export function encodeEditorCode(lv: EditorLevel): string {
-  const min = {
-    v: 2,
+function bytesToB64(bytes: number[]): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b & 0xff);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64ToBytes(str: string): number[] {
+  const p = str.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(p + '='.repeat((4 - (p.length % 4)) % 4));
+  const out: number[] = [];
+  for (let i = 0; i < bin.length; i++) out.push(bin.charCodeAt(i));
+  return out;
+}
+
+/** Tiny LZSS compressor (window 4095, match 3..18 bytes). Pure and synchronous. */
+function lzEncode(text: string): string {
+  const data: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) data.push(c);
+    else if (c < 0x800) data.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else data.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  const out: number[] = [];
+  let i = 0;
+  while (i < data.length) {
+    const flagPos = out.length;
+    out.push(0);
+    let flags = 0;
+    for (let k = 0; k < 8 && i < data.length; k++) {
+      let bestLen = 0;
+      let bestOff = 0;
+      const maxLen = Math.min(18, data.length - i);
+      const start = Math.max(0, i - 4095);
+      for (let j = i - 1; j >= start; j--) {
+        let l = 0;
+        while (l < maxLen && data[j + l] === data[i + l]) l++;
+        if (l > bestLen) {
+          bestLen = l;
+          bestOff = i - j;
+          if (l === maxLen) break;
+        }
+      }
+      if (bestLen >= 3) {
+        out.push((bestOff >> 4) & 0xff, ((bestOff & 0xf) << 4) | (bestLen - 3));
+        i += bestLen;
+      } else {
+        flags |= 1 << k;
+        out.push(data[i]);
+        i++;
+      }
+    }
+    out[flagPos] = flags;
+  }
+  return bytesToB64(out);
+}
+
+function lzDecode(b64: string): string | null {
+  const bytes = b64ToBytes(b64);
+  const out: number[] = [];
+  let i = 0;
+  while (i < bytes.length) {
+    const flags = bytes[i++];
+    for (let k = 0; k < 8 && i < bytes.length; k++) {
+      if (flags & (1 << k)) {
+        out.push(bytes[i++]);
+      } else {
+        if (i + 1 >= bytes.length) return null;
+        const b0 = bytes[i++];
+        const b1 = bytes[i++];
+        const off = (b0 << 4) | (b1 >> 4);
+        const len = (b1 & 0xf) + 3;
+        if (off <= 0 || off > out.length) return null;
+        for (let l = 0; l < len; l++) out.push(out[out.length - off]);
+      }
+    }
+  }
+  let text = '';
+  for (let j = 0; j < out.length; ) {
+    const c = out[j++];
+    if (c < 0x80) text += String.fromCharCode(c);
+    else if (c < 0xe0 && j < out.length) text += String.fromCharCode(((c & 0x1f) << 6) | (out[j++] & 0x3f));
+    else if (j + 1 < out.length) {
+      const c2 = out[j++];
+      const c3 = out[j++];
+      text += String.fromCharCode(((c & 0x0f) << 12) | ((c2 & 0x3f) << 6) | (c3 & 0x3f));
+    } else return null;
+  }
+  try {
+    return decodeURIComponent(escape(text));
+  } catch {
+    return text;
+  }
+}
+
+interface SharePayload {
+  v: number;
+  n: unknown;
+  b: unknown;
+  t: unknown;
+  w: unknown;
+  c: unknown;
+  r: unknown;
+  e: unknown;
+  a?: unknown;
+  s?: unknown;
+}
+
+function payloadFromLevel(lv: EditorLevel): Record<string, unknown> {
+  return {
+    v: 3,
     n: lv.name,
     b: lv.bpm,
     t: lv.trackId,
@@ -177,30 +287,83 @@ export function encodeEditorCode(lv: EditorLevel): string {
     r: lv.rows,
     e: lv.elements.map((e) => [e.t, e.c, e.r]),
   };
-  return EDITOR_CODE_PREFIX + b64encode(JSON.stringify(min));
 }
 
-/** Parse a share code; returns a sanitised EditorLevel or null. Accepts extra whitespace. */
+function levelFromPayload(raw: SharePayload): EditorLevel | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.v !== 2 && raw.v !== 3) return null;
+  return sanitizeEditorLevel({
+    id: newEditorId(),
+    name: raw.n,
+    bpm: raw.b,
+    trackId: raw.t,
+    world: raw.w,
+    cols: raw.c,
+    rows: raw.r,
+    elements: raw.e,
+  });
+}
+
+/** Short shareable text code: VLM3-<base64url of LZSS-compressed compact JSON>. */
+export function encodeEditorCode(lv: EditorLevel): string {
+  return EDITOR_CODE_PREFIX_V3 + lzEncode(JSON.stringify(payloadFromLevel(lv)));
+}
+
+/** Challenge code: a full level plus the creator's name and score, still offline. */
+export function encodeDefiCode(lv: EditorLevel, author = 'Ami', score = 1500): string {
+  const payload = payloadFromLevel(lv);
+  payload.v = 3;
+  payload.a = String(author || 'Ami').slice(0, 24);
+  payload.s = Math.max(0, Math.round(score));
+  return EDITOR_CODE_PREFIX_V3 + lzEncode(JSON.stringify(payload));
+}
+
+/** Parse a share code (VLM3- compressed, or legacy VLM2-); returns a sanitised EditorLevel or null. */
 export function decodeEditorCode(code: string): EditorLevel | null {
   const text = code.trim().replace(/\s+/g, '');
-  if (!text.startsWith(EDITOR_CODE_PREFIX)) return null;
   try {
-    const raw = JSON.parse(b64decode(text.slice(EDITOR_CODE_PREFIX.length))) as Record<string, unknown>;
-    if (!raw || raw.v !== 2) return null;
-    const lv = sanitizeEditorLevel({
-      id: newEditorId(),
-      name: raw.n,
-      bpm: raw.b,
-      trackId: raw.t,
-      world: raw.w,
-      cols: raw.c,
-      rows: raw.r,
-      elements: raw.e,
-    });
-    return lv;
+    if (text.startsWith(EDITOR_CODE_PREFIX_V3)) {
+      const json = lzDecode(text.slice(EDITOR_CODE_PREFIX_V3.length));
+      if (json === null) return null;
+      return levelFromPayload(JSON.parse(json) as SharePayload);
+    }
+    if (text.startsWith(EDITOR_CODE_PREFIX_V2)) {
+      const raw = JSON.parse(b64decode(text.slice(EDITOR_CODE_PREFIX_V2.length))) as SharePayload;
+      return levelFromPayload(raw);
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+export interface DefiCode {
+  level: EditorLevel;
+  author: string;
+  score: number;
+}
+
+/** Parse a friend-challenge code (VLM3-, or legacy VLM2- without creator metadata). */
+export function decodeDefiCode(code: string): DefiCode | null {
+  const text = code.trim().replace(/\s+/g, '');
+  let raw: SharePayload | null = null;
+  try {
+    if (text.startsWith(EDITOR_CODE_PREFIX_V3)) {
+      const json = lzDecode(text.slice(EDITOR_CODE_PREFIX_V3.length));
+      if (json === null) return null;
+      raw = JSON.parse(json) as SharePayload;
+    } else if (text.startsWith(EDITOR_CODE_PREFIX_V2)) {
+      raw = JSON.parse(b64decode(text.slice(EDITOR_CODE_PREFIX_V2.length))) as SharePayload;
+    } else return null;
+  } catch {
+    return null;
+  }
+  if (!raw) return null;
+  const level = levelFromPayload(raw);
+  if (!level) return null;
+  const author = typeof raw.a === 'string' && raw.a.trim() ? raw.a.trim().slice(0, 24) : 'Un ami';
+  const score = typeof raw.s === 'number' && Number.isFinite(raw.s) && raw.s >= 0 && raw.s <= 1e9 ? Math.round(raw.s) : 1500;
+  return { level, author, score };
 }
 
 // ────────────────────────────────────────────────────────────── Compile to Level

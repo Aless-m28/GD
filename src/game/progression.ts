@@ -72,9 +72,15 @@ export interface ProgressContext {
   localGravity: number;
   relaisRuns: number;
   relaisBestTime: number | null;
+  // ── v2.5
+  glassBroken: number;
+  echoWon: number;
+  defisPlayed: number;
+  defisBeaten: number;
+  vlm3Shared: number;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -198,6 +204,11 @@ export function makeContext(save: SaveData): ProgressContext {
     localGravity: save.stats.localGravity ?? 0,
     relaisRuns: save.stats.relaisRuns ?? 0,
     relaisBestTime: save.relais?.bestTime ?? null,
+    glassBroken: save.stats.glassBroken ?? 0,
+    echoWon: save.stats.echoWon ?? 0,
+    defisPlayed: save.stats.defisPlayed ?? 0,
+    defisBeaten: save.stats.defisBeaten ?? 0,
+    vlm3Shared: save.stats.vlm3Shared ?? 0,
   };
 }
 
@@ -228,16 +239,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 41 niveaux de la campagne.', icon: 'infinity', target: 41, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 45 niveaux de la campagne.', icon: 'infinity', target: 45, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 123 fragments d'aurore de la campagne.", icon: 'shard', target: 123, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 135 fragments d'aurore de la campagne.", icon: 'shard', target: 135, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 123 étoiles de la campagne.', icon: 'crown', target: 123, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 135 étoiles de la campagne.', icon: 'crown', target: 135, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -288,6 +299,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'beffroi', name: 'Le Beffroi', description: 'Vaincre Le Beffroi, sixième Gardien.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => (c.save.bosses?.['boss6']?.defeated ? 1 : 0) },
   { id: 'relais_fin', name: 'Passer le Relais', description: 'Terminer un Relais, cinq niveaux d’affilée.', icon: 'flame', target: 1, unit: 'relais', value: (c) => c.relaisRuns },
   { id: 'relais_trois', name: 'Relais de Maître', description: 'Terminer 3 Relais.', icon: 'infinity', target: 3, unit: 'relais', value: (c) => c.relaisRuns },
+  // ── v2.5 achievements (6): Les Serres de Verre, glass, La Jardinière, Écho, Défi, partage
+  { id: 'world_serres', name: 'Les Serres de Verre', description: 'Terminer les 4 niveaux des Serres de Verre.', icon: 'grid', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[10] ?? 0 },
+  { id: 'verre_dix', name: 'Briseur de Verre', description: 'Briser 10 parois de verre en rythme.', icon: 'star', target: 10, unit: 'parois', value: (c) => c.glassBroken },
+  { id: 'jardiniere', name: 'La Jardinière', description: 'Vaincre La Jardinière, septième Gardienne.', icon: 'crown', target: 1, unit: 'gardienne', value: (c) => (c.save.bosses?.['boss7']?.defeated ? 1 : 0) },
+  { id: 'echo_battu', name: 'Plus Fort que Soi', description: 'Battre son meilleur fantôme en mode Écho.', icon: 'hourglass', target: 1, unit: 'écho', value: (c) => c.echoWon },
+  { id: 'defi_ami', name: 'Défi Relevé', description: 'Battre le créateur d’un Défi d’un ami.', icon: 'flame', target: 1, unit: 'défi', value: (c) => c.defisBeaten },
+  { id: 'partage_vlm3', name: 'Partageur', description: 'Copier un code VLM3- de l’Atelier à partager.', icon: 'quill', target: 1, unit: 'partage', value: (c) => c.vlm3Shared },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -378,6 +396,15 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'cloches', category: 'particles', name: 'Cloches de Bronze', description: 'De minuscules cloches tintent autour de Lumen à chaque temps fort.', requirement: 'Vaincre Le Beffroi', preview: ['#ffc15a', '#7fe0d0'], unlocked: (c) => Boolean(c.save.bosses?.['boss6']?.defeated) },
   { id: 'fondations', category: 'palette', name: 'Fondations', description: 'L’ocre des piliers, le turquoise de la voûte et le bronze du cœur.', requirement: 'Terminer Les Fondations', preview: ['#ffc15a', '#7fe0d0', '#2a1c18'], unlocked: (c) => Boolean(c.worldCompleted[9]) },
   { id: 'beffroi_victoire', category: 'victory', name: 'Grand Tocsin', description: 'Une onde de bronze et d’or parcourt l’écran : la sixième cloche a sonné.', requirement: 'Vaincre Le Beffroi', preview: ['#ffc15a', '#7fe0d0', '#fff1d8'], unlocked: (c) => Boolean(c.save.bosses?.['boss6']?.defeated) },
+  // ── v2.5 cosmetics (8): World XI, La Jardinière, Écho, Défi d'un ami, partage
+  { id: 'serre', category: 'skin', name: 'Peau de Serre', description: 'Un émail vert-de-verre et rosée, comme une feuille prise dans le cristal.', requirement: 'Terminer Les Serres de Verre', preview: ['#eafff5', '#8df5c4', '#4fd6e8'], unlocked: (c) => Boolean(c.worldCompleted[10]) },
+  { id: 'jardiniere', category: 'skin', name: 'Aile de la Jardinière', description: 'Des pétales de verre rose et de vrilles d’argent, offertes par la septième Gardienne.', requirement: 'Vaincre La Jardinière', preview: ['#fff0f6', '#ff8fb8', '#8df5c4'], unlocked: (c) => Boolean(c.save.bosses?.['boss7']?.defeated) },
+  { id: 'vrille', category: 'trail', name: 'Traînée de Vrille', description: 'Une vrille de lumière verte qui s’enroule derrière Lumen à chaque saut.', requirement: 'Battre le créateur d’un Défi d’un ami', preview: ['#eafff5', '#8df5c4', '#ff8fb8'], unlocked: (c) => c.defisBeaten >= 1 },
+  { id: 'petales', category: 'trail', name: 'Traînée de Pétales', description: 'Des pétales de verre rose se détachent derrière Lumen, comme un écho qui s’effeuille.', requirement: 'Battre son fantôme en mode Écho', preview: ['#fff0f6', '#ffb4d2', '#ff7aa8'], unlocked: (c) => c.echoWon >= 1 },
+  { id: 'graines', category: 'particles', name: 'Graines de Lumière', description: 'De petites graines d’or et de mousse s’élèvent à chaque temps fort.', requirement: 'Copier un code VLM3- dans l’Atelier', preview: ['#fff3d0', '#8df5c4'], unlocked: (c) => c.vlm3Shared >= 1 },
+  { id: 'roses', category: 'particles', name: 'Roses de Verre', description: 'Des éclats de roses de verre tournoient autour de Lumen.', requirement: 'Relever un Défi d’un ami', preview: ['#ffd9e8', '#ff8fb8'], unlocked: (c) => c.defisPlayed >= 1 },
+  { id: 'serres', category: 'palette', name: 'Serres', description: 'Le vert des serres, le rose des rosiers et le violet des vitraux.', requirement: 'Terminer Les Serres de Verre', preview: ['#8df5c4', '#ffb4d2', '#c9a0ff'], unlocked: (c) => Boolean(c.worldCompleted[10]) },
+  { id: 'floraison', category: 'victory', name: 'Floraison de Verre', description: 'Une pluie de pétales de verre et de lumière verte célèbre la septième Gardienne.', requirement: 'Vaincre La Jardinière', preview: ['#8df5c4', '#ff8fb8', '#fff1d8'], unlocked: (c) => Boolean(c.save.bosses?.['boss7']?.defeated) },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

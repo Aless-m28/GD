@@ -156,6 +156,8 @@ interface GameScene {
   floatSlabs: { mesh: THREE.InstancedMesh; base: FloatBase[] } | null;
   /** v2.1: local best-run ghost (one transparent capsule). */
   ghost: THREE.Mesh | null;
+  /** v2.5: panes of glass (one instanced mesh; broken panes are scaled to zero). */
+  glass: { mesh: THREE.InstancedMesh; base: Instance[] } | null;
   lane: number;
 }
 
@@ -1000,6 +1002,19 @@ export class Renderer3D {
     });
     const shardMesh = this.instanced(shardGeo, shardMat, shardItems, group, disposables, false, false, false);
 
+    // ── v2.5 glass panes (World XI): translucent crystal walls that vanish when broken.
+    let glass: { mesh: THREE.InstancedMesh; base: Instance[] } | null = null;
+    if (level.glassWalls && level.glassWalls.length > 0) {
+      const glassGeo = new THREE.BoxGeometry(1, 1, 1);
+      const glassMat = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent, emissiveIntensity: 0.6, transparent: true, opacity: 0.46, roughness: 0.12, metalness: 0.25 });
+      const glassBase: Instance[] = level.glassWalls.map((g) => {
+        const p = place(g.x + g.w / 2, g.y + g.h / 2, 1);
+        return { x: p.x, y: p.y, z: p.z, sx: g.w * S, sy: g.h * S, sz: 0.8, ry: p.ry };
+      });
+      const glassMesh = this.instanced(glassGeo, glassMat, glassBase, group, disposables, false, false, false);
+      if (glassMesh) glass = { mesh: glassMesh, base: glassBase };
+    }
+
     // ── Checkpoint arch and finish ring
     let checkpointRing: THREE.Mesh | null = null;
     if (level.checkpoint) {
@@ -1200,6 +1215,7 @@ export class Renderer3D {
       waters,
       floatSlabs,
       ghost,
+      glass,
       lane: lanes,
     };
     this.trailPts = [];
@@ -1777,6 +1793,21 @@ export class Renderer3D {
       }
       sc.bossAttacks.count = n;
       sc.bossAttacks.instanceMatrix.needsUpdate = true;
+    }
+    // v2.5 glass panes: broken panes shrink out of sight.
+    if (sc.glass) {
+      const gw = state.level.glassWalls ?? [];
+      for (let i = 0; i < sc.glass.base.length; i++) {
+        const b = sc.glass.base[i];
+        const broken = Boolean(state.brokenGlass[i]);
+        this.tmpObj.position.set(b.x, b.y, b.z);
+        this.tmpObj.rotation.set(0, b.ry ?? 0, 0);
+        this.tmpObj.scale.set(broken ? 0.0001 : b.sx, broken ? 0.0001 : b.sy, b.sz);
+        this.tmpObj.updateMatrix();
+        sc.glass.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      void gw;
+      sc.glass.mesh.instanceMatrix.needsUpdate = true;
     }
     // v2.1 floating slabs and tide water follow the beat.
     if (sc.floatSlabs) {

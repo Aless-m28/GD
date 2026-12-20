@@ -32,6 +32,8 @@ function makeBoss(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
  *   S = pillar of light (ground strike, must be jumped)
  *   N = low black note (must be jumped)
  *   B = bronze bell (v2.4 Boss VI: wide bell, must be jumped)
+ *   V = tendril slam (v2.5 Boss VII: narrow vertical lash, must be jumped)
+ *   R = low root (v2.5 Boss VII: wide root sweep, must be jumped)
  *   . = rest
  * Attacks are always at least two beats apart so a single jump always clears
  * one and lands before the next telegraph.
@@ -43,11 +45,13 @@ function measures(b: LevelBuilder, from: number, to: number, patterns: string[])
     const pat = patterns[i % patterns.length];
     for (let k = 0; k < pat.length; k++) {
       const ch = pat[k];
-      if (ch !== 'S' && ch !== 'N' && ch !== 'B') continue;
+      if (ch !== 'S' && ch !== 'N' && ch !== 'B' && ch !== 'V' && ch !== 'R') continue;
       const hit = beat + k * 0.5;
       if (hit > to) continue;
       if (ch === 'S') b.bossStrike(hit);
       else if (ch === 'B') b.bossBell(hit);
+      else if (ch === 'V') b.bossTendril(hit);
+      else if (ch === 'R') b.bossRoot(hit);
       else b.bossNote(hit);
     }
     beat += 4;
@@ -329,6 +333,43 @@ const boss6Level = makeBoss(BOSS6_META, (b) => {
   measures(b, 86, 116, ['S...B...', 'N...S...', 'B...N...', 'S...B...', 'N...B...']);
 });
 
+// ────────────────────────────────────────────────────────────── Boss 7 (v2.5)
+
+const BOSS7_META: LevelMeta = {
+  id: 'boss7',
+  index: 27,
+  world: 10,
+  name: 'La Jardinière',
+  subtitle: 'Septième Gardienne. Au cœur des Serres, ses vrilles cinglent et ses racines balaient le verre.',
+  difficulty: 'Master',
+  bpm: 160,
+  lengthBeats: 126,
+  trackId: 'jardiniere',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss7Level = makeBoss(BOSS7_META, (b) => {
+  b.setBoss({
+    id: 'boss7',
+    order: 6,
+    name: 'La Jardinière',
+    epithet: 'Gardienne des Serres',
+    palette: ['#8df5c4', '#ff8fb8', '#eafff5'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. Les Premières Vrilles' },
+      { startBeat: 38, coreBeat: 78, label: 'II. Les Racines Croisées' },
+      { startBeat: 80, coreBeat: 116, label: 'III. La Floraison de Verre' },
+    ],
+  });
+  b.hint(0.8, 'La Jardinière tisse ses vrilles et ses racines : chaque attaque s’annonce une mesure à l’avance. Saute les vrilles dressées comme les racines basses, puis frappe les trois sceaux.', 'Saut · Vrilles');
+  // Phase I — tendrils and roots answer each other, two beats apart.
+  measures(b, 6, 34, ['V.......', 'R...V...', 'V.......', 'R...R...']);
+  // Phase II — the roots cross the whole arena while tendrils lash the centre.
+  measures(b, 44, 76, ['V...R...', 'R...V...', 'V...R...', 'R...V...']);
+  // Phase III — the glass flower blooms: the eight-beat phrase, still readable.
+  measures(b, 86, 116, ['V...R...', 'R...V...', 'V...R...', 'R...V...', 'R...V...']);
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -395,6 +436,17 @@ export const BOSSES: BossDef[] = [
     accent: '#ffc15a',
     accent2: '#7fe0d0',
     level: boss6Level,
+  },
+  {
+    id: 'boss7',
+    order: 6,
+    name: 'La Jardinière',
+    epithet: 'Gardienne des Serres',
+    blurb: 'Au sommet des Serres de Verre, La Jardinière défend son jardin de cristal. Trois phases : vrilles dressées et racines basses qui se répondent, chaque attaque annoncée une mesure à l’avance. Frappe ses trois sceaux pour libérer la septième lumière.',
+    unlockHint: 'Terminer « Les Serres de Verre » (niveaux 42 à 45)',
+    accent: '#8df5c4',
+    accent2: '#ff8fb8',
+    level: boss7Level,
   },
 ];
 

@@ -126,6 +126,14 @@ export interface StatsData {
   // ── v2.4
   localGravity: number;
   relaisRuns: number;
+  // ── v2.5
+  glassBroken: number;
+  glassMisses: number;
+  echoRuns: number;
+  echoWon: number;
+  defisPlayed: number;
+  defisBeaten: number;
+  vlm3Shared: number;
 }
 
 export interface SaveData {
@@ -215,6 +223,13 @@ export function defaultSave(): SaveData {
       museumVisits: 0,
       localGravity: 0,
       relaisRuns: 0,
+      glassBroken: 0,
+      glassMisses: 0,
+      echoRuns: 0,
+      echoWon: 0,
+      defisPlayed: 0,
+      defisBeaten: 0,
+      vlm3Shared: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -329,6 +344,13 @@ export function normalizeSave(raw: unknown): SaveData {
       museumVisits: Math.floor(num(s.museumVisits, 0, 0, 1e6)),
       localGravity: Math.floor(num(s.localGravity, 0, 0, 1e9)),
       relaisRuns: Math.floor(num(s.relaisRuns, 0, 0, 1e6)),
+      glassBroken: Math.floor(num(s.glassBroken, 0, 0, 1e9)),
+      glassMisses: Math.floor(num(s.glassMisses, 0, 0, 1e9)),
+      echoRuns: Math.floor(num(s.echoRuns, 0, 0, 1e6)),
+      echoWon: Math.floor(num(s.echoWon, 0, 0, 1e6)),
+      defisPlayed: Math.floor(num(s.defisPlayed, 0, 0, 1e6)),
+      defisBeaten: Math.floor(num(s.defisBeaten, 0, 0, 1e6)),
+      vlm3Shared: Math.floor(num(s.vlm3Shared, 0, 0, 1e6)),
     };
   }
   if (isObj(src.mirror)) {
@@ -661,6 +683,8 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.echos += state.echoTriggers;
   st.erased += state.inkErased;
   st.localGravity += state.localGravityTriggers;
+  st.glassBroken += state.glassBroken;
+  st.glassMisses += state.glassMisses;
 }
 
 export interface CommitOutcome {
@@ -807,6 +831,7 @@ export function isBossUnlocked(save: SaveData, bossId: string): boolean {
   const boss = getBoss(bossId);
   if (!boss) return false;
   if (boss.order === 0) return Boolean(save.levels['l24']?.completed);
+  if (boss.id === 'boss7') return ['l42', 'l43', 'l44', 'l45'].every((id) => Boolean(save.levels[id]?.completed));
   const prev = BOSSES[boss.order - 1];
   return Boolean(prev && save.bosses[prev.id]?.defeated);
 }
@@ -1053,3 +1078,40 @@ export function ensureStarsFor(result: RunResult, state: RunState): number {
 }
 
 export { ENDLESS_TIER_ACCENTS };
+
+/** v2.5 Écho: record an Echo-mode attempt and whether it beat the local best ghost. */
+export function commitEcho(
+  save: SaveData,
+  state: RunState,
+  result: RunResult,
+  ghostTime: number | null,
+): CommitOutcome & { beaten: boolean; ghostTime: number | null } {
+  addCommonStats(save, state);
+  save.stats.echoRuns += 1;
+  const beaten = Boolean(result.finished && ghostTime !== null && result.time < ghostTime - 1e-6);
+  if (beaten) save.stats.echoWon += 1;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: beaten, improved: beaten, starsGained: 0, newShards: 0, beaten, ghostTime };
+}
+
+/** v2.5 Défi d'un ami: record a friend-challenge attempt and whether it beat the creator's score. */
+export function commitDefi(
+  save: SaveData,
+  state: RunState,
+  result: RunResult,
+  creatorScore: number,
+  author: string,
+): CommitOutcome & { beaten: boolean; creatorScore: number; score: number; author: string } {
+  addCommonStats(save, state);
+  save.stats.defisPlayed += 1;
+  const beaten = Boolean(result.finished && result.score > creatorScore);
+  if (beaten) save.stats.defisBeaten += 1;
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: beaten, improved: beaten, starsGained: 0, newShards: 0, beaten, creatorScore, score: result.score, author };
+}
+
+/** v2.5 Partage: count a VLM3 share code copied in the Atelier. */
+export function commitShare(save: SaveData): SyncResult {
+  save.stats.vlm3Shared += 1;
+  return syncUnlocks(save);
+}

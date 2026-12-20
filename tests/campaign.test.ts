@@ -7,12 +7,12 @@ import { dailySeed } from '../src/game/modes';
 
 describe('campagne : 33 niveaux créés à la main', () => {
   it('respecte la structure annoncée (33 niveaux, 8 mondes, identifiants uniques)', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(41);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(41);
-    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 41 }, (_, i) => i));
-    const perWorld = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    expect(CAMPAIGN_LEVELS).toHaveLength(45);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(45);
+    expect(CAMPAIGN_LEVELS.map((l) => l.index)).toEqual(Array.from({ length: 45 }, (_, i) => i));
+    const perWorld = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (const l of CAMPAIGN_LEVELS) perWorld[l.world]++;
-    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4]);
+    expect(perWorld).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4]);
     // Le Théâtre des Heures (monde VI) introduit la Rature et l'Écho.
     const theatre = CAMPAIGN_LEVELS.filter((l) => l.world === 5);
     expect(theatre).toHaveLength(6);
@@ -86,7 +86,7 @@ describe('campagne : 33 niveaux créés à la main', () => {
 
   it('associe à chaque niveau une piste originale au bon tempo', () => {
     const ids = CAMPAIGN_LEVELS.map((l) => l.trackId);
-    expect(new Set(ids).size).toBe(41);
+    expect(new Set(ids).size).toBe(45);
     for (const l of CAMPAIGN_LEVELS) {
       const track = TRACKS[l.trackId];
       expect(track, `piste manquante pour ${l.id}`).toBeTruthy();

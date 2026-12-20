@@ -38,7 +38,12 @@ export interface WorldTheme {
     | 'fond_piliers'
     | 'fond_voute'
     | 'fond_puits'
-    | 'fond_coeur';
+    | 'fond_coeur'
+    | 'serre_verre'
+    | 'serre_roses'
+    | 'serre_glycine'
+    | 'serre_verrieres'
+    | 'serres';
   /** v2.4: lighting multiplier (sun + hemisphere intensity), per level look. */
   light?: number;
 }
@@ -305,6 +310,32 @@ export const WORLDS: WorldTheme[] = [
     art: 'fondations',
     light: 1,
   },
+  {
+    id: 10,
+    roman: 'XI',
+    name: 'Les Serres de Verre',
+    short: 'Les Serres',
+    tagline: 'Le verre chante juste quand tu frappes à temps.',
+    blurb:
+      "Une cathédrale de verre et de verdure suspendue au-dessus des nuages. Les parois de verre y gardent le tempo : frappées sur le temps, elles volent en éclats ; hors tempo, elles résistent et te coûtent une tentative.",
+    music: 'Cristaux frottés, harpe de serre, percussions de pluie sur le verre',
+    sky: ['#04140f', '#0c3a2c', '#1f7a5c', '#b8f5cf'],
+    ink: '#03100c',
+    far: '#0a2f26',
+    mid: '#145a46',
+    near: '#071d17',
+    stone: '#d9f5e6',
+    stoneLight: '#f4fff8',
+    stoneEdge: '#6fd6a8',
+    accent: '#8df5c4',
+    accent2: '#ffd9e8',
+    glow: '#e6fff2',
+    danger: '#ff6f91',
+    collect: '#ffe9a8',
+    player: '#f2fff8',
+    playerGlow: '#7ff0c0',
+    art: 'serres',
+  },
 ];
 
 /** v2.4: each level of World X has its own palette, light and architectural forms. */
@@ -346,6 +377,45 @@ export const LEVEL_LOOKS: Record<string, Partial<WorldTheme>> = {
     stone: '#f2d8bc',
     stoneEdge: '#e07a44',
     light: 1.12,
+  },
+  // v2.5 World XI: each glasshouse level has its own palette, light and glass tint.
+  l42: {
+    art: 'serre_verre',
+    accent: '#8df5c4',
+    accent2: '#4fd6e8',
+    glow: '#e6fff2',
+    sky: ['#04140f', '#0c3a2c', '#1f7a5c', '#b8f5cf'],
+    light: 1.0,
+  },
+  l43: {
+    art: 'serre_roses',
+    accent: '#ffb4d2',
+    accent2: '#ff7aa8',
+    glow: '#ffe6f0',
+    sky: ['#1a0a16', '#4a1638', '#9a3a68', '#ffc4dc'],
+    stone: '#ffe6f0',
+    stoneEdge: '#ff8fb8',
+    light: 0.94,
+  },
+  l44: {
+    art: 'serre_glycine',
+    accent: '#c9a0ff',
+    accent2: '#8d7cff',
+    glow: '#f0e0ff',
+    sky: ['#0c0a24', '#28205a', '#5a44a8', '#d8c0ff'],
+    stone: '#ece2ff',
+    stoneEdge: '#a98cff',
+    light: 0.9,
+  },
+  l45: {
+    art: 'serre_verrieres',
+    accent: '#ffd27a',
+    accent2: '#8df5c4',
+    glow: '#fff2cc',
+    sky: ['#0a1410', '#1c3a2c', '#3a7a5a', '#ffe2a8'],
+    stone: '#f6efd8',
+    stoneEdge: '#e0b868',
+    light: 1.14,
   },
 };
 

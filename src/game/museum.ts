@@ -1,7 +1,7 @@
 // Le Musée de VELUM (v2.4): a sober, fast gallery inside the menus.
 // It exposes the cosmetics with their descriptions, a concept book for the ten
-// worlds and the six Guardians (inline vector illustrations + creation notes),
-// the 48 tracks (playable, with name and world of origin), the 63 achievements
+// worlds and the seven Guardians (inline vector illustrations + creation notes),
+// the 53 tracks (playable, with name and world of origin), the 69 achievements
 // and every story/chronicle fragment (read or locked, FR/EN).
 
 import { BOSSES } from './bosses';
@@ -49,6 +49,8 @@ const GUARDIAN_CREATION: Record<string, string> = {
     "Le Régisseur Inversé est le cinquième et dernier Gardien. Son idée de création : rejouer les attaques du joueur à l'envers. Ses trois phases, « La Partition Miroir », « Les Répliques » et « Le Dernier Rappel », se lisent dans le temps inversé de l'Horloge.",
   boss6:
     "Le Beffroi est le sixième Gardien, gardien des Fondations. Sa musique dédiée, « Le Beffroi », bat à 166 BPM sur des percussions de bronze. Ses trois phases — « Le Carillon », « Les Trois Cloches » et « Le Grand Tocsin » — introduisent une attaque nouvelle : la cloche, large de quatre-vingt-quatre pixels, annoncée une mesure à l'avance et à enjamber d'un saut. Le vaincre offre l'Aile du Beffroi et quatre cosmétiques des Fondations.",
+  boss7:
+    'Septième Gardienne : La Jardinière est née des Serres de Verre. Ses vrilles cinglent comme des colonnes et ses racines balaient le sol comme des vagues basses ; chaque attaque s’annonce une mesure à l’avance, et ses pétales de verre rose éclairent les trois sceaux. La vaincre offre l’Aile de la Jardinière, la Floraison de Verre et les cosmétiques des Serres.',
 };
 
 export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
@@ -66,7 +68,7 @@ export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
 export const GUARDIAN_CONCEPTS: ConceptEntry[] = BOSSES.map((b) => ({
   id: `guardian-${b.id}`,
   kind: 'guardian' as const,
-  roman: ['I', 'II', 'III', 'IV', 'V', 'VI'][b.order] ?? String(b.order + 1),
+  roman: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][b.order] ?? String(b.order + 1),
   name: b.name,
   subtitle: `${b.epithet} · ${b.level.bpm} BPM`,
   creation: GUARDIAN_CREATION[b.id] ?? b.blurb,
@@ -131,6 +133,8 @@ export function worldArtSvg(worldIndex: number): string {
     `<circle cx="80" cy="96" r="46" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 132 V96 L54 82" stroke="${b}" stroke-width="6" stroke-linecap="round"/><path d="M106 60 L116 46 M116 46 L102 46 M116 46 L116 60" stroke="${a}" stroke-width="4" fill="none"/>`,
     // X — foundations: pillars, inverted ceiling slab and a bronze bell
     `<path d="M22 152 H138" stroke="${a}" stroke-width="4"/><path d="M22 44 H138" stroke="${a}" stroke-width="4"/><rect x="34" y="44" width="10" height="108" fill="${b}"/><rect x="116" y="44" width="10" height="108" fill="${b}"/><path d="M62 66 Q62 52 78 52 H82 Q98 52 98 66 L104 104 H56Z" fill="${a}"/><circle cx="80" cy="112" r="6" fill="${b}"/><path d="M80 44 V52" stroke="${b}" stroke-width="4"/>`,
+    // XI — glasshouse: dome of glass, pane and a flowering tendril
+    `<path d="M26 148 V84 A54 54 0 0 1 134 84 V148" fill="none" stroke="${a}" stroke-width="5"/><path d="M50 148 V86 A30 30 0 0 1 110 86 V148" fill="none" stroke="${b}" stroke-width="3" opacity=".8"/><path d="M80 44 V148 M26 96 H134 M42 72 H118" stroke="${b}" stroke-width="3" opacity=".7"/><path d="M80 148 Q92 118 108 110 Q98 132 80 148Z" fill="${a}"/><circle cx="108" cy="108" r="8" fill="${b}"/><path d="M66 110 L74 118 M66 118 L74 110" stroke="${b}" stroke-width="3"/>`,
   ];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="mg${worldIndex}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${b}" stop-opacity=".35"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="${c}"/><rect width="160" height="180" rx="14" fill="url(#mg${worldIndex})"/>${motifs[worldIndex] ?? motifs[0]}</svg>`;
 }
@@ -144,6 +148,7 @@ export function guardianArtSvg(order: number, accent: string, accent2: string): 
     `<path d="M24 112 Q60 70 112 86 Q132 92 136 70 Q152 88 146 110 Q94 126 24 112Z" fill="${accent}"/><path d="M30 140 Q72 118 124 134" fill="none" stroke="${accent2}" stroke-width="5"/><circle cx="122" cy="92" r="4" fill="${accent2}"/>`,
     `<circle cx="80" cy="96" r="46" fill="none" stroke="${accent}" stroke-width="6" stroke-dasharray="10 7"/><path d="M80 130 V96 L112 78" stroke="${accent2}" stroke-width="7" stroke-linecap="round"/><path d="M44 52 L60 62 M116 52 L100 62" stroke="${accent}" stroke-width="4"/>`,
     `<path d="M52 64 Q52 42 80 42 Q108 42 108 64 L118 122 H42Z" fill="${accent}"/><circle cx="80" cy="136" r="9" fill="${accent2}"/><path d="M80 42 V28 M60 152 Q80 162 100 152" stroke="${accent2}" stroke-width="5" fill="none"/>`,
+    `<path d="M80 156 Q72 110 80 70 Q88 44 104 36" fill="none" stroke="${accent}" stroke-width="6" stroke-linecap="round"/><path d="M80 100 Q52 94 44 70 Q70 72 80 100Z" fill="${accent2}"/><path d="M84 76 Q110 70 120 48 Q94 50 84 76Z" fill="${accent}" opacity=".85"/><circle cx="106" cy="34" r="12" fill="${accent2}"/><circle cx="106" cy="34" r="5" fill="${accent}"/><path d="M52 148 Q80 164 108 148" fill="none" stroke="${accent2}" stroke-width="5"/>`,
   ];
   const motif = motifs[Math.min(order, motifs.length - 1)];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="gb${order}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${accent2}" stop-opacity=".35"/><stop offset="100%" stop-color="#0c0a1c" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="#0c0a1c"/><rect width="160" height="180" rx="14" fill="url(#gb${order})"/>${motif}</svg>`;

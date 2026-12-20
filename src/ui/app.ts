@@ -12,7 +12,9 @@ import { EPREUVE_TIER_ACCENTS, EPREUVE_TIER_NAMES, EPREUVE_TOP, buildEpreuve, ep
 import { CONCEPT_BOOK, MUSEUM_FRAGMENTS, MUSEUM_TRACKS, guardianArtSvg, swatchHtml, worldArtSvg } from '../game/museum';
 import { RELAIS_COUNT, RELAIS_TOP, relaisLevels } from '../game/relais';
 import {
+  decodeDefiCode,
   decodeEditorCode,
+  encodeDefiCode,
   EDITOR_BPM_MAX,
   EDITOR_BPM_MIN,
   EDITOR_COLS_MAX,
@@ -75,13 +77,16 @@ import {
   commitCampaign,
   commitChallenge,
   commitDaily,
+  commitDefi,
   commitDuo,
+  commitEcho,
   commitEditorPlay,
   commitEndless,
   commitEpreuve,
   commitMarathon,
   commitMuseumVisit,
   commitRelais,
+  commitShare,
   commitBoss,
   commitMirror,
   commitTimeAttack,
@@ -113,6 +118,7 @@ import {
   DIFF_COLOR,
   Difficulty,
   DIFFICULTIES,
+  ECHO_DELAY_MODE,
   EndlessModifier,
   GameMode,
   Hint,
@@ -127,7 +133,7 @@ import { WORLDS, themeForLevel, themeForWorld } from '../game/worlds';
 import { icon } from './icons';
 
 type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'museum' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
-type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon' | 'duo' | 'epreuve' | 'relais';
+type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi';
 
 interface RetrySpec {
   mode: GameMode;
@@ -219,6 +225,10 @@ interface Session {
   epreuveWaves?: number;
   eyebrow: string;
   hudTitle: string;
+  /** v2.5 Écho: time of the local best ghost replayed 1.5 s behind Lumen. */
+  echoGhostTime?: number | null;
+  /** v2.5 Défi d'un ami: creator name and score embedded in the VLM3- code. */
+  defi?: { author: string; score: number };
 }
 
 interface HudRefs {
@@ -421,6 +431,8 @@ class VelumApp {
   private editorPainting = false;
   private cosmeticCat: CosmeticCategory = 'skin';
   // v2.3
+  private echoLevelId = 'l42';
+  private pendingDefi: { lv: EditorLevel; author: string; score: number } | null = null;
   private duoLevelId = 'l01';
   private duoSplit = true;
   private storyLang: 'fr' | 'en' = 'fr';
@@ -831,16 +843,37 @@ class VelumApp {
           } catch {
             /* clipboard optional */
           }
+          commitShare(this.save);
+          this.saveManager.save(this.save);
           this.audio.playSfx('unlock');
-          this.showToast('Code du niveau généré (copié si autorisé).', 'good', 'download');
+          this.showToast('Code VLM3- généré et copié (si autorisé).', 'good', 'download');
         }
+        break;
+      }
+      case 'editor-defi': {
+        if (!this.editorLevel) this.editorLevel = EXAMPLE_LEVELS[0];
+        const ta = document.getElementById('editor-code') as HTMLTextAreaElement | null;
+        const code = encodeDefiCode(this.editorLevel, 'Moi', 1500);
+        if (ta) {
+          ta.value = code;
+          ta.select();
+        }
+        try {
+          navigator.clipboard?.writeText(code).catch(() => undefined);
+        } catch {
+          /* clipboard optional */
+        }
+        commitShare(this.save);
+        this.saveManager.save(this.save);
+        this.audio.playSfx('unlock');
+        this.showToast('Code défi VLM3- copié : ton ami peut le coller dans « Défi d’un ami ».', 'good', 'flame');
         break;
       }
       case 'editor-import': {
         const ta = document.getElementById('editor-code') as HTMLTextAreaElement | null;
         const lv = ta ? decodeEditorCode(ta.value) : null;
         if (!lv) {
-          this.showToast('Code VLM2 invalide ou illisible.', 'bad', 'info');
+          this.showToast('Code VLM3- ou VLM2- invalide ou illisible.', 'bad', 'info');
           break;
         }
         if (!this.save.editorLevels.some((l) => l.id === lv.id)) this.save.editorLevels.push(lv);
@@ -862,6 +895,29 @@ class VelumApp {
         this.audio.playSfx('start');
         await this.startSpec({ mode: 'relais' });
         break;
+      case 'echo-select':
+        if (getLevel(id)) {
+          this.echoLevelId = id;
+          this.audio.playSfx('ui');
+          this.renderUI();
+        }
+        break;
+      case 'echo-start':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'echo', levelId: this.echoLevelId });
+        break;
+      case 'defi-start': {
+        const ta = document.getElementById('defi-code') as HTMLTextAreaElement | null;
+        const parsed = ta ? decodeDefiCode(ta.value) : null;
+        if (!parsed) {
+          this.showToast('Code VLM3- invalide ou illisible.', 'bad', 'info');
+          break;
+        }
+        this.pendingDefi = { lv: parsed.level, author: parsed.author, score: parsed.score };
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'defi' });
+        break;
+      }
       case 'marathon-start':
         this.audio.playSfx('start');
         await this.startSpec({ mode: 'marathon' });
@@ -1279,6 +1335,24 @@ class VelumApp {
       level = buildEpreuve(epreuveSeed, epreuveWaves);
       lives = 1;
       retry = { mode: 'epreuve' };
+    } else if (mode === 'echo') {
+      level = getLevel(spec.levelId ?? this.echoLevelId);
+      if (!level) {
+        this.showToast('Niveau introuvable.', 'bad');
+        return;
+      }
+      if (!isLevelUnlocked(this.save, level.index)) {
+        this.showToast('Ce seuil est encore scellé : terminez le niveau précédent.', 'bad', 'lock');
+        return;
+      }
+      retry = { mode: 'echo', levelId: level.id };
+    } else if (mode === 'defi') {
+      if (!this.pendingDefi) {
+        this.showToast('Colle d’abord un code défi VLM3- dans « Défi d’un ami ».', 'bad', 'info');
+        return;
+      }
+      level = editorToLevel(this.pendingDefi.lv);
+      retry = { mode: 'defi' };
     }
 
     if (!level) return;
@@ -1298,6 +1372,8 @@ class VelumApp {
       relais: `Relais · Niveau 1/${RELAIS_COUNT} · ${WORLDS[level.world].roman}`,
       duo: duo && duo.split ? 'Duo local · Écran partagé' : 'Duo local · Même écran',
       epreuve: "L'Épreuve · Arène sans fin",
+      echo: `Mode Écho · ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
+      defi: `Défi d’un ami · ${this.pendingDefi?.author ?? 'Ami'}`,
     };
     const titleMap: Record<GameMode, string> = {
       campaign: level.name,
@@ -1313,11 +1389,13 @@ class VelumApp {
       relais: level.name,
       duo: level.name,
       epreuve: "L'Épreuve",
+      echo: `${level.name} · écho`,
+      defi: level.name,
     };
 
     // v2.1 Mode Fantome: local save only. Campaign and time attack replay the best run if the option is on.
     const ghostRec = this.save.levels[level.id]?.ghost ?? null;
-    const ghost: GhostData | null = this.save.settings.ghost && (mode === 'campaign' || mode === 'timeattack') ? ghostRec : null;
+    const ghost: GhostData | null = mode === 'echo' ? ghostRec : this.save.settings.ghost && (mode === 'campaign' || mode === 'timeattack') ? ghostRec : null;
     this.result = null;
     this.session = {
       mode,
@@ -1346,6 +1424,8 @@ class VelumApp {
       epreuveWaves,
       eyebrow: eyebrowMap[mode],
       hudTitle: titleMap[mode],
+      echoGhostTime: mode === 'echo' ? ghostRec?.time ?? null : undefined,
+      defi: mode === 'defi' && this.pendingDefi ? { author: this.pendingDefi.author, score: this.pendingDefi.score } : undefined,
     };
     this.screen = 'game';
     this.renderGameUI(this.session);
@@ -1433,6 +1513,8 @@ class VelumApp {
     else if (s.mode === 'duo') this.modesTab = 'duo';
     else if (s.mode === 'epreuve') this.modesTab = 'epreuve';
     else if (s.mode === 'relais') this.modesTab = 'relais';
+    else if (s.mode === 'echo') this.modesTab = 'echo';
+    else if (s.mode === 'defi') this.modesTab = 'defi';
     this.renderer.setDuoLight(false);
     this.audio.setDuck(1);
     this.audio.resume();
@@ -1570,7 +1652,7 @@ class VelumApp {
       return;
     }
 
-    const ghostPose = s.ghost && this.save.settings.ghost ? ghostPoseAt(s.ghost, st.realTime) : null;
+    const ghostPose = s.ghost && (this.save.settings.ghost || s.mode === 'echo') ? ghostPoseAt(s.ghost, st.realTime - (s.mode === 'echo' ? ECHO_DELAY_MODE : 0)) : null;
     if (s.paused) {
       this.renderer.renderGame(st, s.look, dt, ghostPose);
       return;
@@ -2053,6 +2135,47 @@ class VelumApp {
         ? `Cinq niveaux d'affilée (${s.relais.levels.map((l) => l.name).join(' → ')}), une seule vie partagée et un chrono global.`
         : `Chute au niveau ${s.relais.index + 1}/${RELAIS_COUNT} · ${level.name}. La vie partagée est perdue : le Relais s'arrête ici.`;
       next = { label: 'Retour aux modes', act: 'modes', tab: 'relais' };
+    } else if (s.mode === 'echo') {
+      const ghostTime = s.echoGhostTime ?? null;
+      const outcome = commitEcho(this.save, st, res, ghostTime);
+      sync = outcome.sync;
+      newRecord = outcome.beaten;
+      improved = outcome.beaten;
+      badgeMain = outcome.beaten ? '✓' : '—';
+      badgeSub = 'Écho';
+      badgeColor = outcome.beaten ? '#8fe3c0' : '#ff8f7a';
+      title = outcome.beaten ? 'Fantôme battu' : res.finished ? 'Le fantôme garde l’avance' : 'Écho interrompu';
+      cells = [
+        { label: 'Temps', value: displayTime(res.time), hint: ghostTime !== null ? `Fantôme : ${displayTime(ghostTime)}` : undefined },
+        { label: 'Décalage du fantôme', value: '1,5 s' },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+        { label: 'Verre brisé', value: String(st.glassBroken) },
+      ];
+      note = ghostTime !== null
+        ? `Mode Écho : ton meilleur essai (${displayTime(ghostTime)}) rejoue en fantôme avec 1,5 s de décalage. Termine devant lui pour débloquer le succès « Plus Fort que Soi ».`
+        : "Aucun fantôme local pour ce niveau : termine-le une première fois en campagne pour enregistrer ton meilleur essai.";
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'echo' };
+    } else if (s.mode === 'defi' && s.defi) {
+      const outcome = commitDefi(this.save, st, res, s.defi.score, s.defi.author);
+      sync = outcome.sync;
+      newRecord = outcome.beaten;
+      improved = outcome.beaten;
+      badgeMain = outcome.beaten ? '✓' : '—';
+      badgeSub = 'Défi';
+      badgeColor = outcome.beaten ? '#8fe3c0' : '#ff8f7a';
+      title = outcome.beaten ? 'Défi remporté' : res.finished ? 'Le créateur garde l’avance' : 'Défi interrompu';
+      cells = [
+        { label: 'Ton score', value: displayScore(outcome.score), hint: `Créateur : ${displayScore(outcome.creatorScore)}` },
+        { label: 'Écart', value: `${outcome.score - outcome.creatorScore >= 0 ? '+' : '−'}${displayScore(Math.abs(outcome.score - outcome.creatorScore))}` },
+        { label: 'Créateur', value: s.defi.author },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Temps', value: displayTime(res.time) },
+        { label: 'Chutes', value: String(res.deaths) },
+      ];
+      note = `Défi d’un ami, hors ligne : le niveau complet tient dans le code VLM3- et le score se compare à celui de ${s.defi.author} (${displayScore(s.defi.score)}).`;
+      next = { label: 'Retour aux modes', act: 'modes', tab: 'defi' };
     } else {
       // Practice: no save commit, no statistics.
       stars = res.finished ? res.stars : 0;
@@ -2080,7 +2203,7 @@ class VelumApp {
 
     const rewards: string[] = [];
     const rewardIcons: string[] = [];
-    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon' || s.mode === 'epreuve' || s.mode === 'relais')) {
+    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon' || s.mode === 'epreuve' || s.mode === 'relais' || s.mode === 'echo' || s.mode === 'defi')) {
       rewards.push('Nouveau record');
       rewardIcons.push('trophy');
     }
@@ -2292,7 +2415,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en dix mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en onze mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -2306,7 +2429,7 @@ class VelumApp {
     const total = CAMPAIGN_LEVELS.length;
     const totalShards = total * 3;
     const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
-      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Dix mondes, quarante et un seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Onze mondes, quarante-cinq seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
       { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
       { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens, Défis, Marathon et Relais.', meta: `${ctx.dailyCompleted} rituels · ${this.save.marathon.runs.length} marathons` },
       { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
@@ -2331,9 +2454,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme 3D · 10 mondes · 41 seuils · 6 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · 11 mondes · 45 seuils · 7 Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez dix mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, et enfin sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi. Et créez vos propres seuils dans l'Atelier. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez onze mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, et enfin dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière. Et créez vos propres seuils dans l'Atelier, puis partagez-les par code VLM3- ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -2361,7 +2484,7 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>48</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>53</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div class="sig-row"><b>6</b><span>Gardiens musicaux, du Théâtre aux Fondations</span></div>
             <div class="sig-row"><b>11</b><span>modes de défi, plus l'Atelier et la campagne</span></div>
@@ -2391,8 +2514,8 @@ class VelumApp {
       <div class="bc-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Derrière le rideau</span>
-          <h2>Les six Gardiens</h2>
-          <p>Cinq niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, et au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations. Une chute relance au début de la phase en cours.</p>
+          <h2>Les sept Gardiens</h2>
+          <p>Cinq niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, et à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre. Une chute relance au début de la phase en cours.</p>
         </div>
         <button class="btn ghost" data-action="modes-tab-go" data-tab="boss">${icon('mask', 15)} Ouvrir l'onglet Gardiens</button>
       </div>
@@ -2452,7 +2575,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des neuf mondes</h1>
+          <h1>Le chemin des onze mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -2473,7 +2596,7 @@ class VelumApp {
         </div>
       </section>
       <div class="level-list">${cards}</div>
-      ${this.selectedWorld === 5 || this.selectedWorld === 7 || this.selectedWorld === 8 || this.selectedWorld === 9 ? this.bossesCallout() : ''}
+      ${this.selectedWorld === 5 || this.selectedWorld === 7 || this.selectedWorld === 8 || this.selectedWorld === 9 || this.selectedWorld === 10 ? this.bossesCallout() : ''}
     </main>`;
   }
 
@@ -2517,7 +2640,7 @@ class VelumApp {
         <div>
           <span class="eyebrow">Sélection des niveaux</span>
           <h1>Tous les seuils</h1>
-          <p>Trente-sept niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
+          <p>Quarante-cinq niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
         </div>
         <div class="head-stat"><b>${allLevelStars(this.save)}/${STAR_MAX}</b><span>étoiles · ${ctx.completed}/${CAMPAIGN_LEVELS.length} franchis</span></div>
       </div>
@@ -2539,6 +2662,8 @@ class VelumApp {
       ['duo', 'Duo local', 'heart'],
       ['epreuve', "L'Épreuve", 'flame'],
       ['relais', 'Relais', 'bolt'],
+      ['echo', 'Écho', 'wave'],
+      ['defi', 'Défi d’un ami', 'flame'],
     ];
     return `<div class="seg-tabs" role="tablist" aria-label="Modes de jeu">${tabs
       .map(([t, label, ic]) => `<button class="seg-tab ${this.modesTab === t ? 'active' : ''}" role="tab" aria-selected="${this.modesTab === t}" data-action="modes-tab" data-tab="${t}">${icon(ic, 16)} ${label}</button>`)
@@ -2557,6 +2682,8 @@ class VelumApp {
     else if (this.modesTab === 'duo') body = this.viewDuo();
     else if (this.modesTab === 'epreuve') body = this.viewEpreuve();
     else if (this.modesTab === 'relais') body = this.viewRelais();
+    else if (this.modesTab === 'echo') body = this.viewEcho();
+    else if (this.modesTab === 'defi') body = this.viewDefi();
     else body = this.viewChallenges();
     const attempts =
       this.save.stats.endlessRuns +
@@ -2575,13 +2702,79 @@ class VelumApp {
         <div>
           <span class="eyebrow">Modes</span>
           <h1>Au-delà de la campagne</h1>
-          <p>Onze façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles — dont le Duo local, L'Épreuve et le Relais.</p>
+          <p>Treize façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles — dont le Duo local, L'Épreuve, le Relais, le Mode Écho et le Défi d'un ami.</p>
         </div>
         <div class="head-stat"><b>${attempts}</b><span>tentatives en modes</span></div>
       </div>
       ${this.modesTabs()}
       <div class="mode-body">${body}</div>
     </main>`;
+  }
+
+  private viewEcho(): string {
+    const level = getLevel(this.echoLevelId) ?? getLevel('l42') ?? CAMPAIGN_LEVELS[0];
+    const ghost = this.save.levels[level.id]?.ghost ?? null;
+    const withGhost = CAMPAIGN_LEVELS.filter((l) => Boolean(this.save.levels[l.id]?.ghost));
+    const pick = CAMPAIGN_LEVELS.map((l) => {
+      const w = themeForWorld(l.world);
+      const g = this.save.levels[l.id]?.ghost ?? null;
+      return `<button class="duo-pick ${l.id === level.id ? 'active' : ''}" data-action="echo-select" data-id="${l.id}" style="--wa:${w.accent}">
+        <span class="dp-num">${String(l.index + 1).padStart(2, '0')}</span>
+        <span class="dp-name">${esc(l.name)}${g ? ' · 👻' : ''}</span>
+        <small>${w.roman} · ${g ? displayTime(g.time) : 'sans fantôme'}</small>
+      </button>`;
+    }).join('');
+    return `
+    <section class="glass mode-panel echo-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('wave', 14)} Mode Écho</span>
+          <h2>Rejoue ton meilleur essai… et bats-le</h2>
+          <p>Le Mode Écho rejoue le niveau choisi avec le fantôme de ton meilleur essai local, décalé de 1,5 seconde derrière Lumen. Le fantôme suit exactement ta meilleure trace (sauts, chutes comprises). Termine devant lui pour décrocher le succès « Plus Fort que Soi » et des cosmétiques. Tout reste dans ce navigateur, rien n'est envoyé en ligne.</p>
+          <div class="mode-facts">
+            <span class="chip">${icon('clock', 13)} Fantôme décalé de 1,5 s</span>
+            <span class="chip">${icon('map', 13)} ${CAMPAIGN_LEVELS.length} niveaux disponibles</span>
+            <span class="chip">${icon('wave', 13)} ${withGhost.length} fantôme(s) enregistré(s)</span>
+            <span class="chip">${icon('trophy', 13)} ${this.save.stats.echoWon} victoire(s) en Écho</span>
+          </div>
+        </div>
+        <div class="head-stat"><b>${ghost ? displayTime(ghost.time) : '—'}</b><span>meilleur essai sur ${esc(level.name)}</span></div>
+      </div>
+      <div class="marathon-cta">
+        <button class="btn primary lg" data-action="echo-start">${icon('play', 18)} Lancer le Mode Écho · ${esc(level.name)}</button>
+      </div>
+      <h3 class="marathon-title">Choisis un niveau</h3>
+      <div class="duo-picks">${pick}</div>
+    </section>`;
+  }
+
+  private viewDefi(): string {
+    const st = this.save.stats;
+    return `
+    <section class="glass mode-panel defi-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('flame', 14)} Défi d’un ami</span>
+          <h2>Colle un code VLM3- et compare ton score</h2>
+          <p>Un ami t'envoie un code VLM3- (ou un ancien code VLM2-) : il contient le niveau complet, le nom du créateur et son score. Colle-le ci-dessous, joue le niveau, et ton score final se compare à celui du créateur. Aucun serveur, aucun compte : le code suffit, même hors ligne.</p>
+          <div class="mode-facts">
+            <span class="chip">${icon('quill', 13)} Code VLM3- compressé</span>
+            <span class="chip">${icon('flame', 13)} ${st.defisPlayed} défi(s) relevé(s)</span>
+            <span class="chip">${icon('trophy', 13)} ${st.defisBeaten} créateur(s) battu(s)</span>
+            <span class="chip">${icon('wave', 13)} Hors ligne · sans serveur</span>
+          </div>
+        </div>
+        <div class="head-stat"><b>${st.defisPlayed}</b><span>défis d’amis lancés</span></div>
+      </div>
+      <label class="editor-field defi-field"><span>Code de défi (VLM3-…)</span>
+        <textarea id="defi-code" class="editor-code" rows="4" placeholder="Colle ici le code VLM3- de ton ami…" aria-label="Code défi"></textarea>
+      </label>
+      <div class="marathon-cta">
+        <button class="btn primary lg" data-action="defi-start">${icon('flame', 18)} Relever le défi</button>
+        <button class="btn ghost" data-action="nav" data-screen="atelier">${icon('quill', 16)} Créer un code défi dans l’Atelier</button>
+      </div>
+      <p class="soft-note">Astuce : dans l’Atelier, « Exporter le code » produit un VLM3- court pour partager ton niveau, et « Code défi (VLM3-) » y ajoute ton nom et ton score.</p>
+    </section>`;
   }
 
   private viewDuo(): string {
@@ -2602,7 +2795,7 @@ class VelumApp {
         <div>
           <span class="eyebrow">${icon('heart', 14)} Duo local</span>
           <h2>Deux Lumens, un seul rêve</h2>
-          <p>Deux joueurs sur le même écran, sur n'importe lequel des 37 niveaux existants — sans qu'aucun niveau ne soit modifié. Choisissez l'écran partagé horizontal (chacun sa vue, son Lumen et sa couleur) ou le mode solidaire (les deux Lumens courent côte à côte dans la même vue).</p>
+          <p>Deux joueurs sur le même écran, sur n'importe lequel des 45 niveaux existants — sans qu'aucun niveau ne soit modifié. Choisissez l'écran partagé horizontal (chacun sa vue, son Lumen et sa couleur) ou le mode solidaire (les deux Lumens courent côte à côte dans la même vue).</p>
           <div class="mode-facts">
             <span class="chip">${icon('heart', 13)} ${DUO_LIVES} vies communes</span>
             <span class="chip">${icon('feather', 13)} Sauvetage en plein vol</span>
@@ -2955,7 +3148,7 @@ class VelumApp {
       return `<article class="glass boss-card ${unlocked ? '' : 'locked'} ${done ? 'done' : ''}" style="--ba:${b.accent};--ba2:${b.accent2}">
         <div class="boss-card-art"><span class="boss-orbit"></span>${icon('mask', 44)}</div>
         <div class="boss-card-copy">
-          <span class="eyebrow">Gardien ${['I', 'II', 'III', 'IV', 'V'][b.order]} · ${esc(b.epithet)}</span>
+          <span class="eyebrow">Gardien ${['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'][b.order]} · ${esc(b.epithet)}</span>
           <div class="boss-card-title"><h2>${esc(b.name)}</h2>${done ? `<span class="done-badge">${icon('check', 13)} Vaincu</span>` : unlocked ? '<span class="open-badge">Ouvert</span>' : ''}</div>
           <p>${esc(b.blurb)}</p>
           <div class="boss-phases">${phaseChips}</div>
@@ -2978,7 +3171,7 @@ class VelumApp {
       <div class="mp-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Gardiens des Heures</span>
-          <h2>Six boss musicaux, six pistes dédiées</h2>
+          <h2>Sept boss musicaux, sept pistes dédiées</h2>
           <p>Chaque Gardien attaque en rythme : ses colonnes de lumière et ses notes noires s'annoncent une mesure à l'avance, et chaque mesure change de phrase à chaque phase. Trois paliers de santé à briser ; une chute relance au début de la phase en cours, pas du combat. Chaque Gardien a sa propre piste, synchronisée, avec montées et transitions.</p>
         </div>
         <div class="head-stat"><b>${BOSSES.filter((b) => this.save.bosses[b.id]?.defeated).length}/${BOSSES.length}</b><span>Gardiens vaincus</span></div>
@@ -3553,17 +3746,17 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse dix mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale et Le Beffroi ; la musique est composée en direct par un synthétiseur Web Audio à partir de 48 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne dix niveaux tirés au sort avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse onze mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, puis aux Serres de Verre, leurs parois de verre et La Jardinière ; la musique est composée en direct par un synthétiseur Web Audio à partir de 53 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne dix niveaux tirés au sort avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
-            <div><b>48</b><span>pistes originales synthétisées</span></div>
+            <div><b>53</b><span>pistes originales synthétisées</span></div>
             <div><b>29</b><span>niveaux miroirs historiques</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 2.4.0 « Les Fondations, Le Beffroi et Le Relais ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.5.0 « Le Partage ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;
@@ -3794,11 +3987,12 @@ class VelumApp {
             <button class="btn primary lg" data-action="editor-test">${icon('play', 18)} Tester le niveau</button>
             <button class="btn gold" data-action="editor-save">${icon('check', 16)} Enregistrer</button>
             <button class="btn ghost" data-action="editor-export">${icon('download', 16)} Exporter le code</button>
+            <button class="btn gold" data-action="editor-defi">${icon('flame', 16)} Code défi (VLM3-)</button>
             <button class="btn ghost" data-action="editor-import">${icon('upload', 16)} Importer le code</button>
             <button class="btn ghost" data-action="editor-clear">${icon('trash', 16)} Vider</button>
           </div>
-          <textarea id="editor-code" class="editor-code" rows="2" placeholder="Colle ici un code VLM2-… puis clique sur Importer le code." aria-label="Code du niveau"></textarea>
-          <p class="soft-note">Code court : préfixe VLM2- suivi du niveau encodé en base64. Donne-le à un ami : il le colle ici et joue ton niveau à l'identique.</p>
+          <textarea id="editor-code" class="editor-code" rows="2" placeholder="Colle ici un code VLM3- (ou VLM2-)… puis clique sur Importer le code." aria-label="Code du niveau"></textarea>
+          <p class="soft-note">Code court compressé VLM3- (les anciens codes VLM2- restent lisibles) : il contient le niveau complet. Donne-le à un ami : il le colle ici ou dans « Défi d'un ami » et joue ton niveau à l'identique, hors ligne.</p>
         </section>
       </div>
     </main>`;

@@ -260,6 +260,9 @@ export function createRun(level: Level, options: RunOptions): RunState {
     localGravityTriggers: 0,
     localGravityWallX: 0,
     lastLocalGravity: null,
+    brokenGlass: (level.glassWalls ?? []).map(() => false),
+    glassBroken: 0,
+    glassMisses: 0,
   };
 }
 
@@ -914,6 +917,37 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     }
   }
 
+  // --- v2.5 Glass panes: struck on the beat they shatter; off the beat they hold and cost an attempt.
+  const glassWalls = level.glassWalls;
+  if (glassWalls) {
+    for (let i = 0; i < glassWalls.length; i++) {
+      if (state.brokenGlass[i]) continue;
+      const g = glassWalls[i];
+      if (!overlap(p.x, p.y, p.w, p.h, g.x, g.y, g.w, g.h)) continue;
+      // Glass has its own tight window (16 % of a beat): half a beat is off tempo.
+      const gPhase = state.time / (60 / level.bpm);
+      const gDist = Math.abs(gPhase - Math.round(gPhase));
+      if (gDist <= 0.16) {
+        state.brokenGlass[i] = true;
+        state.glassBroken += 1;
+        emit(state, 'glass');
+        continue;
+      }
+      // Off the beat: the pane resists. The impact pushes Lumen back and costs one attempt.
+      if (p.vx > 0) p.x = g.x - p.w;
+      else if (p.vx < 0) p.x = g.x + g.w;
+      p.vx = 0;
+      if (p.dashTimer > 0) {
+        p.dashTimer = 0;
+        p.vx = 0;
+      }
+      state.glassMisses += 1;
+      emit(state, 'glassMiss');
+      kill(state, 'glass');
+      return;
+    }
+  }
+
   // --- Vertical collision.
   const wasGrounded = p.grounded;
   p.y += p.vy * sdt;
@@ -1167,7 +1201,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       for (const a of level.bossAttacks) {
         if (beat < a.hitBeat - a.activeBeats / 2 || beat > a.hitBeat + a.activeBeats / 2) continue;
         if (a.lanes && !a.lanes.includes(p.lane)) continue;
-        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell') {
+        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell' || a.kind === 'tendril' || a.kind === 'root') {
           if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, a.x + 2, a.y, a.w - 4, a.h)) {
             kill(state, 'boss');
             return;

@@ -32,6 +32,8 @@ export const CHRONO_SCALE = 0.45;
 export const UPDRIFT_CAP = 430;
 /** Delay between Lumen and its echo (seconds of real time). */
 export const ECHO_DELAY = 1.05;
+/** v2.5 Mode Écho: the best-run ghost replays this many seconds behind Lumen. */
+export const ECHO_DELAY_MODE = 1.5;
 /** Delay in simulation ticks at TICK = 1/120 s. */
 export const ECHO_TICKS = 126;
 /** Recording window of the echo ring buffer. */
@@ -61,7 +63,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -79,9 +81,10 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   rewrite: 'Rature',
   echo: 'Écho',
   localgrav: 'Gravité locale',
+  glass: 'Verre',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi';
 
 export interface TempSpec {
   period: number;
@@ -258,9 +261,19 @@ export interface EchoGate {
   h: number;
 }
 
+/** v2.5: a pane of glass that shatters when struck on the beat. */
+export interface GlassWall {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Beat on which the pane can be shattered. */
+  beat: number;
+}
+
 export interface BossAttack {
   id: number;
-  kind: 'strike' | 'note' | 'wave' | 'bell';
+  kind: 'strike' | 'note' | 'wave' | 'bell' | 'tendril' | 'root';
   x: number;
   y: number;
   w: number;
@@ -345,6 +358,8 @@ export interface Level {
   teleporters?: Teleporter[];
   /** v2.4: local gravity fields (World X). */
   localGravityZones?: LocalGravityZone[];
+  /** v2.5: panes of glass (World XI). */
+  glassWalls?: GlassWall[];
 }
 
 export interface InputFrame {
@@ -504,6 +519,10 @@ export interface RunState {
   localGravityWallX: number;
   /** v2.4: last local gravity direction seen, for HUD and tests. */
   lastLocalGravity: 'up' | 'left' | 'right' | null;
+  /** v2.5: glass panes smashed / attempts lost on a pane. */
+  brokenGlass: boolean[];
+  glassBroken: number;
+  glassMisses: number;
 }
 
 export interface RunResult {

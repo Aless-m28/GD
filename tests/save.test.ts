@@ -391,17 +391,17 @@ describe('modes : records et statistiques', () => {
 
 describe('succès et cosmétiques', () => {
   it('compte 58 succès uniques et 46 cosmétiques répartis en 5 catégories', () => {
-    expect(ACHIEVEMENTS).toHaveLength(63);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(63);
-    expect(COSMETICS).toHaveLength(54);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(54);
+    expect(ACHIEVEMENTS).toHaveLength(69);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(69);
+    expect(COSMETICS).toHaveLength(62);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(62);
     const cats: CosmeticCategory[] = ['skin', 'trail', 'particles', 'palette', 'victory'];
     for (const c of cats) expect(cosmeticsByCategory(c).length).toBeGreaterThanOrEqual(4);
-    expect(cosmeticsByCategory('skin')).toHaveLength(17);
-    expect(cosmeticsByCategory('trail')).toHaveLength(12);
-    expect(cosmeticsByCategory('particles')).toHaveLength(9);
-    expect(cosmeticsByCategory('palette')).toHaveLength(9);
-    expect(cosmeticsByCategory('victory')).toHaveLength(7);
+    expect(cosmeticsByCategory('skin')).toHaveLength(19);
+    expect(cosmeticsByCategory('trail')).toHaveLength(14);
+    expect(cosmeticsByCategory('particles')).toHaveLength(11);
+    expect(cosmeticsByCategory('palette')).toHaveLength(10);
+    expect(cosmeticsByCategory('victory')).toHaveLength(8);
     for (const c of COSMETICS) {
       expect(CATEGORY_LABEL[c.category]).toBeTruthy();
       expect(c.requirement.length).toBeGreaterThan(3);
@@ -456,6 +456,11 @@ describe('succès et cosmétiques', () => {
     full.stats.epreuveBestWave = 8;
     full.stats.epreuveBestScore = 7000;
     full.stats.museumVisits = 1;
+    full.stats.glassBroken = 10;
+    full.stats.echoWon = 1;
+    full.stats.defisPlayed = 3;
+    full.stats.defisBeaten = 1;
+    full.stats.vlm3Shared = 1;
     const ctx = makeContext(full);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(full);
