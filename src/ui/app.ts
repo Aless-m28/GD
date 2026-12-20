@@ -381,6 +381,19 @@ class DeferredRenderer {
     if (this.impl) return this.impl.getStats();
     return { engine: 'three', quality: 'low', drawCalls: 0, triangles: 0, lights: 0, geometries: 0, textures: 0, programs: 0, pixelRatio: 1, lanes: 1 };
   }
+  // v2.4: debug/E2E hook — keep read/write access to the live renderer's scene fields.
+  private liveField(name: string): unknown {
+    return this.impl ? (this.impl as unknown as Record<string, unknown>)[name] : undefined;
+  }
+  private setLiveField(name: string, value: unknown): void {
+    if (this.impl) (this.impl as unknown as Record<string, unknown>)[name] = value;
+  }
+  get gameScene(): unknown { return this.liveField('gameScene') ?? null; }
+  get lumen2(): unknown { return this.liveField('lumen2') ?? null; }
+  get transT(): number { return Number(this.liveField('transT') ?? 0); }
+  set transT(v: number) { this.setLiveField('transT', v); }
+  get camReady(): boolean { return this.liveField('camReady') === undefined ? true : Boolean(this.liveField('camReady')); }
+  set camReady(v: boolean) { this.setLiveField('camReady', v); }
 }
 
 class VelumApp {
@@ -2965,7 +2978,7 @@ class VelumApp {
       <div class="mp-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Gardiens des Heures</span>
-          <h2>Cinq boss musicaux, cinq pistes dédiées</h2>
+          <h2>Six boss musicaux, six pistes dédiées</h2>
           <p>Chaque Gardien attaque en rythme : ses colonnes de lumière et ses notes noires s'annoncent une mesure à l'avance, et chaque mesure change de phrase à chaque phase. Trois paliers de santé à briser ; une chute relance au début de la phase en cours, pas du combat. Chaque Gardien a sa propre piste, synchronisée, avec montées et transitions.</p>
         </div>
         <div class="head-stat"><b>${BOSSES.filter((b) => this.save.bosses[b.id]?.defeated).length}/${BOSSES.length}</b><span>Gardiens vaincus</span></div>
@@ -3540,11 +3553,12 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse huit mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs et à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme ; la musique est composée en direct par un synthétiseur Web Audio à partir de 43 partitions originales. L'Atelier permet de créer ses propres niveaux, et le Marathon enchaîne dix niveaux tirés au sort avec une seule vie.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse dix mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale et Le Beffroi ; la musique est composée en direct par un synthétiseur Web Audio à partir de 48 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne dix niveaux tirés au sort avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
-            <div><b>43</b><span>pistes originales synthétisées</span></div>
+            <div><b>48</b><span>pistes originales synthétisées</span></div>
+            <div><b>29</b><span>niveaux miroirs historiques</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>

@@ -155,8 +155,8 @@ async function desktop(browser) {
   check('Modes : Miroir — verrouillé sans niveau ouvert', (await page.locator('.mirror-row.locked').count()) > 0, `${await page.locator('.mirror-row.locked').count()} verrouillés`);
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Modes : Gardiens — 5 boss musicaux', (await page.locator('.boss-card').count()) === 5);
-  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 5);
+  check('Modes : Gardiens — 6 boss musicaux', (await page.locator('.boss-card').count()) === 6);
+  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 6);
   await page.screenshot({ path: path.join(OUT, 'desktop-bosses.png') });
   await page.locator('.seg-tab[data-tab="challenge"]').click();
   await page.waitForSelector('.contract-grid');
@@ -217,14 +217,14 @@ async function desktop(browser) {
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(400);
-  check('Personnalisation : 15 apparences', (await page.locator('.cos-card').count()) === 15);
+  check('Personnalisation : 17 apparences', (await page.locator('.cos-card').count()) === 17);
   check('Personnalisation : aperçu portrait dessiné', await page.evaluate(() => {
     const c = document.getElementById('portrait-canvas');
     return Boolean(c && c.width > 100 && c.height > 100);
   }));
   await page.locator('.seg-tab[data-cat="victory"]').click();
   await page.waitForTimeout(200);
-  check('Personnalisation : 6 animations de victoire', (await page.locator('.cos-card').count()) === 6);
+  check('Personnalisation : 7 animations de victoire', (await page.locator('.cos-card').count()) === 7);
   await page.screenshot({ path: path.join(OUT, 'desktop-customize.png') });
 
   // Succès.
@@ -460,7 +460,7 @@ async function showcase(browser) {
   await page.waitForSelector('.modes-screen');
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Gardiens : 5 cartes, 4 vaincus, aucun scellé', (await page.locator('.boss-card').count()) === 5 && (await page.locator('.boss-card.done').count()) === 4 && (await page.locator('.boss-card.locked').count()) === 0, `${await page.locator('.boss-card.done').count()} vaincus`);
+  check('Gardiens : 6 cartes, 4 vaincus, 1 scellé', (await page.locator('.boss-card').count()) === 6 && (await page.locator('.boss-card.done').count()) === 4 && (await page.locator('.boss-card.locked').count()) === 1, `${await page.locator('.boss-card.done').count()} vaincus`);
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   const mirrorBtns = await page.locator('.mirror-row [data-action="mirror-start"]').count();
@@ -698,7 +698,7 @@ async function v21mer(browser) {
   const merCards = await page.locator('.level-card').count();
   const merText = await page.locator('.campaign-screen').innerText();
   check('v2.1 Campagne : La Mer Sans Fond, 4 niveaux, 2 Hard + 2 Master', merCards === 4 && /La Mer Sans Fond/.test(merText) && /Marées Hautes/.test(merText) && /La Baleine des Marées/.test(merText), `${merCards} cartes`);
-  check('v2.2 Campagne : les 5 Gardiens sont annoncés dans la Mer', /Les cinq Gardiens/.test(merText) && (await page.locator('.boss-row').count()) === 5);
+  check('v2.4 Campagne : les 6 Gardiens sont annoncés dans la Mer', /Les six Gardiens|Les 6 Gardiens/.test(merText) && (await page.locator('.boss-row').count()) === 6);
 
   // Mode Fantôme à l'écran : fantôme visible quand l'option est active, caché sinon.
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
@@ -815,7 +815,7 @@ async function v21mer(browser) {
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
   const bossText = await page.locator('.boss-panel').innerText();
-  check('v2.2 Gardiens : La Baleine des Marées listée, 5 cartes dont 3 vaincues', /La Baleine des Marées/.test(bossText) && (await page.locator('.boss-card').count()) === 5 && (await page.locator('.boss-card.done').count()) === 3);
+  check('v2.4 Gardiens : La Baleine des Marées listée, 6 cartes dont 3 vaincues', /La Baleine des Marées/.test(bossText) && (await page.locator('.boss-card').count()) === 6 && (await page.locator('.boss-card.done').count()) === 3);
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   check('v2.1 Miroir : toujours 29 niveaux (monde VIII exclu)', (await page.locator('.mirror-row').count()) === 29);
