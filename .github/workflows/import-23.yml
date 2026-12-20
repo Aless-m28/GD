@@ -1,0 +1,27 @@
+name: Import VELUM v2.3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Telecharger et extraire VELUM v2.3
+        run: |
+          curl -fsSL "https://tmpfiles.org/dl/1797726412.1b918f0feaa6d55c/wJAas3vbxw0V/velum23d.tgz" -o /tmp/velum23d.tgz
+          mkdir -p /tmp/v23d && tar -xzf /tmp/velum23d.tgz -C /tmp/v23d
+          rm -rf /tmp/v23d/.tmp23
+          cp -a /tmp/v23d/. .
+          rm -rf .tmp23
+      - name: Commit et push
+        run: |
+          git config user.name "Aless-m28"
+          git config user.email "malessio869@gmail.com"
+          git add -A
+          git commit -m "perf: Duo sous 40 draw calls (decor allegé) + README chiffres reels + e2e robuste" || echo "nothing to commit"
+          git push origin main
