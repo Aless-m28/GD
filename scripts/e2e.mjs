@@ -1314,16 +1314,17 @@ async function v23epreuve(browser) {
   const e0 = await page.evaluate(() => ({ mode: window.__velum.session.mode, bpm: window.__velum.session.level.bpm, kind: window.__velum.session.level.generated?.kind, hud: document.querySelector('.hud')?.innerText ?? '', stats: window.__velum.renderer.getStats() }));
   check('v2.3 Épreuve : arène sans fin calée sur le tempo (138 BPM), HUD vague et multiplicateur', e0.mode === 'epreuve' && e0.bpm === 138 && e0.kind === 'epreuve' && /Vague 1/.test(e0.hud) && /×1/.test(e0.hud), `${e0.bpm} BPM · ${e0.hud.replace(/\s+/g, ' ').slice(0, 40)}`);
   check('v2.3 Épreuve : budget 3D respecté', e0.stats.drawCalls > 0 && e0.stats.drawCalls <= 40 && e0.stats.triangles <= 90000 && e0.stats.lights === 3, `${e0.stats.drawCalls} calls, ${e0.stats.triangles} tris`);
-  await page.evaluate(() => { const st = window.__velum.session.state; st.player.x = st.level.startX + 5 * 8 * st.level.beatPx + 24; st.player.y = st.level.groundY; });
-  await page.keyboard.down('KeyD');
-  // Wait in real time until the wave counter reaches tier II (slow software rendering on the deployed site can take several seconds).
+  // Teleport into wave 6 while staying airborne, then creep forward: wave and tier follow the arena position,
+  // whatever the real frame rate (the deployed site can run at ~1 fps under software WebGL).
+  await page.evaluate(() => { const st = window.__velum.session.state; st.player.x = st.level.startX + 5 * 8 * st.level.beatPx + 24; st.player.y = st.level.groundY - 260; st.player.vy = 0; });
   let e1 = { hud: '', stats: { drawCalls: 0, triangles: 0, lights: 0 }, score: 0 };
   for (let i = 0; i < 60; i++) {
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(160);
+    await page.evaluate(() => { const st = window.__velum.session?.state; if (!st) return; st.player.x += 22; st.player.y = st.level.groundY - 260; st.player.vy = 0; });
+    await page.waitForTimeout(60);
     e1 = await page.evaluate(() => ({ hud: document.querySelector('.hud')?.innerText ?? '', stats: window.__velum.renderer.getStats(), score: window.__velum.session?.state?.score ?? 0 }));
     if (/Vague ([6-9]|[1-9][0-9])/.test(e1.hud)) break;
   }
-  await page.keyboard.up('KeyD');
   check('v2.3 Épreuve : palier II et multiplicateur ×1,25 atteints en rythme', /Vague [6-8]/.test(e1.hud) && /×1\.25|×1\.5|×1\.8|×2\.2/.test(e1.hud), e1.hud.replace(/\s+/g, ' ').slice(0, 60));
   await page.screenshot({ path: path.join(OUT, 'desktop-v23-epreuve.png') });
   await page.evaluate(() => { const st = window.__velum.session.state; st.dead = true; st.lives = 0; st.deathCause = 'Chute'; });
