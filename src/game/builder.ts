@@ -31,6 +31,7 @@ import {
   BoostPad,
   Teleporter,
   HazardPulse,
+  LocalGravityZone,
 } from './types';
 
 export interface LevelMeta {
@@ -96,6 +97,7 @@ export class LevelBuilder {
   private reverseZones: ReverseZone[] = [];
   private boosts: BoostPad[] = [];
   private teleporters: Teleporter[] = [];
+  private localGravityZones: LocalGravityZone[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -694,6 +696,84 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * v2.4 Local gravity toward the ceiling: entering the field flips gravity
+   * upward for `duration` seconds, so Lumen falls onto a ceiling slab and can
+   * jump over ceiling thorns before normal gravity returns.
+   */
+  localGravityCeiling(beat: number, beats: number, opts: { ceilH?: number; duration?: number; thorns?: number[] } = {}): this {
+    const ceilH = opts.ceilH ?? 160;
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    this.localGravityZones.push({
+      x: Math.round(x0),
+      y: Math.round(GROUND_Y - ceilH - 320),
+      w: Math.round(w),
+      h: Math.round(ceilH + 360),
+      dir: 'up',
+      duration: opts.duration ?? 2.8,
+    });
+    this.addSolid({
+      x: Math.round(x0 - 18),
+      y: Math.round(GROUND_Y - ceilH - 28),
+      w: Math.round(w + 36),
+      h: 28,
+      kind: 'slab',
+    });
+    if (opts.thorns) this.ceilingThorns(beat, ceilH, opts.thorns);
+    return this;
+  }
+
+  /**
+   * v2.4 Local gravity toward a side wall: entering the field pulls Lumen
+   * sideways onto a wall for `duration` seconds. 'left' uses a tall wall at the
+   * field entrance (Lumen is pinned to the wall then resumes); 'right' uses a
+   * low wall at the field exit, cleared with a jump once gravity returns.
+   */
+  localGravityWall(beat: number, beats: number, dir: 'left' | 'right', opts: { wallH?: number; wallW?: number; duration?: number; cue?: boolean } = {}): this {
+    const wallW = opts.wallW ?? 30;
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    if (dir === 'left') {
+      // The field's left edge is an energy membrane (a paroi): Lumen enters,
+      // is pulled back onto it, sticks for the duration, then runs on.
+      const lead = 90;
+      this.localGravityZones.push({
+        x: Math.round(x0 - lead),
+        y: Math.round(GROUND_Y - 300),
+        w: Math.round(w + lead),
+        h: 400,
+        dir: 'left',
+        duration: opts.duration ?? 1.15,
+      });
+    } else {
+      // The field's right edge is an energy membrane (a paroi): Lumen sticks to
+      // it for the duration, then normal gravity returns on the ground.
+      const lead = 90;
+      this.localGravityZones.push({
+        x: Math.round(x0),
+        y: Math.round(GROUND_Y - 300),
+        w: Math.round(w + lead),
+        h: 400,
+        dir: 'right',
+        duration: opts.duration ?? 1.15,
+      });
+    }
+    return this;
+  }
+
+  /** Boss 6 (v2.4): a wide bronze bell that must be jumped over on `beat`. */
+  bossBell(beat: number, opts: { w?: number; h?: number; jump?: boolean; lead?: number; activeBeats?: number } = {}): this {
+    const w = opts.w ?? 84;
+    const h = opts.h ?? 92;
+    const xC = this.X(beat);
+    const x = Math.round(xC - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    this.bossAttacks.push({ id: this.nextId++, kind: 'bell', x, y: GROUND_Y - h, w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats });
+    if (opts.jump !== false) this.cues.push({ x: x + w / 2 - (opts.lead ?? 150), type: 'jump' });
+    return this;
+  }
+
   // ---------------------------------------------------------------- build
 
   private floorIntervals(): BeatRange[] {
@@ -756,6 +836,7 @@ export class LevelBuilder {
       ...(this.bossSpec ? { boss: this.bossSpec, bossAttacks: this.bossAttacks } : {}),
       ...(this.meta.lanes ? { lanes: this.meta.lanes } : {}),
       ...(this.meta.noMirror ? { noMirror: true } : {}),
+      ...(this.localGravityZones.length ? { localGravityZones: this.localGravityZones } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
       ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),

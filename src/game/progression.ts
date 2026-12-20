@@ -68,9 +68,13 @@ export interface ProgressContext {
   epreuveBestWave: number;
   epreuveBestScore: number;
   museumVisits: number;
+  // ── v2.4
+  localGravity: number;
+  relaisRuns: number;
+  relaisBestTime: number | null;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -191,6 +195,9 @@ export function makeContext(save: SaveData): ProgressContext {
     epreuveBestWave: save.stats.epreuveBestWave ?? 0,
     epreuveBestScore: save.stats.epreuveBestScore ?? 0,
     museumVisits: save.stats.museumVisits ?? 0,
+    localGravity: save.stats.localGravity ?? 0,
+    relaisRuns: save.stats.relaisRuns ?? 0,
+    relaisBestTime: save.relais?.bestTime ?? null,
   };
 }
 
@@ -221,16 +228,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 37 niveaux de la campagne.', icon: 'infinity', target: 37, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 41 niveaux de la campagne.', icon: 'infinity', target: 41, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 111 fragments d'aurore de la campagne.", icon: 'shard', target: 111, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 123 fragments d'aurore de la campagne.", icon: 'shard', target: 123, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 111 étoiles de la campagne.', icon: 'crown', target: 111, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 123 étoiles de la campagne.', icon: 'crown', target: 123, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -275,6 +282,12 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'epreuve_score', name: "Maître de l'Arène", description: "Dépasser 6 000 points dans L'Épreuve.", icon: 'trophy', target: 6000, unit: 'points', value: (c) => c.epreuveBestScore },
   { id: 'musee_visiteur', name: 'Visiteur du Musée', description: 'Entrer dans le Musée de VELUM.', icon: 'palette', target: 1, unit: 'visite', value: (c) => c.museumVisits },
   { id: 'cinq_aiguilles', name: 'Les Cinq Aiguilles', description: 'Vaincre les cinq Gardiens.', icon: 'crown', target: 5, unit: 'Gardiens', value: (c) => c.bossesDefeated },
+  // ── v2.4 achievements (5): Les Fondations, local gravity, Le Beffroi, Relais
+  { id: 'world_fondations', name: 'Les Fondations', description: 'Terminer les 4 niveaux des Fondations.', icon: 'grid', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[9] ?? 0 },
+  { id: 'gravite_dix', name: 'Sens Dessus Dessous', description: 'Déclencher 10 champs de gravité locale.', icon: 'feather', target: 10, unit: 'champs', value: (c) => c.localGravity },
+  { id: 'beffroi', name: 'Le Beffroi', description: 'Vaincre Le Beffroi, sixième Gardien.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => (c.save.bosses?.['boss6']?.defeated ? 1 : 0) },
+  { id: 'relais_fin', name: 'Passer le Relais', description: 'Terminer un Relais, cinq niveaux d’affilée.', icon: 'flame', target: 1, unit: 'relais', value: (c) => c.relaisRuns },
+  { id: 'relais_trois', name: 'Relais de Maître', description: 'Terminer 3 Relais.', icon: 'infinity', target: 3, unit: 'relais', value: (c) => c.relaisRuns },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -356,6 +369,15 @@ export const COSMETICS: CosmeticDef[] = [
   // ── v2.3 cosmetics (2): the Duo wing and the Museum trail
   { id: 'duo', category: 'skin', name: 'Aile de Duo', description: 'Deux ailes jumelles, l’une d’or et l’autre de roseau, pour courir à deux sur le même écran.', requirement: 'Terminer un niveau en Duo local', preview: ['#fff3dc', '#ffcf7a', '#7ad7ff'], unlocked: (c) => c.duoRuns >= 1 },
   { id: 'musee', category: 'trail', name: 'Traînée de Musée', description: 'Un fil de lumière pâle, comme la trace d’un pinceau sur le mur d’une galerie.', requirement: 'Entrer dans le Musée de VELUM', preview: ['#f4f0ff', '#c9b8ff', '#ffe6b8'], unlocked: (c) => c.museumVisits >= 1 },
+  // ── v2.4 cosmetics (8): World X, Le Beffroi, local gravity, Relay
+  { id: 'fondation', category: 'skin', name: 'Fondation', description: 'Une peau de travertin et d’or vieux, taillée dans les assises du monde X.', requirement: 'Terminer Les Fondations', preview: ['#fff1d8', '#d9a45a', '#7fe0d0'], unlocked: (c) => Boolean(c.worldCompleted[9]) },
+  { id: 'beffroi', category: 'skin', name: 'Aile du Beffroi', description: 'Des ailes de bronze et de vitrail, offertes par la chute du sixième Gardien.', requirement: 'Vaincre Le Beffroi', preview: ['#ffe6b0', '#ffc15a', '#7fe0d0'], unlocked: (c) => Boolean(c.save.bosses?.['boss6']?.defeated) },
+  { id: 'gravite', category: 'trail', name: 'Traînée de Gravité', description: 'Un ruban d’or qui plonge vers le plafond puis remonte vers le sol.', requirement: 'Déclencher 10 champs de gravité locale', preview: ['#ffe0a0', '#ffc15a', '#7fe0d0'], unlocked: (c) => c.localGravity >= 10 },
+  { id: 'relais', category: 'trail', name: 'Traînée de Relais', description: 'Cinq éclats de lumière qui se passent le flambeau derrière Lumen.', requirement: 'Terminer un Relais', preview: ['#fff3dc', '#ffb04a', '#ff5a48'], unlocked: (c) => c.relaisRuns >= 1 },
+  { id: 'pierre', category: 'particles', name: 'Éclats de Pierre', description: 'Des éclats de travertin et de turquoise qui s’élèvent à chaque saut.', requirement: 'Terminer Les Fondations', preview: ['#e8d2b0', '#7fe0d0'], unlocked: (c) => Boolean(c.worldCompleted[9]) },
+  { id: 'cloches', category: 'particles', name: 'Cloches de Bronze', description: 'De minuscules cloches tintent autour de Lumen à chaque temps fort.', requirement: 'Vaincre Le Beffroi', preview: ['#ffc15a', '#7fe0d0'], unlocked: (c) => Boolean(c.save.bosses?.['boss6']?.defeated) },
+  { id: 'fondations', category: 'palette', name: 'Fondations', description: 'L’ocre des piliers, le turquoise de la voûte et le bronze du cœur.', requirement: 'Terminer Les Fondations', preview: ['#ffc15a', '#7fe0d0', '#2a1c18'], unlocked: (c) => Boolean(c.worldCompleted[9]) },
+  { id: 'beffroi_victoire', category: 'victory', name: 'Grand Tocsin', description: 'Une onde de bronze et d’or parcourt l’écran : la sixième cloche a sonné.', requirement: 'Vaincre Le Beffroi', preview: ['#ffc15a', '#7fe0d0', '#fff1d8'], unlocked: (c) => Boolean(c.save.bosses?.['boss6']?.defeated) },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

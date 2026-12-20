@@ -34,7 +34,7 @@ import { TRACKS } from '../src/audio/tracks';
 
 describe('v2.3 — Le Duo local', () => {
   it('crée deux Lumens sur n’importe lequel des 37 niveaux sans modifier un seul niveau', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(37);
+    expect(CAMPAIGN_LEVELS).toHaveLength(41);
     const before = CAMPAIGN_LEVELS.map((l) => `${l.id}:${l.solids.length}:${l.hazards.length}:${l.finishX}`).join('|');
     for (const l of CAMPAIGN_LEVELS) {
       const duo = createDuo(l, true);
@@ -231,13 +231,13 @@ describe('v2.3 — L’Épreuve : arène sans fin', () => {
 });
 
 describe('v2.3 — Le Musée de VELUM', () => {
-  it('expose les 46 cosmétiques, 9 mondes, 5 Gardiens, 43 musiques et 58 succès', () => {
-    expect(COSMETICS).toHaveLength(46);
-    expect(ACHIEVEMENTS).toHaveLength(58);
-    expect(WORLD_CONCEPTS).toHaveLength(9);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(5);
-    expect(CONCEPT_BOOK).toHaveLength(14);
-    expect(MUSEUM_TRACKS).toHaveLength(43);
+  it('expose les cosmétiques, les mondes, les Gardiens, les musiques et les succès à jour', () => {
+    expect(COSMETICS).toHaveLength(54);
+    expect(ACHIEVEMENTS).toHaveLength(63);
+    expect(WORLD_CONCEPTS).toHaveLength(10);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(6);
+    expect(CONCEPT_BOOK).toHaveLength(16);
+    expect(MUSEUM_TRACKS).toHaveLength(48);
     expect(MUSEUM_TRACKS.every((t) => TRACKS[t.id].title === t.title && t.origin.length > 3 && t.bpm > 0)).toBe(true);
     expect(MUSEUM_TRACKS.some((t) => /Horloge Inverse/.test(t.origin))).toBe(true);
     expect(MUSEUM_TRACKS.some((t) => /Gardien/.test(t.origin))).toBe(true);
@@ -336,7 +336,7 @@ describe('v2.3 — La Chronique de Lumen : 12 fragments, épilogue final, FR/EN'
     const fourIds = Object.keys(save.bosses);
     void fourIds;
     expect(unlockedChronicleIds(save, 111, 4)).not.toContain('epilogue_final');
-    for (const b of BOSSES) save.bosses[b.id] = { defeated: true, bestTime: 60, completions: 1, deaths: 0, bestAccuracy: 95 };
+    for (const b of BOSSES.slice(0, 5)) save.bosses[b.id] = { defeated: true, bestTime: 60, completions: 1, deaths: 0, bestAccuracy: 95 };
     const ctx = makeContext(save);
     expect(ctx.bossesDefeated).toBe(5);
     expect(unlockedChronicleIds(save, 111, ctx.bossesDefeated)).toContain('epilogue_final');
@@ -375,9 +375,9 @@ describe('v2.3 — La Chronique de Lumen : 12 fragments, épilogue final, FR/EN'
     expect(re.epreuve.bestWave).toBe(9);
   });
 
-  it('ajoute 6 succès et 2 cosmétiques, portant le total à 58 succès et 46 cosmétiques', () => {
-    expect(ACHIEVEMENTS).toHaveLength(58);
-    expect(COSMETICS).toHaveLength(46);
+  it('ajoute 6 succès et 2 cosmétiques, portant les totaux à jour', () => {
+    expect(ACHIEVEMENTS).toHaveLength(63);
+    expect(COSMETICS).toHaveLength(54);
     for (const id of ['duo_ecran', 'duo_sauveur', 'epreuve_palier', 'epreuve_score', 'musee_visiteur', 'cinq_aiguilles']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }
@@ -414,6 +414,6 @@ describe('v2.3 — Budget 3D et performance', () => {
     expect(epreuveObstacleCount(level)).toBeLessThan(180);
     // Le Musée expose des données légères, sans image externe.
     expect(CONCEPT_BOOK.every((c) => !/http|\.png|\.jpg/.test(c.art))).toBe(true);
-    expect(MUSEUM_TRACKS.length).toBe(43);
+    expect(MUSEUM_TRACKS.length).toBe(48);
   });
 });

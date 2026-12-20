@@ -31,6 +31,7 @@ function makeBoss(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
  * `patterns` is a list of 8-character strings (one character per eighth note):
  *   S = pillar of light (ground strike, must be jumped)
  *   N = low black note (must be jumped)
+ *   B = bronze bell (v2.4 Boss VI: wide bell, must be jumped)
  *   . = rest
  * Attacks are always at least two beats apart so a single jump always clears
  * one and lands before the next telegraph.
@@ -42,10 +43,11 @@ function measures(b: LevelBuilder, from: number, to: number, patterns: string[])
     const pat = patterns[i % patterns.length];
     for (let k = 0; k < pat.length; k++) {
       const ch = pat[k];
-      if (ch !== 'S' && ch !== 'N') continue;
+      if (ch !== 'S' && ch !== 'N' && ch !== 'B') continue;
       const hit = beat + k * 0.5;
       if (hit > to) continue;
       if (ch === 'S') b.bossStrike(hit);
+      else if (ch === 'B') b.bossBell(hit);
       else b.bossNote(hit);
     }
     beat += 4;
@@ -290,6 +292,43 @@ const boss5Level = makeBoss(BOSS5_META, (b) => {
   }
 });
 
+// ────────────────────────────────────────────────────────────── Boss 6 (v2.4)
+
+const BOSS6_META: LevelMeta = {
+  id: 'boss6',
+  index: 26,
+  world: 9,
+  name: 'Le Beffroi',
+  subtitle: 'Sixième Gardien. Sous les Fondations, ses cloches de bronze sonnent la charge.',
+  difficulty: 'Master',
+  bpm: 166,
+  lengthBeats: 124,
+  trackId: 'beffroi',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss6Level = makeBoss(BOSS6_META, (b) => {
+  b.setBoss({
+    id: 'boss6',
+    order: 5,
+    name: 'Le Beffroi',
+    epithet: 'Gardien des Fondations',
+    palette: ['#ffc15a', '#7fe0d0', '#fff1d8'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. Le Carillon' },
+      { startBeat: 38, coreBeat: 78, label: 'II. Les Trois Cloches' },
+      { startBeat: 80, coreBeat: 116, label: 'III. Le Grand Tocsin' },
+    ],
+  });
+  b.hint(0.8, 'Le Beffroi sonne trois fois : piliers, notes et grandes cloches de bronze. Chaque cloche s’annonce une mesure à l’avance et s’enjambe d’un saut. Frappe les trois sceaux.', 'Saut · Cloches');
+  // Phase I — the carillon: sparse pillars and notes, one wide bell every other measure.
+  measures(b, 6, 34, ['S.......', 'B.......', 'N...S...', 'B...N...']);
+  // Phase II — three bells answer each other, two beats apart, still readable.
+  measures(b, 44, 76, ['S...B...', 'N...S...', 'B...N...', 'S...B...']);
+  // Phase III — the great tocsin: the eight-beat phrase, bells on the answering beats.
+  measures(b, 86, 116, ['S...B...', 'N...S...', 'B...N...', 'S...B...', 'N...B...']);
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -345,6 +384,17 @@ export const BOSSES: BossDef[] = [
     accent: '#ffd27a',
     accent2: '#c58aff',
     level: boss5Level,
+  },
+  {
+    id: 'boss6',
+    order: 5,
+    name: 'Le Beffroi',
+    epithet: 'Gardien des Fondations',
+    blurb: 'Sous Les Fondations, le Beffroi bat la mesure avec des cloches de bronze. Trois phases : carillon clairsemé, trois cloches qui se répondent, puis grand tocsin. Chaque cloche s’annonce une mesure à l’avance et s’enjambe d’un saut.',
+    unlockHint: 'Vaincre Le Régisseur Inversé',
+    accent: '#ffc15a',
+    accent2: '#7fe0d0',
+    level: boss6Level,
   },
 ];
 

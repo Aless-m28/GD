@@ -61,7 +61,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -78,9 +78,10 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   reverse: 'Temps inversé',
   rewrite: 'Rature',
   echo: 'Écho',
+  localgrav: 'Gravité locale',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais';
 
 export interface TempSpec {
   period: number;
@@ -131,6 +132,21 @@ export interface BounceWall {
 export interface ReverseZone {
   x: number;
   w: number;
+}
+
+/**
+ * v2.4: local gravity field (World X). Entering the field pulls Lumen toward a
+ * ceiling ('up') or a side wall ('left' / 'right') for a few seconds, then
+ * normal gravity returns. Each field triggers once per attempt.
+ */
+export interface LocalGravityZone {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  dir: 'up' | 'left' | 'right';
+  /** How long the pull lasts, in seconds of game time. */
+  duration: number;
 }
 
 /** v2.2: a speed pad ("cruche de vitesse"): touching it boosts forward speed for a short time. */
@@ -244,7 +260,7 @@ export interface EchoGate {
 
 export interface BossAttack {
   id: number;
-  kind: 'strike' | 'note' | 'wave';
+  kind: 'strike' | 'note' | 'wave' | 'bell';
   x: number;
   y: number;
   w: number;
@@ -327,6 +343,8 @@ export interface Level {
   /** v2.2: speed pads and teleporters (Atelier levels and World IX extras). */
   boosts?: BoostPad[];
   teleporters?: Teleporter[];
+  /** v2.4: local gravity fields (World X). */
+  localGravityZones?: LocalGravityZone[];
 }
 
 export interface InputFrame {
@@ -477,6 +495,15 @@ export interface RunState {
   teleportCooldown: number;
   /** v2.2: beats spent inside reverse-time zones. */
   reverseBeats: number;
+  /** v2.4: active local gravity direction, remaining seconds, one-shot flags and trigger counter. */
+  localGravityDir: 'up' | 'left' | 'right' | null;
+  localGravityTimer: number;
+  localGravityUsed: boolean[];
+  localGravityTriggers: number;
+  /** x of the membrane (left fields) or solid wall face (right fields) that stops the sideways fall. */
+  localGravityWallX: number;
+  /** v2.4: last local gravity direction seen, for HUD and tests. */
+  lastLocalGravity: 'up' | 'left' | 'right' | null;
 }
 
 export interface RunResult {

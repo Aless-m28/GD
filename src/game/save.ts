@@ -12,6 +12,7 @@ import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } f
 import { STORY_MAP } from './story';
 import { CHRONICLE_MAP } from './chronicle';
 import { EpreuveScore, EPREUVE_TOP, epreuveMultiplier, epreuveScore, epreuveTier, sortEpreuveScores } from './epreuve';
+import { RelaisRun, RELAIS_TOP, sortRelaisRuns } from './relais';
 import { Difficulty, GameMode, Level, RunResult, RunState } from './types';
 import { starsFor } from './sim';
 
@@ -122,6 +123,9 @@ export interface StatsData {
   epreuveBestTier: number;
   epreuveBestScore: number;
   museumVisits: number;
+  // ── v2.4
+  localGravity: number;
+  relaisRuns: number;
 }
 
 export interface SaveData {
@@ -150,6 +154,8 @@ export interface SaveData {
   marathon: { runs: MarathonRun[]; bestTime: number | null; completed: boolean };
   /** v2.3: L'Épreuve local leaderboard (top 20, score and wave reached). */
   epreuve: { scores: EpreuveScore[]; bestWave: number; bestScore: number };
+  /** v2.4: Relais local leaderboard (top 20, total time of the five levels). */
+  relais: { runs: RelaisRun[]; bestTime: number | null; completed: boolean };
 }
 
 export const SAVE_KEY = 'velum.save.v1';
@@ -207,6 +213,8 @@ export function defaultSave(): SaveData {
       epreuveBestTier: 0,
       epreuveBestScore: 0,
       museumVisits: 0,
+      localGravity: 0,
+      relaisRuns: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -221,6 +229,7 @@ export function defaultSave(): SaveData {
     editorLevels: [],
     marathon: { runs: [], bestTime: null, completed: false },
     epreuve: { scores: [], bestWave: 0, bestScore: 0 },
+    relais: { runs: [], bestTime: null, completed: false },
     settings: {
       music: 0.65,
       sfx: 0.8,
@@ -318,6 +327,8 @@ export function normalizeSave(raw: unknown): SaveData {
       epreuveBestTier: Math.floor(num(s.epreuveBestTier, 0, 0, 4)),
       epreuveBestScore: Math.floor(num(s.epreuveBestScore, 0, 0, 1e9)),
       museumVisits: Math.floor(num(s.museumVisits, 0, 0, 1e6)),
+      localGravity: Math.floor(num(s.localGravity, 0, 0, 1e9)),
+      relaisRuns: Math.floor(num(s.relaisRuns, 0, 0, 1e6)),
     };
   }
   if (isObj(src.mirror)) {
@@ -449,6 +460,28 @@ export function normalizeSave(raw: unknown): SaveData {
       scores: sorted,
       bestWave: Math.max(Math.floor(num(src.epreuve.bestWave, 0, 0, 1e6)), ...sorted.map((r) => r.wave), 0),
       bestScore: Math.max(Math.floor(num(src.epreuve.bestScore, 0, 0, 1e9)), ...sorted.map((r) => r.score), 0),
+    };
+  }
+  // v2.4: Relais leaderboard (absent from v2.3 saves).
+  if (isObj(src.relais)) {
+    const runs: RelaisRun[] = [];
+    if (Array.isArray(src.relais.runs)) {
+      for (const r of src.relais.runs.slice(0, RELAIS_TOP * 2)) {
+        if (!isObj(r)) continue;
+        const time = num(r.time, 0, 0.01, 100000);
+        if (!(time > 0)) continue;
+        runs.push({
+          time: Math.round(time * 100) / 100,
+          date: Math.floor(num(r.date, 0, 0, 1e15)),
+          deaths: Math.floor(num(r.deaths, 0, 0, 1000)),
+        });
+      }
+    }
+    const sorted = sortRelaisRuns(runs);
+    base.relais = {
+      runs: sorted,
+      bestTime: sorted.length > 0 ? sorted[0].time : null,
+      completed: bool(src.relais.completed, sorted.length > 0),
     };
   }
   // The import may contain unlocked tables that are older than the records.
@@ -627,6 +660,7 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.rewrites += state.rewrites;
   st.echos += state.echoTriggers;
   st.erased += state.inkErased;
+  st.localGravity += state.localGravityTriggers;
 }
 
 export interface CommitOutcome {
@@ -961,6 +995,34 @@ export function commitDuo(
   if (finished) save.stats.duoRuns += 1;
   const sync = syncUnlocks(save);
   return { sync, newRecord: false, improved: false, starsGained: 0, newShards: 0, rescues: Math.max(0, Math.floor(rescues)) };
+}
+
+/** v2.4 Relais: record a finished five-level relay in the local top 20. */
+export function commitRelais(
+  save: SaveData,
+  state: RunState,
+  result: RunResult,
+  levelsCleared: number,
+): CommitOutcome & { rank: number; bestTime: number | null; completed: boolean; levelsCleared: number } {
+  addCommonStats(save, state);
+  let rank = 0;
+  let newRecord = false;
+  let completed = false;
+  if (result.finished) {
+    completed = true;
+    const time = Math.round(result.time * 100) / 100;
+    const run: RelaisRun = { time, date: Date.now(), deaths: result.deaths };
+    const prevBest = save.relais.bestTime;
+    save.relais.runs = sortRelaisRuns([...save.relais.runs, run]);
+    save.relais.completed = true;
+    save.relais.bestTime = save.relais.runs[0]?.time ?? time;
+    save.stats.relaisRuns += 1;
+    const idx = save.relais.runs.indexOf(run);
+    rank = idx >= 0 ? idx + 1 : save.relais.runs.length + 1;
+    newRecord = prevBest === null || time < prevBest;
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord, improved: completed, starsGained: 0, newShards: 0, rank, bestTime: save.relais.bestTime, completed, levelsCleared };
 }
 
 /** v2.3 Musée: count a visit and reconcile unlocks. */

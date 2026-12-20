@@ -254,6 +254,12 @@ export function createRun(level: Level, options: RunOptions): RunState {
     boostMult: 1,
     teleportCooldown: 0,
     reverseBeats: 0,
+    localGravityDir: null,
+    localGravityTimer: 0,
+    localGravityUsed: (level.localGravityZones ?? []).map(() => false),
+    localGravityTriggers: 0,
+    localGravityWallX: 0,
+    lastLocalGravity: null,
   };
 }
 
@@ -363,6 +369,10 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   state.echoActive = false;
   state.echoX = x;
   state.echoY = feetY - PLAYER_H;
+  state.localGravityDir = null;
+  state.localGravityTimer = 0;
+  state.localGravityUsed = (state.level.localGravityZones ?? []).map(() => false);
+  state.localGravityWallX = 0;
 }
 
 /** v2.3 Duo: revive a fallen runner at an exact spot (partner rescue or shared-life respawn). */
@@ -588,10 +598,49 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     if (erased) emit(state, 'erase');
   }
 
-  // --- Gravity tide zones.
-  let gravSign: 1 | -1 = 1;
+  // --- v2.4 Local gravity fields: a timed pull toward a ceiling or a side wall.
   const pcx = p.x + p.w / 2;
   const pcy = p.y + p.h / 2;
+  if (state.localGravityDir !== null) {
+    state.localGravityTimer -= sdt;
+    if (state.localGravityTimer <= 0) {
+      const was = state.localGravityDir;
+      state.localGravityDir = null;
+      state.localGravityTimer = 0;
+      // 'up' also flips p.grav back below, which emits gravityDown in the tide block.
+      if (was !== 'up') emit(state, 'gravityDown');
+    }
+  }
+  const fields = level.localGravityZones;
+  if (fields && state.localGravityDir === null) {
+    for (let i = 0; i < fields.length; i++) {
+      if (state.localGravityUsed[i]) continue;
+      const z = fields[i];
+      if (pcx >= z.x && pcx <= z.x + z.w && pcy >= z.y && pcy <= z.y + z.h) {
+        state.localGravityUsed[i] = true;
+        state.localGravityDir = z.dir;
+        state.localGravityTimer = z.duration;
+        state.localGravityWallX = z.dir === 'left' ? z.x : z.dir === 'right' ? z.x + z.w : 0;
+        state.localGravityTriggers++;
+        state.lastLocalGravity = z.dir;
+        p.vy *= 0.3;
+        p.grounded = false;
+        p.groundKind = null;
+        p.coyote = 0;
+        p.doubleAvail = true;
+        p.dashAvail = true;
+        p.jumpCut = false;
+        p.dashTimer = 0;
+        state.phaseChanges++;
+        emit(state, 'gravityUp');
+        break;
+      }
+    }
+  }
+
+  // --- Gravity tide zones.
+  let gravSign: 1 | -1 = 1;
+  if (state.localGravityDir === 'up') gravSign = -1;
   for (const z of level.gravityZones) {
     if (pcx >= z.x && pcx <= z.x + z.w && pcy >= z.y && pcy <= z.y + z.h) {
       gravSign = -1;
@@ -641,6 +690,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   }
 
   // --- Horizontal motion.
+  const lateral: -1 | 0 | 1 = p.grav === 1 && state.localGravityDir === 'left' ? -1 : p.grav === 1 && state.localGravityDir === 'right' ? 1 : 0;
   if (p.dashTimer > 0) {
     p.dashTimer -= sdt;
     p.vx = p.dashDir * DASH_SPEED;
@@ -649,6 +699,18 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.vx = p.dashDir * DASH_CARRY;
       emit(state, 'dashEnd');
     }
+  } else if (lateral !== 0) {
+    // Local gravity toward a wall: Lumen falls sideways, directional input is suspended.
+    p.vx = clamp(p.vx + lateral * GRAVITY * sdt, -MAX_FALL, MAX_FALL);
+    p.vy *= 1 - Math.min(1, 6 * sdt);
+    if (lateral < 0 && p.x <= state.localGravityWallX) {
+      p.x = state.localGravityWallX;
+      p.vx = 0;
+    } else if (lateral > 0 && p.x + p.w >= state.localGravityWallX) {
+      p.x = state.localGravityWallX - p.w;
+      p.vx = 0;
+    }
+    if (p.vx !== 0) p.facing = p.vx > 0 ? 1 : -1;
   } else {
     if (dir !== 0) {
       p.facing = dir > 0 ? 1 : -1;
@@ -670,7 +732,20 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
 
   // --- Jumping (buffered, coyote time, double jump, variable height).
   if (p.jumpBuffer > 0) {
-    if (p.grounded || p.coyote > 0) {
+    if (lateral !== 0 && p.grounded) {
+      // The wall is the floor: jump away from it.
+      p.vx = -lateral * 620;
+      p.vy = -320;
+      p.grounded = false;
+      p.groundKind = null;
+      p.coyote = 0;
+      p.jumpBuffer = 0;
+      p.squash = 1;
+      p.jumpCut = false;
+      state.jumps++;
+      recordAction(state);
+      emit(state, 'jump');
+    } else if (p.grounded || p.coyote > 0) {
       p.vy = -JUMP_V * p.grav;
       p.grounded = false;
       p.groundKind = null;
@@ -741,6 +816,9 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     p.x = 16;
     if (p.vx < 0) p.vx = 0;
   }
+  let lateralWall = 0;
+  if (lateral < 0 && state.localGravityDir === 'left' && p.x <= state.localGravityWallX + 0.01) lateralWall = lateral;
+  if (lateral > 0 && state.localGravityDir === 'right' && p.x + p.w >= state.localGravityWallX - 0.01) lateralWall = lateral;
   for (const s of solids) {
     if (!isSolidActive(s, beat, p.phase, xBeatNow)) continue;
     const sy = s.y + floatOffsetAt(level, s, beat);
@@ -749,9 +827,11 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     if (s.float && (p.y + p.h <= sy + 6 || p.y >= sy + s.h - 2)) continue;
     if (p.vx > 0) {
       p.x = s.x - p.w;
+      if (lateral > 0) lateralWall = lateral;
       p.vx = 0;
     } else if (p.vx < 0) {
       p.x = s.x + s.w;
+      if (lateral < 0) lateralWall = lateral;
       p.vx = 0;
     }
     if (p.dashTimer > 0) {
@@ -915,6 +995,12 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       }
     }
   }
+  // Local gravity toward a wall: resting against the wall counts as grounded.
+  if (lateralWall !== 0) {
+    grounded = true;
+    groundKind = 'slab';
+    if (p.vy > 0) p.vy = 0;
+  }
   p.grounded = grounded;
   p.groundKind = groundKind;
 
@@ -928,7 +1014,8 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       emit(state, 'land');
     }
     // Remember a stable, non-breathing position for Endless respawns.
-    if (groundKind !== 'souffle') {
+    // A wall held by local gravity is not a stable floor: never store it.
+    if (groundKind !== 'souffle' && lateralWall === 0) {
       state.safeTimer += sdt;
       if (state.safeTimer >= 0.12) {
         state.safeTimer = 0;
@@ -1080,7 +1167,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       for (const a of level.bossAttacks) {
         if (beat < a.hitBeat - a.activeBeats / 2 || beat > a.hitBeat + a.activeBeats / 2) continue;
         if (a.lanes && !a.lanes.includes(p.lane)) continue;
-        if (a.kind === 'strike' || a.kind === 'wave') {
+        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell') {
           if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, a.x + 2, a.y, a.w - 4, a.h)) {
             kill(state, 'boss');
             return;

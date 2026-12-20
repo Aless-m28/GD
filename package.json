@@ -1,7 +1,7 @@
 {
   "name": "velum-gd",
   "private": true,
-  "version": "2.3.0",
+  "version": "2.4.0",
   "type": "module",
   "description": "VELUM \u2014 a hand-crafted rhythmic platformer through impossible architectures.",
   "license": "MIT",

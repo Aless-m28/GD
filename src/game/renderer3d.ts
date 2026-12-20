@@ -19,7 +19,7 @@ import { Renderer as Renderer2D, RenderLook } from './renderer';
 import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
 import { beatAtX, tideWaterY } from './sim';
 import type { GhostPose } from './ghost';
-import { themeForWorld, WorldTheme } from './worlds';
+import { themeForLevel, themeForWorld, WorldTheme } from './worlds';
 
 export interface Renderer3DStats {
   engine: 'three' | 'canvas2d-fallback';
@@ -47,6 +47,10 @@ export const RENDER_BUDGET = {
 } as const;
 
 const S = 0.01; // pixels → world units
+/** v2.4: x of the membrane at a local gravity field's wall side. */
+function stateGravityMembraneX(z: { x: number; w: number; dir: 'up' | 'left' | 'right' }): number {
+  return z.dir === 'left' ? z.x : z.x + z.w;
+}
 const LANE_Z = 2.0; // lateral distance between two lanes (world units)
 const UP = new THREE.Vector3(0, 1, 0);
 const COLORS = {
@@ -747,9 +751,10 @@ export class Renderer3D {
     this.fog.color.set(theme.mid).lerp(new THREE.Color(theme.ink), 0.35);
     this.hemi.color.set(theme.sky[2]);
     this.hemi.groundColor.set(theme.near);
-    this.hemi.intensity = 0.85;
+    const lightMul = theme.light ?? 1;
+    this.hemi.intensity = 0.85 * lightMul;
     this.sun.color.set(theme.glow);
-    this.sun.intensity = 1.35;
+    this.sun.intensity = 1.35 * lightMul;
     if (!this.duoLight) this.addStars(theme, group, disposables, skyCenter, 120, this.quality === 'low' ? 220 : 520);
 
     // ── Ground / platforms: sliced along the winding path, chunked for culling.
@@ -1043,7 +1048,7 @@ export class Renderer3D {
       bossRing.position.copy(bossCore.position);
       group.add(bossRing);
       disposables.push(coreGeo, coreMat, ringGeo, ringMat);
-      const atkGeo = new THREE.OctahedronGeometry(0.5, 0);
+      const atkGeo = level.boss.id === 'boss6' ? new THREE.ConeGeometry(0.55, 0.95, 10) : new THREE.OctahedronGeometry(0.5, 0);
       const atkMat = new THREE.MeshStandardMaterial({ color: COLORS.danger, emissive: '#ff2d55', emissiveIntensity: 1.2, roughness: 0.3 });
       bossAttacks = new THREE.InstancedMesh(atkGeo, atkMat, Math.max(1, level.bossAttacks?.length ?? 1));
       bossAttacks.count = 0;
@@ -1062,6 +1067,11 @@ export class Renderer3D {
     // ── Decor: impossible architecture along the path (arches, stairs, towers, giant rings).
     const rand = rng(1000 + level.world * 77 + (level.mirrored ? 31 : 0));
     const decorDensity = this.duoLight ? 2.8 : this.quality === 'low' ? 1.45 : this.quality === 'high' ? 0.85 : 1.0;
+    // v2.4 World X: each level has its own architectural emphasis.
+    const fondPiliers = theme.art === 'fond_piliers';
+    const fondVoute = theme.art === 'fond_voute';
+    const fondPuits = theme.art === 'fond_puits';
+    const fondCoeur = theme.art === 'fond_coeur';
     const arches: Instance[] = [];
     const rings: Instance[] = [];
     const towers: Instance[] = [];
@@ -1078,7 +1088,7 @@ export class Renderer3D {
     const ringMatDeco = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.4 });
     const towerMat = new THREE.MeshStandardMaterial({ color: theme.mid, roughness: 0.8, metalness: 0.08 });
     const islandMat = new THREE.MeshStandardMaterial({ color: theme.far, roughness: 0.9, metalness: 0.05 });
-    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const startXu = wx(level.startX) - 6;
     const endXu = wx(level.finishX) + 14;
     const skipDecorUntil = wx(level.startX) + 7;
@@ -1092,14 +1102,14 @@ export class Renderer3D {
     for (let xu = startXu; xu < endXu; xu += 1.1) {
       const zc = curveZ(xu);
       if (xu >= nextArch) {
-        nextArch += step * (1.2 + rand() * 0.8);
+        nextArch += step * ((fondVoute ? 0.65 : 1.2) + rand() * 0.8);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
         const laneSpread = lanes === 3 ? 8.2 : 5.6;
         arches.push({ x: xu, y: 0.2 + rand() * 0.6, z: zc + side * (laneSpread + rand() * 3.2), sx: 0.55 + rand() * 0.35, sy: 0.55 + rand() * 0.35, sz: 1, ry: -Math.atan(curveSlope(xu)) + (rand() - 0.5) * 0.3 });
       }
       if (!this.duoLight && xu >= nextRing) {
-        nextRing += step * (2.3 + rand() * 1.3);
+        nextRing += step * ((fondPuits ? 1.25 : fondPiliers ? 4.2 : 2.3) + rand() * 1.3);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
         rings.push({
@@ -1114,9 +1124,9 @@ export class Renderer3D {
         });
       }
       if (xu >= nextTower) {
-        nextTower += step * (1.3 + rand() * 0.8);
+        nextTower += step * ((fondPiliers ? 0.7 : fondVoute || fondPuits ? 2.1 : 1.3) + rand() * 0.8);
         const side = rand() < 0.5 ? -1 : 1;
-        const h = 9 + rand() * 13;
+        const h = (fondPiliers || fondCoeur ? 14 : 9) + rand() * (fondPiliers || fondCoeur ? 18 : 13);
         towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: 0.8 + rand() * 0.9, sy: h, sz: 0.8 + rand() * 0.9, ry: rand() * 3 });
       }
       if (!this.duoLight && xu >= nextIsland) {
@@ -1136,10 +1146,26 @@ export class Renderer3D {
         }
       }
       if (!this.duoLight && xu >= nextShaft) {
-        nextShaft += step * (1.6 + rand() * 1.0);
+        nextShaft += step * ((fondPuits ? 0.8 : fondVoute ? 3.2 : 1.6) + rand() * 1.0);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
         shafts.push({ x: xu, y: 5.5, z: zc + side * ((lanes === 3 ? 5.8 : 3.8) + rand() * 3), sx: 2.6 + rand() * 2.4, sy: 15, sz: 1, ry: -Math.atan(curveSlope(xu)) + side * 0.5 });
+      }
+    }
+    // v2.4: local gravity fields are drawn as additive light curtains inside the
+    // existing shaft instancing batch (zero extra draw call): a golden arch of
+    // light for 'up' fields, a bright turquoise paroi membrane for wall fields.
+    for (const z of level.localGravityZones ?? []) {
+      const ry = -Math.atan(curveSlope((z.x - START_X) * S));
+      const zc = curveZ((z.x - START_X) * S);
+      if (z.dir === 'up') {
+        const h = (GROUND_Y - z.y) * S;
+        shafts.push({ x: (z.x - START_X) * S, y: h / 2, z: zc, sx: 4.4, sy: h, sz: 1, ry });
+        shafts.push({ x: (z.x + z.w - START_X) * S, y: h / 2, z: zc, sx: 4.4, sy: h, sz: 1, ry });
+      } else {
+        const mx = (stateGravityMembraneX(z) - START_X) * S;
+        shafts.push({ x: mx, y: 1.9, z: curveZ(mx), sx: 4.2, sy: 3.8, sz: 1, ry });
+        shafts.push({ x: mx + 0.12, y: 1.9, z: curveZ(mx), sx: 4.2, sy: 3.8, sz: 1, ry });
       }
     }
     // Three draw families for the decor; each frustum-culled as a whole chunk set.
@@ -1572,7 +1598,7 @@ export class Renderer3D {
     this.runTime += dt;
     this.lastState = state;
     const level = state.level;
-    const theme = themeForWorld(level.world);
+    const theme = themeForLevel(level);
     if (!this.gameplayActive) {
       // Coming from the menu on a direct jump: no transition source.
       this.transT = 1;
@@ -1740,6 +1766,7 @@ export class Renderer3D {
           this.tmpObj.position.set(ax, ay, az);
           this.tmpObj.rotation.set(this.time, this.time * 1.3, 0);
           if (a.kind === 'wave') this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), 1.7);
+          else if (a.kind === 'bell') this.tmpObj.scale.set(s * (a.w * S) * 0.95, s * (a.h * S) * 0.85, s * (a.w * S) * 0.95);
           else this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), s * (a.w * S));
           this.tmpObj.updateMatrix();
           if (n < sc.bossAttacks.instanceMatrix.count) {
@@ -1797,8 +1824,8 @@ export class Renderer3D {
     this.eventTimer -= dt;
     if (this.eventTimer <= 0 && !dead && !finished) {
       this.eventTimer = 0.075;
-      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux') {
-        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : '#ffd36a';
+      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux' || look.particlesId === 'pierre' || look.particlesId === 'cloches') {
+        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : look.particlesId === 'pierre' ? '#e8d2b0' : look.particlesId === 'cloches' ? '#ffc15a' : '#ffd36a';
         this.spawnParticle(lx - 0.25 + (Math.random() - 0.5) * 0.3, ly + (Math.random() - 0.5) * 0.4, lz + (Math.random() - 0.5) * 0.3, -0.5 - Math.random() * 0.6, 0.2 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, new THREE.Color(col), 0.55, 0.14);
       }
     }

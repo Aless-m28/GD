@@ -1,10 +1,28 @@
 # VELUM — Le plateforme des architectures impossibles
 
-**Version 2.3.0 « Le Duo, L'Épreuve et Le Musée »**
+**Version 2.4.0 « Les Fondations, Le Beffroi et Le Relais »**
 
 **VELUM** est un jeu de plateforme rythmique original, jouable directement dans le navigateur, écrit en **TypeScript** avec **Vite** et **Three.js / WebGL2** (rendu 3D temps réel) ; le portrait de personnalisation et le repli sans WebGL utilisent encore le Canvas 2D. Aucun cube, aucun portail, aucune ressource graphique ou sonore externe : les modèles, les décors, les lumières, les halos et les musiques sont générés par le code et le Web Audio.
 
 > **Jouer en ligne :** [https://aless-m28.github.io/GD/](https://aless-m28.github.io/GD/)
+
+---
+
+## 0. Nouveautés de la version 2.4 « Les Fondations, Le Beffroi et Le Relais »
+
+- **Monde X « Les Fondations »** : 4 nouveaux niveaux en vraie 3D (niveaux 38 à 41, hors Miroir), chacun avec son identité visuelle propre (palette, éclairage, formes du décor et ambiance sonore) :
+  - « Les Premières Fondations » (38, Hard, 152 BPM, piste `fondations`) — piliers ocre ;
+  - « La Voûte Renversée » (39, Master, 158 BPM, piste `voute`) — voûte turquoise ;
+  - « Le Puits Sans Bas » (40, Master, 164 BPM, piste `puits`) — puits violet ;
+  - « Le Cœur des Fondations » (41, Master, 170 BPM, piste `racines`) — cœur bronze et cramoisi.
+  Chaque niveau contient des **champs de gravité locale** : Lumen tombe quelques secondes vers un **plafond** (gravité inversée) ou est plaqué contre une **paroi** (membrane gauche/droite), puis retombe normalement. Un champ ne se déclenche qu'une fois par tentative et se réarme au respawn. Le bot termine les quatre niveaux avec 3 fragments, zéro chute et sous le temps de référence.
+- **Sixième Gardien « Le Beffroi »** : boss en **3 phases** (« I. Le Carillon », « II. Les Trois Cloches », « III. Le Grand Tocsin »), 166 BPM, **musique dédiée** (`beffroi`), **14 attaques de cloches** parmi 40 attaques télégraphiées, monument 3D à cloche. Le bot le vainc sans chute. Récompense de déblocage : apparence **Beffroi**, particules **Cloches**, animation de victoire **Victoire du Beffroi**, succès **Le Beffroi**.
+- **Mode Relais** : **5 niveaux d'affilée** (l37 puis l38 à l41), **une seule vie partagée**, **chrono global** cumulé entre les niveaux, **classement local top 20** conservé dans la sauvegarde. Une chute arrête le run. Onglet dédié dans Modes, HUD « Relais · Niveau x/5 · chrono », écran de résultat (temps total, niveaux franchis, vie partagée, classement) et deux succès dédiés.
+- **Progression et Musée** : **5 nouveaux succès** (`world_fondations`, `gravite_dix`, `beffroi`, `relais_fin`, `relais_trois`) → **63 succès** ; **8 nouveaux cosmétiques** (`fondation`, `beffroi`, `gravite`, `relais`, `pierre`, `cloches`, `fondations`, `beffroi_victoire`) → **54 cosmétiques**. Cibles mises à jour : **41 niveaux**, **123 étoiles**, **123 fragments**. Le **Musée** expose **10 mondes**, **6 Gardiens**, **48 musiques**, **54 cosmétiques**, **63 succès** et un nouvel onglet **Fragments** (23 fragments : 10 du Récit + 13 de la Chronique, avec états lu / débloqué / scellé, FR/EN).
+- **Compatibilité** : sauvegardes v2.3 relues sans perte (niveaux, étoiles, records, succès, cosmétiques, Atelier, Récit, Musée) ; les champs `relais`, `stats.localGravity` et `stats.relaisRuns` sont ajoutés avec des valeurs par défaut sûres. Les codes `VLM2-` de l'Atelier restent lisibles.
+- **Premier écran plus rapide** : le moteur 3D (`renderer3d` + `three`) est chargé en **import dynamique** après le premier écran ; seules les polices **latin** sont chargées. Mesure locale headless 1440×900 (`scripts/measure_load.mjs`, 5 passes) : **médiane `home` 2 557 ms contre 3 010 ms en v2.3** (-453 ms, -15 %), `load` 143 ms contre 1 460 ms, `dom` 88 ms contre 210 ms. JS initial 264 Ko (263,7 Ko en v2.3) ; chunks de production : index 274,75 Ko (81,23 gzip), content 78,77 Ko (23,08), audio 39,38 Ko (7,84), renderer3d 102,24 Ko (31,26), three 513,35 Ko (127,73) — le premier écran ne charge ni `renderer3d` ni `three`.
+- **Performance 3D** (Three.js, Chromium headless SwiftShader, 1440×900, `artifacts/perf.json`, 75 scènes mesurées) : plafond inchangé **40 appels de dessin / 90 000 triangles / 3 lumières**. `high` : **max 40 appels de dessin**, **max 67 688 triangles**, **3 lumières**. Monde X : l38 35 calls / 23 378 tris, l39 34 / 31 708, l40 34 / 31 860, l41 35 / 28 768 ; Beffroi 32 calls / 26 002 tris ; Relais 38 calls / 26 834 tris. `low` : max 40 calls / 22 052 tris / 3 lumières.
+- **Vérifications** : `npx tsc --noEmit` et `npx vite build` verts ; **Vitest 11 fichiers, 173 tests verts** (19 nouveaux dans `tests/v24.test.ts` : monde X, gravité locale plafond/paroi, Beffroi, Relais, Musée/fragments, compatibilité v2.3, codes VLM2-, budget) ; **Playwright : 19 nouvelles vérifications v2.4** sur le site déployé (monde X, gravité locale, Beffroi, Relais, Musée fragments) et suite complète sur `https://aless-m28.github.io/GD/` ; captures dans `artifacts/` (dont `desktop-v24-fondations.png`, `desktop-v24-coeur.png`, `desktop-v24-beffroi.png`, `desktop-v24-relais.png`, `desktop-v24-relais-essai.png`, `desktop-v24-musee-fragments.png`).
 
 ---
 

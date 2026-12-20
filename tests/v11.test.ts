@@ -212,7 +212,7 @@ describe('Écho (nouvelle mécanique : l’écho de Lumen rejoue ses trajectoire
 
 describe('Gardiens des Heures : quatre boss musicaux', () => {
   it('déclare 4 Gardiens, 3 phases chacun, 3 paliers et une piste dédiée synchronisée', () => {
-    expect(BOSSES).toHaveLength(5);
+    expect(BOSSES).toHaveLength(6);
     const campaignTracks = new Set(CAMPAIGN_LEVELS.map((l) => l.trackId));
     for (const boss of BOSSES) {
       const b = boss.level.boss!;
@@ -387,7 +387,7 @@ describe('Mode Chrono et Sceau des Cinq Mondes', () => {
       save.timeAttack[l.id] = { bestTime: l.parTime * 0.95, medal: 'or' };
     }
     const worlds = chronoWorlds(save);
-    expect(worlds).toHaveLength(9);
+    expect(worlds).toHaveLength(10);
     for (let w = 0; w < 5; w++) {
       expect(worlds[w].closed, `monde ${w}`).toBe(true);
       expect(worlds[w].recorded).toBe(worlds[w].levels);

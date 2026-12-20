@@ -24,7 +24,23 @@ export interface WorldTheme {
   collect: string;
   player: string;
   playerGlow: string;
-  art: 'dawn' | 'garden' | 'library' | 'clock' | 'zenith' | 'theatre' | 'jardins' | 'mer' | 'inverse';
+  art:
+    | 'dawn'
+    | 'garden'
+    | 'library'
+    | 'clock'
+    | 'zenith'
+    | 'theatre'
+    | 'jardins'
+    | 'mer'
+    | 'inverse'
+    | 'fondations'
+    | 'fond_piliers'
+    | 'fond_voute'
+    | 'fond_puits'
+    | 'fond_coeur';
+  /** v2.4: lighting multiplier (sun + hemisphere intensity), per level look. */
+  light?: number;
 }
 
 export const WORLDS: WorldTheme[] = [
@@ -262,8 +278,84 @@ export const WORLDS: WorldTheme[] = [
     playerGlow: '#d09aff',
     art: 'inverse',
   },
+  {
+    id: 9,
+    roman: 'X',
+    name: 'Les Fondations',
+    short: 'Les Fondations',
+    tagline: 'Sous le monde, la gravité se souvient.',
+    blurb:
+      "Sous les neuf mondes dorment quatre assises de pierre : piliers, voûte renversée, puits sans bas et cœur de bronze. La gravité locale y bascule le temps de quelques secondes : Lumen tombe vers un plafond ou une paroi, puis le sol le reprend. Au centre veille Le Beffroi, sixième Gardien, dont les cloches battent la mesure.",
+    music: 'Bourdons de pierre, cloches de bronze, percussions de puits',
+    sky: ['#0f0b0a', '#2a1c18', '#6b4a2e', '#ffd08a'],
+    ink: '#0a0705',
+    far: '#2a1a12',
+    mid: '#5a3a22',
+    near: '#17100c',
+    stone: '#e8d2b0',
+    stoneLight: '#fff1d8',
+    stoneEdge: '#c08a4a',
+    accent: '#ffc15a',
+    accent2: '#7fe0d0',
+    glow: '#ffe4b0',
+    danger: '#ff5a4d',
+    collect: '#ffe6a0',
+    player: '#fff4dc',
+    playerGlow: '#ffb84a',
+    art: 'fondations',
+    light: 1,
+  },
 ];
+
+/** v2.4: each level of World X has its own palette, light and architectural forms. */
+export const LEVEL_LOOKS: Record<string, Partial<WorldTheme>> = {
+  l38: {
+    art: 'fond_piliers',
+    accent: '#ffc15a',
+    accent2: '#e08a3a',
+    glow: '#ffe0a0',
+    sky: ['#140d08', '#33201a', '#7a4a2c', '#ffcf8a'],
+    light: 1.05,
+  },
+  l39: {
+    art: 'fond_voute',
+    accent: '#7fe8d8',
+    accent2: '#3fa8a0',
+    glow: '#d8fff6',
+    sky: ['#08151a', '#12343a', '#236268', '#a8ead8'],
+    stone: '#d8ece6',
+    stoneEdge: '#5ec0b4',
+    light: 0.88,
+  },
+  l40: {
+    art: 'fond_puits',
+    accent: '#c9a0ff',
+    accent2: '#7a5ae0',
+    glow: '#f0dcff',
+    sky: ['#0c0a1e', '#221848', '#4a3480', '#d0a8ff'],
+    stone: '#e4dcf8',
+    stoneEdge: '#9a80e0',
+    light: 0.92,
+  },
+  l41: {
+    art: 'fond_coeur',
+    accent: '#ffb04a',
+    accent2: '#ff5a48',
+    glow: '#ffe0a8',
+    sky: ['#160808', '#3a1412', '#7a2c1c', '#ffb060'],
+    stone: '#f2d8bc',
+    stoneEdge: '#e07a44',
+    light: 1.12,
+  },
+};
 
 export function themeForWorld(id: number): WorldTheme {
   return WORLDS[Math.max(0, Math.min(WORLDS.length - 1, id))];
+}
+
+/** Theme for a specific level: World X levels override palette, light and forms. */
+export function themeForLevel(level: { id: string; world: number }): WorldTheme {
+  const base = themeForWorld(level.world);
+  const look = LEVEL_LOOKS[level.id];
+  return look ? { ...base, ...look } : base;
 }

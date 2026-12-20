@@ -1,11 +1,14 @@
-// Le Musée de VELUM (v2.3): a sober, fast gallery inside the menus.
-// It exposes the cosmetics with their descriptions, a concept book for the nine
-// worlds and the five Guardians (inline vector illustrations + creation notes),
-// the 43 tracks (playable, with name and world of origin) and all achievements.
+// Le Musée de VELUM (v2.4): a sober, fast gallery inside the menus.
+// It exposes the cosmetics with their descriptions, a concept book for the ten
+// worlds and the six Guardians (inline vector illustrations + creation notes),
+// the 48 tracks (playable, with name and world of origin), the 63 achievements
+// and every story/chronicle fragment (read or locked, FR/EN).
 
 import { BOSSES } from './bosses';
 import { CAMPAIGN_LEVELS } from './levels';
 import { WORLDS, themeForWorld } from './worlds';
+import { STORY } from './story';
+import { CHRONICLE } from './chronicle';
 import { TRACKS, TrackDef } from '../audio/tracks';
 
 export interface ConceptEntry {
@@ -30,6 +33,7 @@ const WORLD_CREATION: string[] = [
   "Les Jardins Suspendus sont un rêve de jour : les premiers couloirs à trois voies et la mode Miroir. On y apprend à se déplacer de gauche à droite sans jamais perdre la mesure.",
   "La Mer Sans Fond a apporté la marée et le rebond : dalles flottantes, eaux montantes, murs de tuiles à charger. Son décor abyssal est éclairé par les méduses et la lumière de la Baleine.",
   "Le monde le plus récent : L'Horloge Inverse retourne le temps à l'intérieur de ses zones inversées. Le décor recule, les piques se rallument à l'envers et la dernière scène mêle rebond, couloirs et temps remonté.",
+  "Sous les neuf mondes, Les Fondations sont nées d'une seule idée : que la gravité pouvait changer de direction sans changer de monde. Quatre assises de pierre — piliers ocre, voûte de turquoise, puits violet et cœur de bronze — y abritent des champs de gravité locale qui font tomber Lumen vers un plafond ou une paroi pendant quelques secondes. Au centre sonne Le Beffroi, sixième Gardien.",
 ];
 
 const GUARDIAN_CREATION: Record<string, string> = {
@@ -43,6 +47,8 @@ const GUARDIAN_CREATION: Record<string, string> = {
     "La Baleine des Marées est la Gardienne du monde VIII. Elle nage d'un couloir à l'autre à chaque phase ; ses vagues basses se sautent, ses lames hautes s'esquivent, et son chant est une nappe d'eau qui monte.",
   boss5:
     "Le Régisseur Inversé est le cinquième et dernier Gardien. Son idée de création : rejouer les attaques du joueur à l'envers. Ses trois phases, « La Partition Miroir », « Les Répliques » et « Le Dernier Rappel », se lisent dans le temps inversé de l'Horloge.",
+  boss6:
+    "Le Beffroi est le sixième Gardien, gardien des Fondations. Sa musique dédiée, « Le Beffroi », bat à 166 BPM sur des percussions de bronze. Ses trois phases — « Le Carillon », « Les Trois Cloches » et « Le Grand Tocsin » — introduisent une attaque nouvelle : la cloche, large de quatre-vingt-quatre pixels, annoncée une mesure à l'avance et à enjamber d'un saut. Le vaincre offre l'Aile du Beffroi et quatre cosmétiques des Fondations.",
 };
 
 export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
@@ -60,7 +66,7 @@ export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
 export const GUARDIAN_CONCEPTS: ConceptEntry[] = BOSSES.map((b) => ({
   id: `guardian-${b.id}`,
   kind: 'guardian' as const,
-  roman: ['I', 'II', 'III', 'IV', 'V'][b.order] ?? String(b.order + 1),
+  roman: ['I', 'II', 'III', 'IV', 'V', 'VI'][b.order] ?? String(b.order + 1),
   name: b.name,
   subtitle: `${b.epithet} · ${b.level.bpm} BPM`,
   creation: GUARDIAN_CREATION[b.id] ?? b.blurb,
@@ -123,6 +129,8 @@ export function worldArtSvg(worldIndex: number): string {
     `<path d="M8 122 Q40 98 72 122 T136 122 Q152 122 152 138 H8Z" fill="${a}" opacity=".55"/><path d="M36 100 Q64 72 104 88 Q120 94 122 76 Q136 90 132 108 Q86 114 36 100Z" fill="${b}"/><circle cx="112" cy="90" r="3" fill="${c}"/>`,
     // IX — reverse clock
     `<circle cx="80" cy="96" r="46" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 132 V96 L54 82" stroke="${b}" stroke-width="6" stroke-linecap="round"/><path d="M106 60 L116 46 M116 46 L102 46 M116 46 L116 60" stroke="${a}" stroke-width="4" fill="none"/>`,
+    // X — foundations: pillars, inverted ceiling slab and a bronze bell
+    `<path d="M22 152 H138" stroke="${a}" stroke-width="4"/><path d="M22 44 H138" stroke="${a}" stroke-width="4"/><rect x="34" y="44" width="10" height="108" fill="${b}"/><rect x="116" y="44" width="10" height="108" fill="${b}"/><path d="M62 66 Q62 52 78 52 H82 Q98 52 98 66 L104 104 H56Z" fill="${a}"/><circle cx="80" cy="112" r="6" fill="${b}"/><path d="M80 44 V52" stroke="${b}" stroke-width="4"/>`,
   ];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="mg${worldIndex}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${b}" stop-opacity=".35"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="${c}"/><rect width="160" height="180" rx="14" fill="url(#mg${worldIndex})"/>${motifs[worldIndex] ?? motifs[0]}</svg>`;
 }
@@ -135,10 +143,61 @@ export function guardianArtSvg(order: number, accent: string, accent2: string): 
     `<circle cx="80" cy="96" r="44" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 96 V58 M80 96 L110 110" stroke="${accent2}" stroke-width="6"/><circle cx="80" cy="96" r="7" fill="${accent2}"/>`,
     `<path d="M24 112 Q60 70 112 86 Q132 92 136 70 Q152 88 146 110 Q94 126 24 112Z" fill="${accent}"/><path d="M30 140 Q72 118 124 134" fill="none" stroke="${accent2}" stroke-width="5"/><circle cx="122" cy="92" r="4" fill="${accent2}"/>`,
     `<circle cx="80" cy="96" r="46" fill="none" stroke="${accent}" stroke-width="6" stroke-dasharray="10 7"/><path d="M80 130 V96 L112 78" stroke="${accent2}" stroke-width="7" stroke-linecap="round"/><path d="M44 52 L60 62 M116 52 L100 62" stroke="${accent}" stroke-width="4"/>`,
+    `<path d="M52 64 Q52 42 80 42 Q108 42 108 64 L118 122 H42Z" fill="${accent}"/><circle cx="80" cy="136" r="9" fill="${accent2}"/><path d="M80 42 V28 M60 152 Q80 162 100 152" stroke="${accent2}" stroke-width="5" fill="none"/>`,
   ];
   const motif = motifs[Math.min(order, motifs.length - 1)];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="gb${order}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${accent2}" stop-opacity=".35"/><stop offset="100%" stop-color="#0c0a1c" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="#0c0a1c"/><rect width="160" height="180" rx="14" fill="url(#gb${order})"/>${motif}</svg>`;
 }
+
+/** v2.4: every fragment in the Museum — 10 story chapters + 12 chronicle + epilogue. */
+export interface MuseumFragment {
+  id: string;
+  kind: 'story' | 'chronicle';
+  order: number;
+  chapter: string;
+  chapterEn: string;
+  title: string;
+  titleEn: string;
+  speaker: string;
+  speakerEn: string;
+  hint: string;
+  hintEn: string;
+  stars: number;
+  isFinal: boolean;
+}
+
+export const MUSEUM_FRAGMENTS: MuseumFragment[] = [
+  ...STORY.map((f) => ({
+    id: f.id,
+    kind: 'story' as const,
+    order: f.order,
+    chapter: f.chapter,
+    chapterEn: f.chapter,
+    title: f.title,
+    titleEn: f.title,
+    speaker: f.speaker,
+    speakerEn: f.speaker,
+    hint: f.hint,
+    hintEn: f.hint,
+    stars: 0,
+    isFinal: false,
+  })),
+  ...CHRONICLE.map((f) => ({
+    id: f.id,
+    kind: 'chronicle' as const,
+    order: f.order,
+    chapter: f.chapter,
+    chapterEn: f.chapterEn,
+    title: f.title,
+    titleEn: f.titleEn,
+    speaker: f.speaker,
+    speakerEn: f.speakerEn,
+    hint: f.hint,
+    hintEn: f.hintEn,
+    stars: f.stars,
+    isFinal: Boolean(f.final),
+  })),
+];
 
 /** A small color swatch row for a cosmetic preview. */
 export function swatchHtml(preview: string[]): string {
