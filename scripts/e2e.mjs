@@ -1316,9 +1316,14 @@ async function v23epreuve(browser) {
   check('v2.3 Épreuve : budget 3D respecté', e0.stats.drawCalls > 0 && e0.stats.drawCalls <= 40 && e0.stats.triangles <= 90000 && e0.stats.lights === 3, `${e0.stats.drawCalls} calls, ${e0.stats.triangles} tris`);
   await page.evaluate(() => { const st = window.__velum.session.state; st.player.x = st.level.startX + 5 * 8 * st.level.beatPx + 24; st.player.y = st.level.groundY; });
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(700);
+  // Wait in real time until the wave counter reaches tier II (slow software rendering on the deployed site can take several seconds).
+  let e1 = { hud: '', stats: { drawCalls: 0, triangles: 0, lights: 0 }, score: 0 };
+  for (let i = 0; i < 60; i++) {
+    await page.waitForTimeout(250);
+    e1 = await page.evaluate(() => ({ hud: document.querySelector('.hud')?.innerText ?? '', stats: window.__velum.renderer.getStats(), score: window.__velum.session?.state?.score ?? 0 }));
+    if (/Vague ([6-9]|[1-9][0-9])/.test(e1.hud)) break;
+  }
   await page.keyboard.up('KeyD');
-  const e1 = await page.evaluate(() => ({ hud: document.querySelector('.hud')?.innerText ?? '', stats: window.__velum.renderer.getStats(), score: window.__velum.session.state.score }));
   check('v2.3 Épreuve : palier II et multiplicateur ×1,25 atteints en rythme', /Vague [6-8]/.test(e1.hud) && /×1\.25|×1\.5|×1\.8|×2\.2/.test(e1.hud), e1.hud.replace(/\s+/g, ' ').slice(0, 60));
   await page.screenshot({ path: path.join(OUT, 'desktop-v23-epreuve.png') });
   await page.evaluate(() => { const st = window.__velum.session.state; st.dead = true; st.lives = 0; st.deathCause = 'Chute'; });
