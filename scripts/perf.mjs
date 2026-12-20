@@ -180,6 +180,9 @@ try {
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(250);
   await measure(page, 'atelier ex04');
+  // Quit the editor test through the normal route so its 3D corridor is disposed before the next pass.
+  await page.evaluate(() => window.__velum.go('home'));
+  await page.waitForSelector('.home-screen');
 
   // Low-quality pass on the v2.1 scenes (and two historical references).
   await page.evaluate(() => window.__velum.renderer.setQuality('low'));
@@ -200,9 +203,14 @@ try {
     }
     await page.waitForTimeout(250);
     await measure(page, `low ${id}`);
+    await page.evaluate(() => window.__velum.go('home'));
+    await page.waitForSelector('.home-screen');
   }
 
   // ── v2.3 pass: Duo split on 3 levels, Duo co-op, L'Épreuve at 3 tiers, and the Museum.
+  // Fresh page: a clean renderer for the v2.3 scenes (no leftovers from the 50 scenes above).
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen');
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
   for (const id of ['l01', 'l14', 'l37']) {
     await launchSpec(page, { mode: 'duo', levelId: id, split: true });

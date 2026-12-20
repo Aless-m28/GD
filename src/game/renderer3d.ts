@@ -805,7 +805,7 @@ export class Renderer3D {
     // Chunked ground instances (frustum culling drops the chunks out of view).
     const chunks = new Map<number, Instance[]>();
     for (const it of groundItems) {
-      const key = Math.floor((it.x + 40) / (CHUNK_PX * S));
+      const key = this.duoLight ? 0 : Math.floor((it.x + 40) / (CHUNK_PX * S));
       const arr = chunks.get(key) ?? [];
       arr.push(it);
       chunks.set(key, arr);
@@ -982,7 +982,7 @@ export class Renderer3D {
     if (spikeMesh) spikeMesh.frustumCulled = true;
     const hedgeMesh = this.instanced(hedgeGeo, hedgeMat, hedges, group, disposables, true, true, false);
     if (hedgeMesh) hedgeMesh.frustumCulled = true;
-    this.boxEdges(hedges, '#fff0e0', 0.7, group, disposables);
+    if (!this.duoLight) this.boxEdges(hedges, '#fff0e0', 0.7, group, disposables);
     const orbMesh = this.instanced(orbGeo, orbMat, orbsBase.map((o) => ({ x: o.x, y: o.y, z: o.z, sx: o.s, sy: o.s, sz: o.s })), group, disposables, false, false, false);
     const orbs = orbMesh ? { mesh: orbMesh, base: orbsBase } : null;
 
@@ -1020,6 +1020,7 @@ export class Renderer3D {
     const beaconMat = new THREE.MeshBasicMaterial({ color: theme.accent, transparent: true, opacity: 0.1, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
     const beacon = new THREE.Mesh(beaconGeo, beaconMat);
     beacon.position.set(fp.x, fp.y + 6, fp.z);
+    beacon.visible = !this.duoLight;
     group.add(beacon);
     disposables.push(beaconGeo, beaconMat);
 
@@ -1097,7 +1098,7 @@ export class Renderer3D {
         const laneSpread = lanes === 3 ? 8.2 : 5.6;
         arches.push({ x: xu, y: 0.2 + rand() * 0.6, z: zc + side * (laneSpread + rand() * 3.2), sx: 0.55 + rand() * 0.35, sy: 0.55 + rand() * 0.35, sz: 1, ry: -Math.atan(curveSlope(xu)) + (rand() - 0.5) * 0.3 });
       }
-      if (xu >= nextRing) {
+      if (!this.duoLight && xu >= nextRing) {
         nextRing += step * (2.3 + rand() * 1.3);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
@@ -1118,12 +1119,12 @@ export class Renderer3D {
         const h = 9 + rand() * 13;
         towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: 0.8 + rand() * 0.9, sy: h, sz: 0.8 + rand() * 0.9, ry: rand() * 3 });
       }
-      if (xu >= nextIsland) {
+      if (!this.duoLight && xu >= nextIsland) {
         nextIsland += step * (1.4 + rand() * 0.8);
         const side = rand() < 0.5 ? -1 : 1;
         islands.push({ x: xu, y: -1.6 - rand() * 2.2, z: zc + side * ((lanes === 3 ? 5.4 : 3.6) + rand() * 2.5), sx: 3 + rand() * 4, sy: 0.4 + rand() * 0.3, sz: 2.4 + rand() * 3, ry: -Math.atan(curveSlope(xu)) });
       }
-      if (xu >= nextStairs) {
+      if (!this.duoLight && xu >= nextStairs) {
         nextStairs += step * (1.8 + rand() * 1.2);
         const side = rand() < 0.5 ? -1 : 1;
         const bx = xu;
@@ -1134,7 +1135,7 @@ export class Renderer3D {
           stairs.push({ x: bx + i * 0.42, y: 0.4 + i * 0.36, z: bz + dir * i * 0.25, sx: 0.6, sy: 0.32, sz: 1.8, ry: side * 0.25 });
         }
       }
-      if (xu >= nextShaft) {
+      if (!this.duoLight && xu >= nextShaft) {
         nextShaft += step * (1.6 + rand() * 1.0);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
@@ -1602,6 +1603,7 @@ export class Renderer3D {
     if (this.lumenAura) this.lumenAura.visible = !slim;
     if (this.halo) this.halo.visible = !slim;
     this.lumenSprite.visible = !slim;
+    this.lumenInner.visible = !slim;
     const dead = state.dead && !state.finished;
     if (dead) this.deathT = Math.min(this.deathT + dt, 1.4);
     else if (!state.dead) this.deathT = 0;

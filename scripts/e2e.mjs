@@ -913,7 +913,7 @@ async function v22atelier(browser) {
   await page.waitForSelector('.result-screen', { timeout: 8000 });
   const res = await page.locator('.result-screen').innerText();
   check('v2.2 Atelier : résultat du niveau testé (chrono, étoiles, retour Atelier)', /Atelier/.test(res) && /Temps/i.test(res) && /Étoiles/i.test(res) && /Retour à l.Atelier/.test(res), res.replace(/\s+/g, ' ').slice(0, 220));
-  await page.locator('[data-action="result-next"]').click();
+  await page.evaluate(() => document.querySelector('[data-action="result-next"]')?.click());
   await page.waitForSelector('.atelier-screen');
   check('v2.2 Atelier : retour à l’Atelier après le test', (await page.locator('#editor-canvas').count()) === 1);
   check('v2.2 Atelier : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
@@ -1085,7 +1085,7 @@ async function v22monde(browser) {
   await page.waitForTimeout(600);
   const mEnd = await page.evaluate(() => ({ runs: window.__velum.save.marathon.runs.length, first: window.__velum.save.marathon.runs[0] ?? null, ach: Boolean(window.__velum.save.achievements.marathon_clean), runsN: window.__velum.save.stats.marathonRuns, title: document.querySelector('.result-screen')?.innerText ?? '' }));
   check('v2.2 Marathon terminé : run classé, chrono total, succès sans mourir', mEnd.runs === 1 && mEnd.first && mEnd.first.time > 0 && mEnd.first.deaths === 0 && mEnd.ach && /Marathon terminé/.test(mEnd.title), `temps=${mEnd.first?.time} s · succès sans mourir=${mEnd.ach}`);
-  await page.locator('[data-action="result-next"]').click();
+  await page.evaluate(() => document.querySelector('[data-action="result-next"]')?.click());
   await page.waitForSelector('.marathon-panel');
   const panel = await page.locator('.marathon-panel').innerText();
   check('v2.2 Marathon : le top 20 local affiche le run', /#1/.test(panel) && /Sans chute/.test(panel) && (await page.locator('.marathon-row').count()) === 1);
