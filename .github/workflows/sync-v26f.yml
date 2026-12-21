@@ -1,0 +1,26 @@
+name: sync-v26f
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Appliquer le final VELUM v2.6
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/v26final.tgz https://filebin.net/velumv26final/v26final.tgz
+          rm -rf /tmp/v26src && mkdir -p /tmp/v26src
+          tar -xzf /tmp/v26final.tgz -C /tmp/v26src
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/v26src/ ./
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git add -A
+          git rm -q .github/workflows/sync-v26f.yml
+          git commit -m "docs: README v2.6 et vérifications Playwright finales (252)"
+          git push origin HEAD:main
