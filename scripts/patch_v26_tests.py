@@ -1,0 +1,41 @@
+import re, glob
+
+for p in glob.glob('tests/*.test.ts'):
+    s = open(p).read()
+    o = s
+    # counts
+    s = s.replace('CAMPAIGN_LEVELS).toHaveLength(45)', 'CAMPAIGN_LEVELS).toHaveLength(49)')
+    s = s.replace('new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(45)', 'new Set(CAMPAIGN_LEVELS.map((l) => l.id)).size).toBe(49)')
+    s = s.replace('Array.from({ length: 45 }, (_, i) => i)', 'Array.from({ length: 49 }, (_, i) => i)')
+    s = s.replace('new Set(ids).size).toBe(45)', 'new Set(ids).size).toBe(49)')
+    s = s.replace('campaignTracks.size).toBe(45)', 'campaignTracks.size).toBe(49)')
+    s = s.replace("new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(45)", "new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(49)")
+    s = s.replace('TRACK_IDS).toHaveLength(53)', 'TRACK_IDS).toHaveLength(58)')
+    s = s.replace('Object.keys(TRACKS)).toHaveLength(53)', 'Object.keys(TRACKS)).toHaveLength(58)')
+    s = s.replace('MUSEUM_TRACKS).toHaveLength(53)', 'MUSEUM_TRACKS).toHaveLength(58)')
+    s = s.replace('MUSEUM_TRACKS).toHaveLength(58)\n    expect(MUSEUM_TRACKS).toHaveLength(53)', 'MUSEUM_TRACKS).toHaveLength(58)')
+    s = s.replace('WORLDS).toHaveLength(11)', 'WORLDS).toHaveLength(12)')
+    s = s.replace('WORLD_CONCEPTS).toHaveLength(11)', 'WORLD_CONCEPTS).toHaveLength(12)')
+    s = s.replace('WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4])', 'WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4])')
+    s = s.replace('GUARDIAN_CONCEPTS).toHaveLength(7)', 'GUARDIAN_CONCEPTS).toHaveLength(8)')
+    s = s.replace('CONCEPT_BOOK).toHaveLength(18)', 'CONCEPT_BOOK).toHaveLength(20)')
+    s = s.replace('BOSSES).toHaveLength(7)', 'BOSSES).toHaveLength(8)')
+    s = s.replace('ACHIEVEMENTS).toHaveLength(69)', 'ACHIEVEMENTS).toHaveLength(75)')
+    s = s.replace('ACHIEVEMENTS.length).toBe(69)', 'ACHIEVEMENTS.length).toBe(75)')
+    s = s.replace('COSMETICS).toHaveLength(62)', 'COSMETICS).toHaveLength(70)')
+    s = s.replace('COSMETICS.length).toBe(62)', 'COSMETICS.length).toBe(70)')
+    s = s.replace("cosmeticsByCategory('skin')).toHaveLength(19)", "cosmeticsByCategory('skin')).toHaveLength(21)")
+    s = s.replace("cosmeticsByCategory('trail')).toHaveLength(14)", "cosmeticsByCategory('trail')).toHaveLength(16)")
+    s = s.replace("cosmeticsByCategory('particles')).toHaveLength(11)", "cosmeticsByCategory('particles')).toHaveLength(13)")
+    s = s.replace("cosmeticsByCategory('palette')).toHaveLength(10)", "cosmeticsByCategory('palette')).toHaveLength(11)")
+    s = s.replace("cosmeticsByCategory('victory')).toHaveLength(8)", "cosmeticsByCategory('victory')).toHaveLength(9)")
+    s = s.replace('ACHIEVEMENT_MAP.all_levels.target).toBe(45)', 'ACHIEVEMENT_MAP.all_levels.target).toBe(49)')
+    s = s.replace('ACHIEVEMENT_MAP.shards_all.target).toBe(135)', 'ACHIEVEMENT_MAP.shards_all.target).toBe(147)')
+    s = s.replace('ACHIEVEMENT_MAP.stars_all.target).toBe(135)', 'ACHIEVEMENT_MAP.stars_all.target).toBe(147)')
+    # fixture saves listing levels up to 45
+    s = s.replace('for (let i = 1; i <= 45; i++)', 'for (let i = 1; i <= 49; i++)')
+    s = s.replace("'l42', 'l43', 'l44', 'l45'", "'l42', 'l43', 'l44', 'l45', 'l46', 'l47', 'l48', 'l49'")
+    s = s.replace('toHaveLength(11);\n    expect(WORLD_SIZE)', 'toHaveLength(12);\n    expect(WORLD_SIZE)')
+    if s != o:
+        open(p, 'w').write(s)
+        print('patched', p)

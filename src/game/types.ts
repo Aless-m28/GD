@@ -63,7 +63,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -82,9 +82,10 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   echo: 'Écho',
   localgrav: 'Gravité locale',
   glass: 'Verre',
+  needle: 'Aiguilles',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint';
 
 export interface TempSpec {
   period: number;
@@ -271,6 +272,24 @@ export interface GlassWall {
   beat: number;
 }
 
+/**
+ * v2.6: a rotating clock needle. It opens the passage on the beat (around
+ * `beat`, then every `periodBeats`) and closes it between beats. When closed it
+ * is a solid barrier: it blocks, never kills.
+ */
+export interface NeedleGate {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Beat at which the needle is open (passage free). */
+  beat: number;
+  /** Beats per half-turn: the needle is open again every `periodBeats`. */
+  periodBeats: number;
+  /** Half-width of the open window around each opening beat, in beats. */
+  openBeats: number;
+}
+
 export interface BossAttack {
   id: number;
   kind: 'strike' | 'note' | 'wave' | 'bell' | 'tendril' | 'root';
@@ -360,6 +379,8 @@ export interface Level {
   localGravityZones?: LocalGravityZone[];
   /** v2.5: panes of glass (World XI). */
   glassWalls?: GlassWall[];
+  /** v2.6: rotating needles (World XII). */
+  needles?: NeedleGate[];
 }
 
 export interface InputFrame {
@@ -523,6 +544,9 @@ export interface RunState {
   brokenGlass: boolean[];
   glassBroken: number;
   glassMisses: number;
+  /** v2.6: rotating needles passed (once per needle) and per-needle flags. */
+  needlePassed: number;
+  needlePassFlags: boolean[];
 }
 
 export interface RunResult {

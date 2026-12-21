@@ -29,6 +29,7 @@ import {
   JUMP_CUT,
   JUMP_V,
   Level,
+  NeedleGate,
   MAX_FALL,
   PLAYER_H,
   PLAYER_W,
@@ -123,6 +124,14 @@ export function floatOffsetAt(level: Level, s: Solid, beat: number): number {
 /** v2.2: a pulsed hazard is dangerous only during its active window; inside reverse zones the window is read on the reversed beat. */
 export function pulseDangerous(p: HazardPulse, beat: number, reversed: boolean): boolean {
   return beatPhase(reversed ? -beat : beat, p.periodBeats, p.offsetBeats) < p.activeBeats;
+}
+
+/** v2.6: true when a rotating needle has the passage open at this beat. */
+export function isNeedleOpen(n: NeedleGate, beat: number): boolean {
+  const period = n.periodBeats && n.periodBeats > 0 ? n.periodBeats : 2;
+  const d = (((beat - n.beat) % period) + period) % period;
+  const open = Math.min(n.openBeats ?? 0.5, period / 2);
+  return d <= open || period - d <= open;
 }
 
 /** v2.1: water surface y (px) of a tide zone at a given beat. Low tide at beat = -offset. */
@@ -263,6 +272,8 @@ export function createRun(level: Level, options: RunOptions): RunState {
     brokenGlass: (level.glassWalls ?? []).map(() => false),
     glassBroken: 0,
     glassMisses: 0,
+    needlePassed: 0,
+    needlePassFlags: (level.needles ?? []).map(() => false),
   };
 }
 
@@ -945,6 +956,28 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       emit(state, 'glassMiss');
       kill(state, 'glass');
       return;
+    }
+  }
+
+  // --- v2.6 Rotating needles: open on the beat (Lumen passes), closed between beats (solid barrier).
+  const needles = level.needles;
+  if (needles) {
+    for (let i = 0; i < needles.length; i++) {
+      const n = needles[i];
+      const open = isNeedleOpen(n, beat);
+      if (open) {
+        if (!state.needlePassFlags[i] && p.x + p.w / 2 > n.x + n.w / 2) {
+          state.needlePassFlags[i] = true;
+          state.needlePassed += 1;
+          emit(state, 'needle');
+        }
+        continue;
+      }
+      if (!overlap(p.x, p.y, p.w, p.h, n.x, n.y, n.w, n.h)) continue;
+      if (p.x + p.w / 2 < n.x + n.w / 2) p.x = n.x - p.w;
+      else p.x = n.x + n.w;
+      p.vx = 0;
+      if (p.dashTimer > 0) p.dashTimer = 0;
     }
   }
 

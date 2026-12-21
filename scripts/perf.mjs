@@ -1,5 +1,5 @@
-// Real frame-time + 3D render budget measurements in Chromium (45 levels + Endless + 7 bosses + a mirror,
-// plus low-quality passes, v2.3 Duo/L'Épreuve/Musée, v2.4 Monde X + Beffroi + Relais and v2.5 Les Serres de Verre + La Jardinière).
+// Real frame-time + 3D render budget measurements in Chromium (49 levels + Endless + 8 bosses + a mirror,
+// plus low-quality passes, v2.3 Duo/L'Épreuve/Musée, v2.4 Monde X + Beffroi + Relais v2.5 Les Serres de Verre + La Jardinière and v2.6 Les Aiguilles + Le Carillonneur).
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/perf.mjs
 // The app exposes its test hook when the URL has ?debug=1 (see src/ui/app.ts).
 import { chromium } from 'playwright';
@@ -12,8 +12,8 @@ fs.mkdirSync(OUT, { recursive: true });
 const SAMPLE_MS = Number(process.env.PERF_MS || 2600);
 // On a GPU a frame budget is p95 ≤ 100 ms; in software WebGL (SwiftShader CI) allow more.
 const MAX_P95 = Number(process.env.PERF_MAX_P95 || 100);
-const levelIds = Array.from({ length: 45 }, (_, i) => `l${String(i + 1).padStart(2, '0')}`);
-const lowScenes = ['l42', 'l43', 'l44', 'l45', 'boss7', 'l38', 'l39', 'l40', 'l41', 'boss6', 'l34', 'l35', 'l36', 'l37', 'boss5', 'l30', 'l31', 'l32', 'l33', 'boss4', 'l01', 'l28', 'atelier'];
+const levelIds = Array.from({ length: 49 }, (_, i) => `l${String(i + 1).padStart(2, '0')}`);
+const lowScenes = ['l46', 'l47', 'l48', 'l49', 'boss8', 'l42', 'l43', 'l44', 'l45', 'boss7', 'l38', 'l39', 'l40', 'l41', 'boss6', 'l34', 'l35', 'l36', 'l37', 'boss5', 'l30', 'l31', 'l32', 'l33', 'boss4', 'l01', 'l28', 'atelier'];
 
 const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] };
 if (process.env.PW_CHANNEL) launchOptions.channel = process.env.PW_CHANNEL;
@@ -125,13 +125,14 @@ try {
   await page.waitForSelector('.home-screen');
   const hasHook = await page.evaluate(() => Boolean(window.__velum));
   if (!hasHook) throw new Error('hook __velum absent (?debug=1 requis)');
+  await page.waitForFunction(() => window.__velum.renderer.ready, null, { timeout: 20000 });
   // Use the high profile so the budget measured is the heaviest one.
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
   // Unlock everything so every level, the bosses and the mirrors can be measured in place.
   await page.evaluate(() => {
     const s = window.__velum.save;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 45; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 49; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     s.selected = s.selected;
     s.bosses = {
       boss1: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -141,6 +142,7 @@ try {
       boss5: { defeated: true, bestTime: 62, completions: 1, deaths: 1, bestAccuracy: 95 },
       boss6: { defeated: true, bestTime: 64, completions: 1, deaths: 1, bestAccuracy: 95 },
       boss7: { defeated: true, bestTime: 49, completions: 1, deaths: 1, bestAccuracy: 95 },
+      boss8: { defeated: true, bestTime: 52, completions: 1, deaths: 1, bestAccuracy: 95 },
     };
     // v2.1: a tiny local ghost on l30 so the ghost draw call is included in the measurement.
     s.levels.l30.ghost = { time: 60, dt: 0.1, n: 2, x: [60, 6000], y: [518, 518], lane: [1, 1] };
@@ -177,6 +179,10 @@ try {
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(250);
   await measure(page, 'boss7');
+  await launchSpec(page, { mode: 'boss', bossId: 'boss8' });
+  await page.waitForSelector('.boss-hud');
+  await page.waitForTimeout(250);
+  await measure(page, 'boss8');
   await launchSpec(page, { mode: 'mirror', levelId: 'l22' });
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(250);
@@ -221,6 +227,7 @@ try {
   // Fresh page: a clean renderer for the v2.3 scenes (no leftovers from the 50 scenes above).
   await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.home-screen');
+  await page.waitForFunction(() => window.__velum.renderer.ready, null, { timeout: 20000 });
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
   for (const id of ['l01', 'l14', 'l37']) {
     await launchSpec(page, { mode: 'duo', levelId: id, split: true });
@@ -253,6 +260,7 @@ try {
   // ── v2.4 pass: le mode Relais (5 niveaux, une vie, chrono global) sur une page propre.
   await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.home-screen');
+  await page.waitForFunction(() => window.__velum.renderer.ready, null, { timeout: 20000 });
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
   await launchSpec(page, { mode: 'relais' });
   await page.waitForSelector('.ui-game .hud');
@@ -292,6 +300,7 @@ try {
     v23: results.filter((r) => /^(duo |epreuve |museum)/.test(r.label)),
     v24: results.filter((r) => /^(l3[89]|l4[01]|boss6|low l3[89]|low l4[01]|low boss6|relais)/.test(r.label)),
     v25: results.filter((r) => /^(l4[2-5]|boss7|low l4[2-5]|low boss7)/.test(r.label)),
+    v26: results.filter((r) => /^(l4[6-9]|boss8|low l4[6-9]|low boss8)/.test(r.label)),
     levels: results.filter((r) => /^l\d+$/.test(r.label)),
     extra: results.filter((r) => !/^l\d+$/.test(r.label)),
   };

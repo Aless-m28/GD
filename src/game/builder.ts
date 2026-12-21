@@ -33,6 +33,7 @@ import {
   HazardPulse,
   LocalGravityZone,
   GlassWall,
+  NeedleGate,
 } from './types';
 
 export interface LevelMeta {
@@ -100,6 +101,7 @@ export class LevelBuilder {
   private teleporters: Teleporter[] = [];
   private localGravityZones: LocalGravityZone[] = [];
   private glassWalls: GlassWall[] = [];
+  private needles: NeedleGate[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -785,6 +787,23 @@ export class LevelBuilder {
     return this;
   }
 
+  /** v2.6: a rotating needle that opens the passage on `beat` and closes between beats. */
+  needle(beat: number, opts: { w?: number; h?: number; period?: number; open?: number } = {}): this {
+    const w = opts.w ?? 24;
+    const h = opts.h ?? 300;
+    const x = Math.round(this.X(beat) - w / 2);
+    this.needles.push({
+      x,
+      y: GROUND_Y - h,
+      w,
+      h,
+      beat,
+      periodBeats: opts.period ?? 2,
+      openBeats: opts.open ?? 0.5,
+    });
+    return this;
+  }
+
   /** Boss 7 (v2.5): a tall tendril slam that must be jumped on `beat`. */
   bossTendril(beat: number, opts: { w?: number; h?: number; jump?: boolean; lead?: number; activeBeats?: number } = {}): this {
     const w = opts.w ?? 46;
@@ -873,6 +892,7 @@ export class LevelBuilder {
       ...(this.meta.noMirror ? { noMirror: true } : {}),
       ...(this.localGravityZones.length ? { localGravityZones: this.localGravityZones } : {}),
       ...(this.glassWalls.length ? { glassWalls: this.glassWalls } : {}),
+      ...(this.needles.length ? { needles: this.needles } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
       ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),

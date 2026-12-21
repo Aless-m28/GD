@@ -51,13 +51,13 @@ describe('v2.5 — Monde XI : Les Serres de Verre', () => {
     const worldXI = CAMPAIGN_LEVELS.filter((l) => l.world === 10);
     expect(worldXI.map((l) => l.id)).toEqual(['l42', 'l43', 'l44', 'l45']);
     expect(worldXI.map((l) => l.index)).toEqual([41, 42, 43, 44]);
-    expect(CAMPAIGN_LEVELS).toHaveLength(45);
-    expect(WORLDS).toHaveLength(11);
+    expect(CAMPAIGN_LEVELS).toHaveLength(49);
+    expect(WORLDS).toHaveLength(12);
     expect(WORLDS[10].roman).toBe('XI');
     expect(WORLDS[10].name).toBe('Les Serres de Verre');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(53);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(45);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(58);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(49);
     expect(worldXI.map((l) => l.trackId)).toEqual(['serres', 'rosiers', 'glycine', 'verrieres']);
     for (const l of worldXI) {
       expect(TRACKS[l.trackId]).toBeTruthy();
@@ -146,7 +146,7 @@ describe('v2.5 — Parois de verre : la mécanique', () => {
 
 describe('v2.5 — La Jardinière, septième Gardienne', () => {
   it('déclare un 7e Gardien à 3 phases avec vrilles, racines, musique dédiée et récompense', () => {
-    expect(BOSSES).toHaveLength(7);
+    expect(BOSSES).toHaveLength(8);
     const boss = getBoss('boss7')!;
     expect(boss.name).toBe('La Jardinière');
     expect(boss.order).toBe(6);
@@ -174,7 +174,7 @@ describe('v2.5 — La Jardinière, septième Gardienne', () => {
   it('se débloque après les quatre niveaux des Serres et accorde succès et cosmétiques', () => {
     const save = defaultSave();
     expect(isBossUnlocked(save, 'boss7')).toBe(false);
-    for (const id of ['l42', 'l43', 'l44', 'l45']) {
+    for (const id of ['l42', 'l43', 'l44', 'l45', 'l46', 'l47', 'l48', 'l49']) {
       save.levels[id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7 };
     }
     expect(isBossUnlocked(save, 'boss7')).toBe(true);
@@ -301,17 +301,17 @@ describe('v2.5 — Mode Écho', () => {
 
 describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
   it('ajoute 6 succès et 8 cosmétiques, tous déblocables par le jeu', () => {
-    expect(ACHIEVEMENTS).toHaveLength(69);
-    expect(COSMETICS).toHaveLength(62);
+    expect(ACHIEVEMENTS).toHaveLength(75);
+    expect(COSMETICS).toHaveLength(70);
     for (const id of ['world_serres', 'verre_dix', 'jardiniere', 'echo_battu', 'defi_ami', 'partage_vlm3']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }
     for (const id of ['serre', 'jardiniere', 'vrille', 'petales', 'graines', 'roses', 'serres', 'floraison']) {
       expect(COSMETIC_MAP[id], id).toBeTruthy();
     }
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(45);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(135);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(135);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(49);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(147);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(147);
     const save = defaultSave();
     for (const l of CAMPAIGN_LEVELS) save.levels[l.id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7, bestScore: 3000, bestAccuracy: 95, maxCombo: 20, perfect: true };
     for (const b of BOSSES) save.bosses[b.id] = { defeated: true, bestTime: 50, completions: 1, deaths: 0, bestAccuracy: 95 };
@@ -346,6 +346,9 @@ describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
     save.stats.defisPlayed = 3;
     save.stats.defisBeaten = 2;
     save.stats.vlm3Shared = 1;
+    save.stats.needlesPassed = 10;
+    save.stats.sprintRuns = 3;
+    save.stats.sprintBestRounds = 2;
     const ctx = makeContext(save);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(save);
@@ -353,10 +356,10 @@ describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
   });
 
   it('met le Musée à jour : 11 mondes, 7 Gardiens, 53 musiques, 69 succès, 62 cosmétiques', () => {
-    expect(WORLD_CONCEPTS).toHaveLength(11);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(7);
-    expect(CONCEPT_BOOK).toHaveLength(18);
-    expect(MUSEUM_TRACKS).toHaveLength(53);
+    expect(WORLD_CONCEPTS).toHaveLength(12);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(8);
+    expect(CONCEPT_BOOK).toHaveLength(20);
+    expect(MUSEUM_TRACKS).toHaveLength(58);
     expect(MUSEUM_TRACKS.filter((t) => /Serres/.test(t.origin))).toHaveLength(4);
     expect(MUSEUM_TRACKS.find((t) => t.id === 'jardiniere')?.origin).toContain('Jardinière');
     expect(GUARDIAN_CONCEPTS.find((g) => g.id === 'guardian-boss7')?.roman).toBe('VII');

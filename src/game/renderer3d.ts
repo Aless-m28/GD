@@ -15,7 +15,11 @@
 // the measured counters of the last frame.
 
 import * as THREE from 'three';
-import { Renderer as Renderer2D, RenderLook } from './renderer';
+import type { RenderLook } from './look';
+
+// Le moteur 2D de secours (et les portraits) est chargé à la demande : il ne
+// fait pas partie du JS initial du premier écran.
+type Renderer2D = import('./renderer').Renderer;
 import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
 import { beatAtX, tideWaterY } from './sim';
 import type { GhostPose } from './ghost';
@@ -139,6 +143,16 @@ interface FloatBase {
   wx: number;
 }
 
+interface NeedleBase {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  beat: number;
+  period: number;
+}
+
 interface GameScene {
   levelId: string;
   group: THREE.Group;
@@ -158,6 +172,8 @@ interface GameScene {
   ghost: THREE.Mesh | null;
   /** v2.5: panes of glass (one instanced mesh; broken panes are scaled to zero). */
   glass: { mesh: THREE.InstancedMesh; base: Instance[] } | null;
+  /** v2.6: rotating needles (one instanced mesh, rotated around Z every frame). */
+  needles: { mesh: THREE.InstancedMesh; base: NeedleBase[] } | null;
   lane: number;
 }
 
@@ -182,7 +198,10 @@ export class Renderer3D {
   readonly canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer | null = null;
   private fallback: Renderer2D | null = null;
+  private fallbackLoading = false;
   private portrait: Renderer2D | null = null;
+  private portraitLoading = false;
+  private pendingPortrait: { target: HTMLCanvasElement; look: RenderLook; timeMs: number; opts: { skinOnly?: boolean } } | null = null;
 
   private cssW = 1;
   private cssH = 1;
@@ -306,9 +325,10 @@ export class Renderer3D {
       });
       this.renderer = renderer;
     } catch {
-      // No WebGL: keep the game playable with the classic 2D renderer.
-      this.fallback = new Renderer2D(canvas);
+      // No WebGL: keep the game playable with the classic 2D renderer,
+      // chargé à la demande pour ne pas peser sur le premier écran.
       this.quality = 'low';
+      this.loadFallback(canvas);
     }
     this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 320);
     this.scene.fog = new THREE.FogExp2('#1a1632', 0.017);
@@ -1015,6 +1035,20 @@ export class Renderer3D {
       if (glassMesh) glass = { mesh: glassMesh, base: glassBase };
     }
 
+    // ── v2.6 rotating needles (World XII): one instanced bar per needle, spun around Z by the beat.
+    let needles: { mesh: THREE.InstancedMesh; base: NeedleBase[] } | null = null;
+    if (level.needles && level.needles.length > 0) {
+      const needleGeo = new THREE.BoxGeometry(1, 1, 1);
+      const needleMat = new THREE.MeshStandardMaterial({ color: theme.accent, emissive: theme.accent2, emissiveIntensity: 0.85, roughness: 0.28, metalness: 0.55 });
+      const needleBase: NeedleBase[] = level.needles.map((n) => {
+        const p = place(n.x + n.w / 2, n.y + n.h / 2, 1);
+        return { x: p.x, y: p.y, z: p.z, w: n.w * S, h: n.h * S, beat: n.beat, period: n.periodBeats > 0 ? n.periodBeats : 2 };
+      });
+      const needleItems: Instance[] = needleBase.map((b) => ({ x: b.x, y: b.y, z: b.z, sx: b.w, sy: b.h, sz: 0.45 }));
+      const needleMesh = this.instanced(needleGeo, needleMat, needleItems, group, disposables, false, false, false);
+      if (needleMesh) needles = { mesh: needleMesh, base: needleBase };
+    }
+
     // ── Checkpoint arch and finish ring
     let checkpointRing: THREE.Mesh | null = null;
     if (level.checkpoint) {
@@ -1087,6 +1121,10 @@ export class Renderer3D {
     const fondVoute = theme.art === 'fond_voute';
     const fondPuits = theme.art === 'fond_puits';
     const fondCoeur = theme.art === 'fond_coeur';
+    // v2.6 World XII: a clockmakers' skyline — dense dials, tall towers, thin spires.
+    const aiguilles = theme.art === 'aiguilles' || theme.art.startsWith('aiguille_');
+    const aigGivre = theme.art === 'aiguille_givre';
+    const aigTourbillon = theme.art === 'aiguille_tourbillon';
     const arches: Instance[] = [];
     const rings: Instance[] = [];
     const towers: Instance[] = [];
@@ -1103,7 +1141,7 @@ export class Renderer3D {
     const ringMatDeco = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.4 });
     const towerMat = new THREE.MeshStandardMaterial({ color: theme.mid, roughness: 0.8, metalness: 0.08 });
     const islandMat = new THREE.MeshStandardMaterial({ color: theme.far, roughness: 0.9, metalness: 0.05 });
-    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : aiguilles ? 0.12 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const startXu = wx(level.startX) - 6;
     const endXu = wx(level.finishX) + 14;
     const skipDecorUntil = wx(level.startX) + 7;
@@ -1124,16 +1162,17 @@ export class Renderer3D {
         arches.push({ x: xu, y: 0.2 + rand() * 0.6, z: zc + side * (laneSpread + rand() * 3.2), sx: 0.55 + rand() * 0.35, sy: 0.55 + rand() * 0.35, sz: 1, ry: -Math.atan(curveSlope(xu)) + (rand() - 0.5) * 0.3 });
       }
       if (!this.duoLight && xu >= nextRing) {
-        nextRing += step * ((fondPuits ? 1.25 : fondPiliers ? 4.2 : 2.3) + rand() * 1.3);
+        nextRing += step * ((fondPuits ? 1.25 : fondPiliers ? 4.2 : aiguilles ? (aigGivre ? 0.95 : aigTourbillon ? 0.85 : 1.35) : 2.3) + rand() * 1.3);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
+        const dial = aiguilles ? 1.1 + rand() * 0.55 : 0.45 + rand() * 0.7;
         rings.push({
           x: xu,
-          y: 4.2 + rand() * 5.0,
+          y: (aiguilles ? 3.4 : 4.2) + rand() * (aiguilles ? 5.8 : 5.0),
           z: zc + side * ((lanes === 3 ? 9.5 : 6.8) + rand() * 5.0),
-          sx: 0.45 + rand() * 0.7,
-          sy: 0.45 + rand() * 0.7,
-          sz: 0.45 + rand() * 0.7,
+          sx: dial,
+          sy: dial,
+          sz: aiguilles ? 0.28 : 0.45 + rand() * 0.7,
           ry: rand() * Math.PI,
           rz: rand() * Math.PI,
         });
@@ -1141,8 +1180,8 @@ export class Renderer3D {
       if (xu >= nextTower) {
         nextTower += step * ((fondPiliers ? 0.7 : fondVoute || fondPuits ? 2.1 : 1.3) + rand() * 0.8);
         const side = rand() < 0.5 ? -1 : 1;
-        const h = (fondPiliers || fondCoeur ? 14 : 9) + rand() * (fondPiliers || fondCoeur ? 18 : 13);
-        towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: 0.8 + rand() * 0.9, sy: h, sz: 0.8 + rand() * 0.9, ry: rand() * 3 });
+        const h = (fondPiliers || fondCoeur ? 14 : aiguilles ? 18 : 9) + rand() * (fondPiliers || fondCoeur ? 18 : aiguilles ? 20 : 13);
+        towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: aiguilles ? 0.55 + rand() * 0.5 : 0.8 + rand() * 0.9, sy: h, sz: aiguilles ? 0.55 + rand() * 0.5 : 0.8 + rand() * 0.9, ry: rand() * 3 });
       }
       if (!this.duoLight && xu >= nextIsland) {
         nextIsland += step * (1.4 + rand() * 0.8);
@@ -1216,6 +1255,7 @@ export class Renderer3D {
       floatSlabs,
       ghost,
       glass,
+      needles,
       lane: lanes,
     };
     this.trailPts = [];
@@ -1307,6 +1347,23 @@ export class Renderer3D {
     this.spriteMat.color.set(look.glow);
     this.playerLight.color.set(look.glow);
     this.lastLook = look;
+  }
+
+  private loadFallback(canvas: HTMLCanvasElement): void {
+    if (this.fallback || this.fallbackLoading) return;
+    this.fallbackLoading = true;
+    void import('./renderer')
+      .then(({ Renderer }) => {
+        this.fallbackLoading = false;
+        if (this.fallback) return;
+        const fb = new Renderer(canvas);
+        fb.setReducedFx(this.quality === 'low');
+        fb.resize();
+        this.fallback = fb;
+      })
+      .catch(() => {
+        this.fallbackLoading = false;
+      });
   }
 
   // ───────────────────────────────────────────────────────── attract / result
@@ -1809,6 +1866,19 @@ export class Renderer3D {
       void gw;
       sc.glass.mesh.instanceMatrix.needsUpdate = true;
     }
+    // v2.6 rotating needles: horizontal (open) on the beat, vertical (closed) halfway between beats.
+    if (sc.needles) {
+      for (let i = 0; i < sc.needles.base.length; i++) {
+        const b = sc.needles.base[i];
+        const rz = Math.PI / 2 - ((state.beat - b.beat) / b.period) * Math.PI;
+        this.tmpObj.position.set(b.x, b.y, b.z);
+        this.tmpObj.rotation.set(0, 0, rz);
+        this.tmpObj.scale.set(b.w, b.h, 0.45);
+        this.tmpObj.updateMatrix();
+        sc.needles.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sc.needles.mesh.instanceMatrix.needsUpdate = true;
+    }
     // v2.1 floating slabs and tide water follow the beat.
     if (sc.floatSlabs) {
       const base = sc.floatSlabs.base;
@@ -2014,13 +2084,31 @@ export class Renderer3D {
   // ───────────────────────────────────────────────────────── portraits
 
   drawPortrait(target: HTMLCanvasElement, look: RenderLook, timeMs: number, opts: { skinOnly?: boolean } = {}): void {
-    if (!this.portrait) {
-      const c = document.createElement('canvas');
-      c.width = 4;
-      c.height = 4;
-      this.portrait = new Renderer2D(c);
+    if (this.portrait) {
+      this.portrait.drawPortrait(target, look, timeMs, opts);
+      return;
     }
-    this.portrait.drawPortrait(target, look, timeMs, opts);
+    if (this.portraitLoading) return;
+    this.portraitLoading = true;
+    // Le portrait est dessiné par le moteur 2D, chargé lui aussi à la demande.
+    this.pendingPortrait = { target, look, timeMs, opts };
+    void import('./renderer')
+      .then(({ Renderer }) => {
+        this.portraitLoading = false;
+        if (!this.portrait) {
+          const c = document.createElement('canvas');
+          c.width = 4;
+          c.height = 4;
+          this.portrait = new Renderer(c);
+        }
+        const p = this.pendingPortrait;
+        this.pendingPortrait = null;
+        if (p) this.portrait.drawPortrait(p.target, p.look, p.timeMs, p.opts);
+      })
+      .catch(() => {
+        this.portraitLoading = false;
+        this.pendingPortrait = null;
+      });
   }
 
   dispose(): void {

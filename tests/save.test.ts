@@ -391,17 +391,17 @@ describe('modes : records et statistiques', () => {
 
 describe('succès et cosmétiques', () => {
   it('compte 58 succès uniques et 46 cosmétiques répartis en 5 catégories', () => {
-    expect(ACHIEVEMENTS).toHaveLength(69);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(69);
-    expect(COSMETICS).toHaveLength(62);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(62);
+    expect(ACHIEVEMENTS).toHaveLength(75);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(75);
+    expect(COSMETICS).toHaveLength(70);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(70);
     const cats: CosmeticCategory[] = ['skin', 'trail', 'particles', 'palette', 'victory'];
     for (const c of cats) expect(cosmeticsByCategory(c).length).toBeGreaterThanOrEqual(4);
-    expect(cosmeticsByCategory('skin')).toHaveLength(19);
-    expect(cosmeticsByCategory('trail')).toHaveLength(14);
-    expect(cosmeticsByCategory('particles')).toHaveLength(11);
-    expect(cosmeticsByCategory('palette')).toHaveLength(10);
-    expect(cosmeticsByCategory('victory')).toHaveLength(8);
+    expect(cosmeticsByCategory('skin')).toHaveLength(21);
+    expect(cosmeticsByCategory('trail')).toHaveLength(16);
+    expect(cosmeticsByCategory('particles')).toHaveLength(13);
+    expect(cosmeticsByCategory('palette')).toHaveLength(11);
+    expect(cosmeticsByCategory('victory')).toHaveLength(9);
     for (const c of COSMETICS) {
       expect(CATEGORY_LABEL[c.category]).toBeTruthy();
       expect(c.requirement.length).toBeGreaterThan(3);
@@ -461,6 +461,9 @@ describe('succès et cosmétiques', () => {
     full.stats.defisPlayed = 3;
     full.stats.defisBeaten = 1;
     full.stats.vlm3Shared = 1;
+    full.stats.needlesPassed = 10;
+    full.stats.sprintRuns = 3;
+    full.stats.sprintBestRounds = 2;
     const ctx = makeContext(full);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(full);

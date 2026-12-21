@@ -43,7 +43,12 @@ export interface WorldTheme {
     | 'serre_roses'
     | 'serre_glycine'
     | 'serre_verrieres'
-    | 'serres';
+    | 'serres'
+    | 'aiguilles'
+    | 'aiguille_minuterie'
+    | 'aiguille_ressort'
+    | 'aiguille_givre'
+    | 'aiguille_tourbillon';
   /** v2.4: lighting multiplier (sun + hemisphere intensity), per level look. */
   light?: number;
 }
@@ -336,6 +341,33 @@ export const WORLDS: WorldTheme[] = [
     playerGlow: '#7ff0c0',
     art: 'serres',
   },
+  {
+    id: 11,
+    roman: 'XII',
+    name: 'Les Aiguilles',
+    short: 'Les Aiguilles',
+    tagline: 'Chaque seconde tourne, et le passage s’ouvre sur le temps.',
+    blurb:
+      "Au sommet du rêve se dresse une horloge géante. Ses aiguilles de cuivre et de givre tournent en cadence : ouvertes sur le temps, elles livrent le passage ; refermées entre deux temps, elles le gardent. Au centre sonne Le Carillonneur, huitième Gardien.",
+    music: 'Aiguilles de cuivre, ressorts d’acier, carillons d’argent',
+    sky: ['#0b0d1a', '#1c2440', '#3d4f7a', '#e8d9b0'],
+    ink: '#070912',
+    far: '#141b33',
+    mid: '#2a3a63',
+    near: '#0b1020',
+    stone: '#ece6d8',
+    stoneLight: '#fbf7ec',
+    stoneEdge: '#c9a45a',
+    accent: '#e8c86a',
+    accent2: '#6ad8ff',
+    glow: '#fff2cc',
+    danger: '#ff5e78',
+    collect: '#ffe9a0',
+    player: '#fff6e4',
+    playerGlow: '#ffd27a',
+    art: 'aiguilles',
+    light: 1.0,
+  },
 ];
 
 /** v2.4: each level of World X has its own palette, light and architectural forms. */
@@ -416,6 +448,45 @@ export const LEVEL_LOOKS: Record<string, Partial<WorldTheme>> = {
     stone: '#f6efd8',
     stoneEdge: '#e0b868',
     light: 1.14,
+  },
+  // v2.6 World XII: each clock level has its own palette, light and needle tint.
+  l46: {
+    art: 'aiguille_minuterie',
+    accent: '#e8c86a',
+    accent2: '#6ad8ff',
+    glow: '#fff2cc',
+    sky: ['#0b0d1a', '#1c2440', '#3d4f7a', '#e8d9b0'],
+    light: 1.0,
+  },
+  l47: {
+    art: 'aiguille_ressort',
+    accent: '#e0914a',
+    accent2: '#ffd27a',
+    glow: '#ffe6bc',
+    sky: ['#140f0a', '#33241a', '#7a4f2c', '#ffd9a0'],
+    stone: '#f4e0c4',
+    stoneEdge: '#d09a5a',
+    light: 0.92,
+  },
+  l48: {
+    art: 'aiguille_givre',
+    accent: '#9fe8ff',
+    accent2: '#d6e8ff',
+    glow: '#e8f8ff',
+    sky: ['#081220', '#12304a', '#2a6a8c', '#c8f0ff'],
+    stone: '#e4f2fa',
+    stoneEdge: '#8ecbe8',
+    light: 0.86,
+  },
+  l49: {
+    art: 'aiguille_tourbillon',
+    accent: '#e6a2ff',
+    accent2: '#e8c86a',
+    glow: '#f6e2ff',
+    sky: ['#0f0a20', '#2a1c4a', '#5a3a8a', '#f0d8ff'],
+    stone: '#ece2ff',
+    stoneEdge: '#b08ae0',
+    light: 1.12,
   },
 };
 

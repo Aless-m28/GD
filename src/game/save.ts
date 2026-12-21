@@ -5,8 +5,9 @@
 import { BOSSES, getBoss } from './bosses';
 import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel } from './levels';
 import { buildGhost, GhostData, normalizeGhost } from './ghost';
-import { normalizeEditorLevels, EditorLevel } from './editor';
+import { normalizeEditorLevels, EditorLevel } from './editor_core';
 import { MarathonRun, MARATHON_TOP, sortMarathonRuns } from './marathon';
+import { SprintRun, SPRINT_TOP, sortSprintRuns } from './sprint';
 import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
 import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
 import { STORY_MAP } from './story';
@@ -134,6 +135,10 @@ export interface StatsData {
   defisPlayed: number;
   defisBeaten: number;
   vlm3Shared: number;
+  // ── v2.6
+  needlesPassed: number;
+  sprintRuns: number;
+  sprintBestRounds: number;
 }
 
 export interface SaveData {
@@ -164,6 +169,8 @@ export interface SaveData {
   epreuve: { scores: EpreuveScore[]; bestWave: number; bestScore: number };
   /** v2.4: Relais local leaderboard (top 20, total time of the five levels). */
   relais: { runs: RelaisRun[]; bestTime: number | null; completed: boolean };
+  /** v2.6: Sprint des aiguilles local leaderboard (top 20, rounds then total time). */
+  sprint: { runs: SprintRun[]; bestRounds: number; bestTime: number | null; completed: boolean };
 }
 
 export const SAVE_KEY = 'velum.save.v1';
@@ -230,6 +237,9 @@ export function defaultSave(): SaveData {
       defisPlayed: 0,
       defisBeaten: 0,
       vlm3Shared: 0,
+      needlesPassed: 0,
+      sprintRuns: 0,
+      sprintBestRounds: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -245,6 +255,7 @@ export function defaultSave(): SaveData {
     marathon: { runs: [], bestTime: null, completed: false },
     epreuve: { scores: [], bestWave: 0, bestScore: 0 },
     relais: { runs: [], bestTime: null, completed: false },
+    sprint: { runs: [], bestRounds: 0, bestTime: null, completed: false },
     settings: {
       music: 0.65,
       sfx: 0.8,
@@ -351,6 +362,9 @@ export function normalizeSave(raw: unknown): SaveData {
       defisPlayed: Math.floor(num(s.defisPlayed, 0, 0, 1e6)),
       defisBeaten: Math.floor(num(s.defisBeaten, 0, 0, 1e6)),
       vlm3Shared: Math.floor(num(s.vlm3Shared, 0, 0, 1e6)),
+      needlesPassed: Math.floor(num(s.needlesPassed, 0, 0, 1e9)),
+      sprintRuns: Math.floor(num(s.sprintRuns, 0, 0, 1e6)),
+      sprintBestRounds: Math.floor(num(s.sprintBestRounds, 0, 0, 1e6)),
     };
   }
   if (isObj(src.mirror)) {
@@ -504,6 +518,32 @@ export function normalizeSave(raw: unknown): SaveData {
       runs: sorted,
       bestTime: sorted.length > 0 ? sorted[0].time : null,
       completed: bool(src.relais.completed, sorted.length > 0),
+    };
+  }
+  // v2.6: Sprint des aiguilles leaderboard (absent from v2.5 saves).
+  if (isObj(src.sprint)) {
+    const runs: SprintRun[] = [];
+    if (Array.isArray(src.sprint.runs)) {
+      for (const r of src.sprint.runs.slice(0, SPRINT_TOP * 2)) {
+        if (!isObj(r)) continue;
+        const time = num(r.time, 0, 0.01, 100000);
+        const rounds = Math.floor(num(r.rounds, 0, 0, 1e6));
+        if (!(time > 0) || rounds < 1) continue;
+        runs.push({
+          rounds,
+          cleared: Math.floor(num(r.cleared, rounds * 3, 0, 1e7)),
+          time: Math.round(time * 100) / 100,
+          date: Math.floor(num(r.date, 0, 0, 1e15)),
+          seed: Math.floor(num(r.seed, 1, 0, 0xffffffff)),
+        });
+      }
+    }
+    const sorted = sortSprintRuns(runs);
+    base.sprint = {
+      runs: sorted,
+      bestRounds: Math.max(Math.floor(num(src.sprint.bestRounds, 0, 0, 1e6)), ...sorted.map((r) => r.rounds), 0),
+      bestTime: sorted.length > 0 ? sorted[0].time : null,
+      completed: bool(src.sprint.completed, sorted.length > 0),
     };
   }
   // The import may contain unlocked tables that are older than the records.
@@ -685,6 +725,7 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.localGravity += state.localGravityTriggers;
   st.glassBroken += state.glassBroken;
   st.glassMisses += state.glassMisses;
+  st.needlesPassed += state.needlePassed;
 }
 
 export interface CommitOutcome {
@@ -832,6 +873,7 @@ export function isBossUnlocked(save: SaveData, bossId: string): boolean {
   if (!boss) return false;
   if (boss.order === 0) return Boolean(save.levels['l24']?.completed);
   if (boss.id === 'boss7') return ['l42', 'l43', 'l44', 'l45'].every((id) => Boolean(save.levels[id]?.completed));
+  if (boss.id === 'boss8') return ['l46', 'l47', 'l48', 'l49'].every((id) => Boolean(save.levels[id]?.completed));
   const prev = BOSSES[boss.order - 1];
   return Boolean(prev && save.bosses[prev.id]?.defeated);
 }
@@ -1114,4 +1156,38 @@ export function commitDefi(
 export function commitShare(save: SaveData): SyncResult {
   save.stats.vlm3Shared += 1;
   return syncUnlocks(save);
+}
+
+/** v2.6 Sprint des aiguilles: record a run in the local top 20 (rounds first, then time). */
+export function commitSprint(
+  save: SaveData,
+  seed: number,
+  state: RunState,
+  result: RunResult,
+  roundsCleared: number,
+  levelsCleared: number,
+  totalTime: number,
+): CommitOutcome & { rank: number; bestRounds: number; bestTime: number | null; completed: boolean; rounds: number; cleared: number } {
+  addCommonStats(save, state);
+  const rounds = Math.max(0, Math.floor(roundsCleared));
+  const cleared = Math.max(0, Math.floor(levelsCleared));
+  let rank = 0;
+  let newRecord = false;
+  if (rounds >= 1) {
+    let time = Math.round(totalTime * 100) / 100;
+    if (!(time > 0)) time = Math.round(result.time * 100) / 100;
+    const run: SprintRun = { rounds, cleared, time, date: Date.now(), seed: seed >>> 0 };
+    const prevBest = save.sprint.bestRounds;
+    save.sprint.runs = sortSprintRuns([...save.sprint.runs, run]);
+    save.sprint.completed = true;
+    save.sprint.bestRounds = Math.max(save.sprint.bestRounds, rounds, ...save.sprint.runs.map((r) => r.rounds));
+    save.sprint.bestTime = save.sprint.runs[0]?.time ?? null;
+    save.stats.sprintRuns += 1;
+    save.stats.sprintBestRounds = Math.max(save.stats.sprintBestRounds, rounds);
+    const idx = save.sprint.runs.indexOf(run);
+    rank = idx >= 0 ? idx + 1 : save.sprint.runs.length + 1;
+    newRecord = rounds > prevBest;
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord, improved: rounds >= 1, starsGained: 0, newShards: 0, rank, bestRounds: save.sprint.bestRounds, bestTime: save.sprint.bestTime, completed: rounds >= 1, rounds, cleared };
 }

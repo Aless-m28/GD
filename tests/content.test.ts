@@ -15,7 +15,7 @@ describe('contenu original : musiques, mondes et thèmes', () => {
   it('compte 39 pistes synthétisées, toutes complètes et valides', () => {
     // 1 thème de menu + 33 niveaux (29 historiques + 4 pour la Mer Sans Fond) + 5 autres (dont 3 boss historiques) + 1 Endless + 1 Rituel du jour.
     // Note : la Baleine des Marées réutilise la piste « baleine » du niveau 33 (même tempo 156 BPM).
-    expect(TRACK_IDS).toHaveLength(53);
+    expect(TRACK_IDS).toHaveLength(58);
     const allowedWave = ['sine', 'triangle', 'sawtooth', 'square'];
     const allowedDrums = ['dawn', 'garden', 'library', 'clock', 'zenith', 'menu', 'theatre', 'boss'];
     for (const id of TRACK_IDS) {
@@ -49,7 +49,7 @@ describe('contenu original : musiques, mondes et thèmes', () => {
 
   it('utilise 33 pistes distinctes pour les 33 niveaux, plus le menu, l’endless et le journal', () => {
     const campaignTracks = new Set(CAMPAIGN_LEVELS.map((l) => l.trackId));
-    expect(campaignTracks.size).toBe(45);
+    expect(campaignTracks.size).toBe(49);
     expect(campaignTracks.has('vestibule')).toBe(false);
     expect(campaignTracks.has('endless')).toBe(false);
     expect(campaignTracks.has('journal')).toBe(false);
@@ -76,19 +76,19 @@ describe('contenu original : musiques, mondes et thèmes', () => {
   });
 
   it('décrit huit mondes avec une identité visuelle et sonore propre', () => {
-    expect(WORLDS).toHaveLength(11);
-    expect(new Set(WORLDS.map((w) => w.name)).size).toBe(11);
-    expect(new Set(WORLDS.map((w) => w.art)).size).toBe(11);
-    expect(new Set(WORLDS.map((w) => w.sky[0])).size).toBe(11);
+    expect(WORLDS).toHaveLength(12);
+    expect(new Set(WORLDS.map((w) => w.name)).size).toBe(12);
+    expect(new Set(WORLDS.map((w) => w.art)).size).toBe(12);
+    expect(new Set(WORLDS.map((w) => w.sky[0])).size).toBe(12);
     expect(WORLDS[6].name).toBe('Les Jardins Suspendus');
     expect(WORLDS[6].roman).toBe('VII');
     expect(WORLDS[7].name).toBe('La Mer Sans Fond');
     expect(WORLDS[7].roman).toBe('VIII');
-    const arts = ['dawn', 'garden', 'library', 'clock', 'zenith', 'theatre', 'jardins', 'mer', 'inverse', 'fondations', 'serres'];
+    const arts = ['dawn', 'garden', 'library', 'clock', 'zenith', 'theatre', 'jardins', 'mer', 'inverse', 'fondations', 'serres', 'aiguilles'];
     WORLDS.forEach((w, i) => {
       expect(w.id).toBe(i);
       expect(w.art).toBe(arts[i]);
-      expect(w.roman).toBe(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'][i]);
+      expect(w.roman).toBe(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][i]);
       expect(w.tagline.length).toBeGreaterThan(10);
       expect(w.blurb.length).toBeGreaterThan(40);
       expect(w.music.length).toBeGreaterThan(10);
@@ -99,7 +99,7 @@ describe('contenu original : musiques, mondes et thèmes', () => {
       // Les couleurs du joueur ne sont pas celles d'un autre monde.
       expect(w.player + w.playerGlow).not.toBe(WORLDS[(i + 1) % WORLDS.length].player + WORLDS[(i + 1) % WORLDS.length].playerGlow);
     });
-    expect(themeForWorld(99).id).toBe(10);
+    expect(themeForWorld(99).id).toBe(11);
     expect(themeForWorld(-5).id).toBe(0);
   });
 
@@ -144,8 +144,8 @@ describe('contenu original : musiques, mondes et thèmes', () => {
     const cats = Object.keys(CATEGORY_LABEL) as CosmeticCategory[];
     expect(cats).toHaveLength(5);
     for (const c of cats) expect(COSMETICS.filter((x) => x.category === c).length, c).toBeGreaterThanOrEqual(4);
-    expect(ACHIEVEMENTS.length).toBe(69);
-    expect(COSMETICS.length).toBe(62);
+    expect(ACHIEVEMENTS.length).toBe(75);
+    expect(COSMETICS.length).toBe(70);
     expect(CHALLENGES.length).toBe(8);
   });
 });

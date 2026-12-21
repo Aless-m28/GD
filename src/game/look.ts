@@ -39,6 +39,8 @@ export const SKIN_COLORS: Record<string, [string, string, string]> = {
   beffroi: ['#ffe6b0', '#ffc15a', '#7fe0d0'],
   serre: ['#eafff5', '#8df5c4', '#4fd6e8'],
   jardiniere: ['#fff0f6', '#ff8fb8', '#8df5c4'],
+  aiguille: ['#fff6e4', '#e8c86a', '#6ad8ff'],
+  carillonneur: ['#fff1cc', '#e8c86a', '#6ad8ff'],
 };
 
 export const TRAIL_COLORS: Record<string, [string, string]> = {
@@ -56,6 +58,8 @@ export const TRAIL_COLORS: Record<string, [string, string]> = {
   relais: ['#fff3dc', '#ffb04a'],
   vrille: ['#eafff5', '#8df5c4'],
   petales: ['#fff0f6', '#ffb4d2'],
+  cadran: ['#fff2cc', '#9fe8ff'],
+  sprint: ['#ffd27a', '#6ad8ff'],
 };
 
 export const PALETTE_COLORS: Record<string, [string, string, string]> = {
@@ -70,6 +74,7 @@ export const PALETTE_COLORS: Record<string, [string, string, string]> = {
   temps: ['#d98b4a', '#b46ad6', '#ffe7c4'],
   fondations: ['#ffc15a', '#7fe0d0', '#ffe4b0'],
   serres: ['#8df5c4', '#ffb4d2', '#eafff5'],
+  aiguilles: ['#e8c86a', '#6ad8ff', '#fff2cc'],
 };
 
 export function lookFromSelected(sel: SelectedCosmetics): RenderLook {

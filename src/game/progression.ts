@@ -78,9 +78,13 @@ export interface ProgressContext {
   defisPlayed: number;
   defisBeaten: number;
   vlm3Shared: number;
+  // ── v2.6
+  needlesPassed: number;
+  sprintRuns: number;
+  sprintBestRounds: number;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -209,6 +213,9 @@ export function makeContext(save: SaveData): ProgressContext {
     defisPlayed: save.stats.defisPlayed ?? 0,
     defisBeaten: save.stats.defisBeaten ?? 0,
     vlm3Shared: save.stats.vlm3Shared ?? 0,
+    needlesPassed: save.stats.needlesPassed ?? 0,
+    sprintRuns: save.stats.sprintRuns ?? 0,
+    sprintBestRounds: save.stats.sprintBestRounds ?? 0,
   };
 }
 
@@ -239,16 +246,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 45 niveaux de la campagne.', icon: 'infinity', target: 45, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 49 niveaux de la campagne.', icon: 'infinity', target: 49, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 135 fragments d'aurore de la campagne.", icon: 'shard', target: 135, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 147 fragments d'aurore de la campagne.", icon: 'shard', target: 147, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 135 étoiles de la campagne.', icon: 'crown', target: 135, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 147 étoiles de la campagne.', icon: 'crown', target: 147, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -306,6 +313,13 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'echo_battu', name: 'Plus Fort que Soi', description: 'Battre son meilleur fantôme en mode Écho.', icon: 'hourglass', target: 1, unit: 'écho', value: (c) => c.echoWon },
   { id: 'defi_ami', name: 'Défi Relevé', description: 'Battre le créateur d’un Défi d’un ami.', icon: 'flame', target: 1, unit: 'défi', value: (c) => c.defisBeaten },
   { id: 'partage_vlm3', name: 'Partageur', description: 'Copier un code VLM3- de l’Atelier à partager.', icon: 'quill', target: 1, unit: 'partage', value: (c) => c.vlm3Shared },
+  // ── v2.6 achievements (6): Les Aiguilles, needles, Le Carillonneur, Sprint
+  { id: 'world_aiguilles', name: 'Les Aiguilles', description: 'Terminer les 4 niveaux des Aiguilles.', icon: 'grid', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[11] ?? 0 },
+  { id: 'aiguille_dix', name: 'Maître du Cadran', description: 'Franchir 10 aiguilles tournantes.', icon: 'clock', target: 10, unit: 'aiguilles', value: (c) => c.needlesPassed },
+  { id: 'carillonneur', name: 'Le Carillonneur', description: 'Vaincre Le Carillonneur, huitième Gardien.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => (c.save.bosses?.['boss8']?.defeated ? 1 : 0) },
+  { id: 'sprint_un', name: 'Premier Tour', description: 'Terminer un tour du Sprint des aiguilles.', icon: 'flame', target: 1, unit: 'tour', value: (c) => c.sprintBestRounds },
+  { id: 'sprint_deux', name: 'Deux Tours', description: 'Réussir deux tours d’affilée au Sprint des aiguilles.', icon: 'flame', target: 2, unit: 'tours', value: (c) => c.sprintBestRounds },
+  { id: 'sprint_trois', name: 'Mécanique de Précision', description: 'Lancer 3 Sprints des aiguilles.', icon: 'bolt', target: 3, unit: 'sprints', value: (c) => c.sprintRuns },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -405,6 +419,15 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'roses', category: 'particles', name: 'Roses de Verre', description: 'Des éclats de roses de verre tournoient autour de Lumen.', requirement: 'Relever un Défi d’un ami', preview: ['#ffd9e8', '#ff8fb8'], unlocked: (c) => c.defisPlayed >= 1 },
   { id: 'serres', category: 'palette', name: 'Serres', description: 'Le vert des serres, le rose des rosiers et le violet des vitraux.', requirement: 'Terminer Les Serres de Verre', preview: ['#8df5c4', '#ffb4d2', '#c9a0ff'], unlocked: (c) => Boolean(c.worldCompleted[10]) },
   { id: 'floraison', category: 'victory', name: 'Floraison de Verre', description: 'Une pluie de pétales de verre et de lumière verte célèbre la septième Gardienne.', requirement: 'Vaincre La Jardinière', preview: ['#8df5c4', '#ff8fb8', '#fff1d8'], unlocked: (c) => Boolean(c.save.bosses?.['boss7']?.defeated) },
+  // ── v2.6 cosmetics (8): World XII, Le Carillonneur, needles, Sprint
+  { id: 'aiguille', category: 'skin', name: 'Peau d’Aiguille', description: 'Un émail d’or pâle et de cuivre poli, comme une aiguille qui vient de s’arrêter sur l’heure.', requirement: 'Terminer Les Aiguilles', preview: ['#fff6e4', '#e8c86a', '#6ad8ff'], unlocked: (c) => Boolean(c.worldCompleted[11]) },
+  { id: 'carillonneur', category: 'skin', name: 'Aile du Carillonneur', description: 'Des ailes de bronze et de givre, offertes par la chute du huitième Gardien.', requirement: 'Vaincre Le Carillonneur', preview: ['#fff1cc', '#e8c86a', '#6ad8ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss8']?.defeated) },
+  { id: 'cadran', category: 'trail', name: 'Traînée de Cadran', description: 'Un ruban de givre et d’or qui marque chaque seconde comme une aiguille sur le cadran.', requirement: 'Franchir 10 aiguilles tournantes', preview: ['#fff2cc', '#9fe8ff', '#e8c86a'], unlocked: (c) => c.needlesPassed >= 10 },
+  { id: 'sprint', category: 'trail', name: 'Traînée de Sprint', description: 'Trois éclats de lumière dorée filent derrière Lumen, comme un chrono qui se resserre.', requirement: 'Terminer un tour du Sprint des aiguilles', preview: ['#ffd27a', '#6ad8ff', '#ff7a8c'], unlocked: (c) => c.sprintRuns >= 1 },
+  { id: 'ressorts', category: 'particles', name: 'Ressorts d’Acier', description: 'De minuscules ressorts étincelants sautent autour de Lumen à chaque temps fort.', requirement: 'Terminer Les Aiguilles', preview: ['#e8c86a', '#6ad8ff'], unlocked: (c) => Boolean(c.worldCompleted[11]) },
+  { id: 'clochettes', category: 'particles', name: 'Clochettes d’Argent', description: 'De petites clochettes de bronze et d’argent tintent autour de Lumen à chaque saut.', requirement: 'Vaincre Le Carillonneur', preview: ['#fff1cc', '#6ad8ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss8']?.defeated) },
+  { id: 'aiguilles', category: 'palette', name: 'Aiguilles', description: 'L’or du cadran, le givre des heures et le bleu profond du tourbillon.', requirement: 'Terminer Les Aiguilles', preview: ['#e8c86a', '#6ad8ff', '#0b0d1a'], unlocked: (c) => Boolean(c.worldCompleted[11]) },
+  { id: 'grand_carillon', category: 'victory', name: 'Grand Carillon', description: 'Douze coups de bronze et de givre traversent l’écran : la huitième lumière est libre.', requirement: 'Vaincre Le Carillonneur', preview: ['#e8c86a', '#6ad8ff', '#fff6e4'], unlocked: (c) => Boolean(c.save.bosses?.['boss8']?.defeated) },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

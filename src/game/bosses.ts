@@ -370,6 +370,43 @@ const boss7Level = makeBoss(BOSS7_META, (b) => {
   measures(b, 86, 116, ['V...R...', 'R...V...', 'V...R...', 'R...V...', 'R...V...']);
 });
 
+// ────────────────────────────────────────────────────────────── Boss 8 (v2.6)
+
+const BOSS8_META: LevelMeta = {
+  id: 'boss8',
+  index: 28,
+  world: 11,
+  name: 'Le Carillonneur',
+  subtitle: 'Huitième Gardien. Au sommet des Aiguilles, son carillon règle chaque lever et chaque chute.',
+  difficulty: 'Master',
+  bpm: 168,
+  lengthBeats: 130,
+  trackId: 'carillonneur',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss8Level = makeBoss(BOSS8_META, (b) => {
+  b.setBoss({
+    id: 'boss8',
+    order: 7,
+    name: 'Le Carillonneur',
+    epithet: 'Gardien des Aiguilles',
+    palette: ['#e8c86a', '#6ad8ff', '#fff8e8'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. Le Premier Coup' },
+      { startBeat: 38, coreBeat: 78, label: 'II. Les Douze Coups' },
+      { startBeat: 80, coreBeat: 116, label: 'III. Le Grand Carillon' },
+    ],
+  });
+  b.hint(0.8, 'Le Carillonneur sonne trois fois : piliers, notes et grandes cloches de bronze, toujours annoncés une mesure à l’avance. Saute chaque coup, puis frappe les trois sceaux.', 'Saut · Cloches');
+  // Phase I — the first strike: sparse pillars and notes, one wide bell every other measure.
+  measures(b, 6, 34, ['S.......', 'B.......', 'N...S...', 'B...N...']);
+  // Phase II — the twelve strokes: bells and notes answer each other, two beats apart.
+  measures(b, 44, 76, ['S...B...', 'N...S...', 'B...N...', 'S...B...']);
+  // Phase III — the great carillon: the eight-beat phrase, bells on the answering beats.
+  measures(b, 86, 116, ['S...B...', 'N...S...', 'B...N...', 'S...B...', 'N...B...']);
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -447,6 +484,17 @@ export const BOSSES: BossDef[] = [
     accent: '#8df5c4',
     accent2: '#ff8fb8',
     level: boss7Level,
+  },
+  {
+    id: 'boss8',
+    order: 7,
+    name: 'Le Carillonneur',
+    epithet: 'Gardien des Aiguilles',
+    blurb: 'Au sommet des Aiguilles, le Carillonneur bat la mesure avec des cloches de bronze. Trois phases : premier coup clairsemé, douze coups qui se répondent, puis grand carillon. Chaque cloche s’annonce une mesure à l’avance et s’enjambe d’un saut. Frappe ses trois sceaux pour libérer la huitième lumière.',
+    unlockHint: 'Terminer « Les Aiguilles » (niveaux 46 à 49)',
+    accent: '#e8c86a',
+    accent2: '#6ad8ff',
+    level: boss8Level,
   },
 ];
 
