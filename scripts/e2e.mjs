@@ -308,7 +308,7 @@ async function desktop(browser) {
   await page.waitForSelector('.home-screen');
   await waitRenderer(page);
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('Persistance : progression rechargée après reload', /4\/49/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('Persistance : progression rechargée après reload', /4\/53/.test(heroChips), heroChips.replace(/\s+/g, ' '));
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(300);
@@ -1848,7 +1848,7 @@ async function v25partage(browser) {
   await page.locator('.seg-tab[data-tab="echo"]').click();
   await page.waitForTimeout(250);
   const echoPanel = await page.locator('.mode-body').innerText();
-  check('v2.5 Mode Écho : onglet dédié, fantôme du meilleur essai décalé de 1,5 s, niveau choisi', /Mode Écho/i.test(echoPanel) && /1,5\s*s/i.test(echoPanel) && /meilleur essai/i.test(echoPanel) && (await page.locator('.duo-pick').count()) === 49, echoPanel.replace(/\s+/g, ' ').slice(0, 100));
+  check('v2.5 Mode Écho : onglet dédié, fantôme du meilleur essai décalé de 1,5 s, niveau choisi', /Mode Écho/i.test(echoPanel) && /1,5\s*s/i.test(echoPanel) && /meilleur essai/i.test(echoPanel) && (await page.locator('.duo-pick').count()) === 53, echoPanel.replace(/\s+/g, ' ').slice(0, 100));
   await page.locator('[data-action="echo-select"][data-id="l42"]').click();
   await page.waitForTimeout(200);
   await page.locator('[data-action="echo-start"]').click();
