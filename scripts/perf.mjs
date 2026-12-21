@@ -132,7 +132,7 @@ try {
   await page.evaluate(() => {
     const s = window.__velum.save;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 53; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 57; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     s.selected = s.selected;
     s.bosses = {
       boss1: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -224,13 +224,24 @@ try {
       await page.locator('[data-action="editor-test"]').click();
       await page.waitForSelector('.ui-game .hud');
     } else {
-      await launchSpec(page, { mode: 'campaign', levelId: id });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await launchSpec(page, { mode: 'campaign', levelId: id });
+          break;
+        } catch (e) {
+          if (attempt === 2) throw e;
+          await page.waitForTimeout(500);
+          await page.evaluate(() => window.__velum.go('home'));
+          await page.waitForSelector('.home-screen').catch(() => {});
+        }
+      }
       await page.waitForSelector('.ui-game .hud');
     }
     await page.waitForTimeout(250);
     await measure(page, `low ${id}`);
     await page.evaluate(() => window.__velum.go('home'));
     await page.waitForSelector('.home-screen');
+    await page.waitForTimeout(150);
   }
 
   // ── v2.3 pass: Duo split on 3 levels, Duo co-op, L'Épreuve at 3 tiers, and the Museum.

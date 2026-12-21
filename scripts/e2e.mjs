@@ -229,14 +229,14 @@ async function desktop(browser) {
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(400);
-  check('Personnalisation : 23 apparences', (await page.locator('.cos-card').count()) === 23);
+  check('Personnalisation : 25 apparences', (await page.locator('.cos-card').count()) === 25);
   check('Personnalisation : aperçu portrait dessiné', await page.evaluate(() => {
     const c = document.getElementById('portrait-canvas');
     return Boolean(c && c.width > 100 && c.height > 100);
   }));
   await page.locator('.seg-tab[data-cat="victory"]').click();
   await page.waitForTimeout(200);
-  check('Personnalisation : 10 animations de victoire', (await page.locator('.cos-card').count()) === 10);
+  check('Personnalisation : 11 animations de victoire', (await page.locator('.cos-card').count()) === 11);
   await page.screenshot({ path: path.join(OUT, 'desktop-customize.png') });
 
   // Succès.
@@ -1071,7 +1071,7 @@ async function v22monde(browser) {
   }
   await page.evaluate(() => { window.__velum.renderer.setQuality('high'); window.__velum.saveManager?.save?.(window.__velum.save); });
 
-  // Marathon : 10 niveaux tirés au sort, une seule vie, chrono total, top 20 local.
+  // Marathon : 5 niveaux tirés au sort, une seule vie, chrono total, top 20 local.
   await page.evaluate(() => window.__velum.go('modes'));
   await page.waitForSelector('.modes-screen');
   await page.locator('.seg-tab[data-tab="marathon"]').click();
@@ -1084,9 +1084,9 @@ async function v22monde(browser) {
     const a = window.__velum;
     return { mode: a.session.mode, n: a.session.marathon?.levels?.length ?? 0, idx: a.session.marathon?.index ?? -1, lives: a.session.state.lives, distinct: new Set((a.session.marathon?.levels ?? []).map((l) => l.id)).size, eyebrow: a.session.eyebrow, hud: document.querySelector('.hud')?.innerText ?? '' };
   });
-  check('v2.2 Marathon : 10 niveaux distincts, 1 vie, HUD 1/10 et chrono total', m0.mode === 'marathon' && m0.n === 10 && m0.idx === 0 && m0.lives === 1 && m0.distinct === 10 && /1\/10/.test(m0.hud) && /1 vie/.test(m0.hud) && /1\/10/.test(m0.eyebrow), `idx=${m0.idx} · ${m0.eyebrow}`);
+  check('v2.2 Marathon : 5 niveaux distincts, 1 vie, HUD 1/5 et chrono total', m0.mode === 'marathon' && m0.n === 5 && m0.idx === 0 && m0.lives === 1 && m0.distinct === 5 && /1\/5/.test(m0.hud) && /1 vie/.test(m0.hud) && /1\/5/.test(m0.eyebrow), `idx=${m0.idx} · ${m0.eyebrow}`);
   // Enchaînement : fin du 1er niveau → 2e niveau enchaîné sans écran de résultat.
-  for (let k = 0; k < 10; k++) {
+  for (let k = 0; k < 5; k++) {
     await page.evaluate(() => {
       const a = window.__velum;
       const st = a.session.state;
