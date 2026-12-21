@@ -1,0 +1,30 @@
+name: Sync source v2.7
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Télécharger et extraire la source v2.7
+        run: |
+          curl -fsSL -o /tmp/v27.tar.gz "https://filebin.net/uf8g4bas1debot0m/v27.tar.gz"
+          mkdir -p /tmp/v27
+          tar -xzf /tmp/v27.tar.gz -C /tmp/v27
+          ls /tmp/v27
+      - name: Remplacer la source, retirer ce workflow et pousser
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/v27/ ./
+          git rm -f .github/workflows/sync-v27.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "v2.7.0 Les Échos : monde XIII, Le Miroir, Course aux échos"
+          git push origin main
