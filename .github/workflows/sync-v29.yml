@@ -1,0 +1,25 @@
+name: sync-v29
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-v29.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download source
+        run: |
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797833165.f2821786e6b52bd8/w9AEh6QxJhWT/v29b.tar.gz' -o /tmp/v29.tar.gz
+          mkdir -p /tmp/src && tar -xzf /tmp/v29.tar.gz -C /tmp/src
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/src/ ./
+          git rm .github/workflows/sync-v29.yml
+          git config user.name 'Freebuff'
+          git config user.email 'noreply@freebuff.com'
+          git add -A
+          git commit -m 'feat: VELUM v2.9 Les Cristaux - monde XV, Le Prisme, Atelier libre (VLM9-)'
+          git push origin main
