@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.github/workflows/sync-readme.yml'
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
