@@ -48,7 +48,12 @@ export interface WorldTheme {
     | 'aiguille_minuterie'
     | 'aiguille_ressort'
     | 'aiguille_givre'
-    | 'aiguille_tourbillon';
+    | 'aiguille_tourbillon'
+    | 'echos'
+    | 'echo_murmure'
+    | 'echo_reflet'
+    | 'echo_onde'
+    | 'echo_eclat';
   /** v2.4: lighting multiplier (sun + hemisphere intensity), per level look. */
   light?: number;
 }
@@ -368,6 +373,33 @@ export const WORLDS: WorldTheme[] = [
     art: 'aiguilles',
     light: 1.0,
   },
+  {
+    id: 12,
+    roman: 'XIII',
+    name: 'Les Échos',
+    short: 'Les Échos',
+    tagline: 'Chaque saut laisse une copie derrière toi, et cette copie ouvre le chemin.',
+    blurb:
+      "Derrière le monde des Aiguilles s’ouvre un sanctuaire de miroirs et de rideaux d’onde. Lumen y croise ses propres échos : des copies qui rejouent son saut précédent un à deux temps plus tard, ouvrant ou refermant le passage. Au fond du chœur veille Le Miroir, neuvième Gardien.",
+    music: 'Murmures cristallins, reflets retardés, ondes de verre, éclats de chœur',
+    sky: ['#070b1c', '#14204a', '#334c8a', '#cfe6ff'],
+    ink: '#050814',
+    far: '#101a3c',
+    mid: '#22386e',
+    near: '#0a1128',
+    stone: '#e6f0ff',
+    stoneLight: '#f6fbff',
+    stoneEdge: '#8fb8ff',
+    accent: '#9ad7ff',
+    accent2: '#b99cff',
+    glow: '#e8f4ff',
+    danger: '#ff5e78',
+    collect: '#ffe9a0',
+    player: '#eaf6ff',
+    playerGlow: '#9ad7ff',
+    art: 'echos',
+    light: 0.96,
+  },
 ];
 
 /** v2.4: each level of World X has its own palette, light and architectural forms. */
@@ -487,6 +519,45 @@ export const LEVEL_LOOKS: Record<string, Partial<WorldTheme>> = {
     stone: '#ece2ff',
     stoneEdge: '#b08ae0',
     light: 1.12,
+  },
+  // v2.7 World XIII: each echo level has its own palette, light and echo tint.
+  l50: {
+    art: 'echo_murmure',
+    accent: '#9ad7ff',
+    accent2: '#b99cff',
+    glow: '#e8f4ff',
+    sky: ['#070b1c', '#14204a', '#334c8a', '#cfe6ff'],
+    light: 0.96,
+  },
+  l51: {
+    art: 'echo_reflet',
+    accent: '#c9a8ff',
+    accent2: '#ff9ad5',
+    glow: '#f3e6ff',
+    sky: ['#100a24', '#2a1a52', '#5a3a96', '#e6ccff'],
+    stone: '#efe4ff',
+    stoneEdge: '#b08cff',
+    light: 0.9,
+  },
+  l52: {
+    art: 'echo_onde',
+    accent: '#7be8e0',
+    accent2: '#8fb8ff',
+    glow: '#e0fff8',
+    sky: ['#041420', '#0c3446', '#1f6a82', '#b8f0f0'],
+    stone: '#dcf4f2',
+    stoneEdge: '#5ec8d0',
+    light: 0.88,
+  },
+  l53: {
+    art: 'echo_eclat',
+    accent: '#ffd27a',
+    accent2: '#ff8fb8',
+    glow: '#fff2dc',
+    sky: ['#170a18', '#3c1840', '#80407a', '#ffd0c0'],
+    stone: '#f6e6e0',
+    stoneEdge: '#e0a07a',
+    light: 1.08,
   },
 };
 

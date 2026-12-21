@@ -10,6 +10,7 @@ import { INVERSE_LEVELS } from './levels_inverse';
 import { FONDATIONS_LEVELS } from './levels_fondations';
 import { SERRES_LEVELS } from './levels_serres';
 import { AIGUILLES_LEVELS } from './levels_aiguilles';
+import { ECHOS_LEVELS } from './levels_echos';
 
 function make(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
   const b = new LevelBuilder(meta);
@@ -944,9 +945,10 @@ export const CAMPAIGN_LEVELS: Level[] = [
   ...FONDATIONS_LEVELS,
   ...SERRES_LEVELS,
   ...AIGUILLES_LEVELS,
+  ...ECHOS_LEVELS,
 ];
 
-/** Levels that can be reflected in Mode Miroir (the 29 historical levels, before Worlds X–XII). */
+/** Levels that can be reflected in Mode Miroir (the 29 historical levels, before Worlds X–XIII). */
 export const MIRROR_LEVELS: Level[] = CAMPAIGN_LEVELS.filter((l) => !l.noMirror);
 
 export function getLevel(id: string): Level | undefined {

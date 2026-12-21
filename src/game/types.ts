@@ -63,7 +63,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle' | 'echolock';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -83,9 +83,10 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   localgrav: 'Gravité locale',
   glass: 'Verre',
   needle: 'Aiguilles',
+  echolock: 'Échos',
 };
 
-export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint';
+export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint' | 'course';
 
 export interface TempSpec {
   period: number;
@@ -290,9 +291,34 @@ export interface NeedleGate {
   openBeats: number;
 }
 
+/**
+ * v2.7: an echo lock. The player triggers the echo by running over its pad
+ * (at `beat - delayBeats`); the echo copy then replays the jump `delayBeats`
+ * later and opens ('open') or closes ('close') the passage at `x` for
+ * `holdBeats`. A closed passage is a solid barrier: it blocks, never kills.
+ */
+export interface EchoLock {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Beat at which the echo acts. */
+  beat: number;
+  /** Delay between the trigger pad and the echo acting, in beats (1 to 2). */
+  delayBeats: number;
+  /** Beats the passage stays open (or closed) once the echo has acted. */
+  holdBeats: number;
+  /** 'open': solid until the echo opens it. 'close': free until the echo closes it. */
+  mode: 'open' | 'close';
+  /** World x of the trigger pad: running over it grounded releases the echo. */
+  padX: number;
+  /** World x of the trigger pad's centre (for tests and rendering). */
+  padW: number;
+}
+
 export interface BossAttack {
   id: number;
-  kind: 'strike' | 'note' | 'wave' | 'bell' | 'tendril' | 'root';
+  kind: 'strike' | 'note' | 'wave' | 'bell' | 'tendril' | 'root' | 'mirror';
   x: number;
   y: number;
   w: number;
@@ -381,6 +407,8 @@ export interface Level {
   glassWalls?: GlassWall[];
   /** v2.6: rotating needles (World XII). */
   needles?: NeedleGate[];
+  /** v2.7: echo locks (World XIII). */
+  echoLocks?: EchoLock[];
 }
 
 export interface InputFrame {
@@ -547,6 +575,17 @@ export interface RunState {
   /** v2.6: rotating needles passed (once per needle) and per-needle flags. */
   needlePassed: number;
   needlePassFlags: boolean[];
+  /** v2.7: echo locks — released echoes, action beats, passed flags and counters. */
+  echoArmed: boolean[];
+  echoFlags: boolean[];
+  echoTriggerBeats: number[];
+  echoActBeats: number[];
+  echoPassed: number;
+  echoClones: number;
+  /** v2.7: beat of the last jump (ground or double), for the Mirror's reflections. */
+  lastJumpBeat: number;
+  mirrorReflections: number;
+  mirrorReflected: boolean[];
 }
 
 export interface RunResult {

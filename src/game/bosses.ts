@@ -45,13 +45,14 @@ function measures(b: LevelBuilder, from: number, to: number, patterns: string[])
     const pat = patterns[i % patterns.length];
     for (let k = 0; k < pat.length; k++) {
       const ch = pat[k];
-      if (ch !== 'S' && ch !== 'N' && ch !== 'B' && ch !== 'V' && ch !== 'R') continue;
+      if (ch !== 'S' && ch !== 'N' && ch !== 'B' && ch !== 'V' && ch !== 'R' && ch !== 'M') continue;
       const hit = beat + k * 0.5;
       if (hit > to) continue;
       if (ch === 'S') b.bossStrike(hit);
       else if (ch === 'B') b.bossBell(hit);
       else if (ch === 'V') b.bossTendril(hit);
       else if (ch === 'R') b.bossRoot(hit);
+      else if (ch === 'M') b.bossMirror(hit);
       else b.bossNote(hit);
     }
     beat += 4;
@@ -407,6 +408,43 @@ const boss8Level = makeBoss(BOSS8_META, (b) => {
   measures(b, 86, 116, ['S...B...', 'N...S...', 'B...N...', 'S...B...', 'N...B...']);
 });
 
+// ────────────────────────────────────────────────────────────── Boss 9 (v2.7)
+
+const BOSS9_META: LevelMeta = {
+  id: 'boss9',
+  index: 29,
+  world: 12,
+  name: 'Le Miroir',
+  subtitle: 'Neuvième Gardien. Au fond des Échos, le Miroir renvoie tes propres sauts contre toi.',
+  difficulty: 'Master',
+  bpm: 170,
+  lengthBeats: 130,
+  trackId: 'grand_miroir',
+  mechanics: ['jump', 'double', 'dash', 'chrono'],
+};
+
+const boss9Level = makeBoss(BOSS9_META, (b) => {
+  b.setBoss({
+    id: 'boss9',
+    order: 8,
+    name: 'Le Miroir',
+    epithet: 'Gardien des Échos',
+    palette: ['#9ad7ff', '#b99cff', '#e8f4ff'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. Le Premier Reflet' },
+      { startBeat: 38, coreBeat: 78, label: 'II. Les Copies Croisées' },
+      { startBeat: 80, coreBeat: 116, label: 'III. Le Grand Miroir' },
+    ],
+  });
+  b.hint(0.8, 'Le Miroir réfléchit tes sauts : ses colonnes et ses notes s’annoncent une mesure à l’avance, mais ses reflets ne te frappent que si tu viens de sauter. En phase III, il en renvoie à chaque mesure : saute juste, puis frappe les trois sceaux.', 'Saut · Reflets');
+  // Phase I — first reflection: strikes, notes and a sparse bell, mirrors on the answering beats.
+  measures(b, 6, 34, ['S...M...', 'N...S...', 'B...M...', 'N...S...']);
+  // Phase II — crossed copies: mirrors answer the pillars and the bells, two beats apart.
+  measures(b, 44, 76, ['S...M...', 'N...S...', 'B...M...', 'S...N...']);
+  // Phase III — the great mirror: a reflection on every measure, woven between strikes, notes and bells.
+  measures(b, 86, 116, ['M...S...', 'M...M...', 'M...N...', 'M...B...', 'M...M...']);
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -495,6 +533,17 @@ export const BOSSES: BossDef[] = [
     accent: '#e8c86a',
     accent2: '#6ad8ff',
     level: boss8Level,
+  },
+  {
+    id: 'boss9',
+    order: 8,
+    name: 'Le Miroir',
+    epithet: 'Gardien des Échos',
+    blurb: 'Au fond du monde XIII, Le Miroir renvoie tes propres sauts. Trois phases : reflets clairsemés, copies croisées, puis grand miroir où chaque mesure renvoie un reflet. Un reflet ne te frappe que si tu as sauté dans les deux derniers temps ; frappe ses trois sceaux pour libérer la neuvième lumière.',
+    unlockHint: 'Terminer « Les Échos » (niveaux 50 à 53)',
+    accent: '#9ad7ff',
+    accent2: '#b99cff',
+    level: boss9Level,
   },
 ];
 

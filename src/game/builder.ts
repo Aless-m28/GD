@@ -34,6 +34,7 @@ import {
   LocalGravityZone,
   GlassWall,
   NeedleGate,
+  EchoLock,
 } from './types';
 
 export interface LevelMeta {
@@ -102,6 +103,7 @@ export class LevelBuilder {
   private localGravityZones: LocalGravityZone[] = [];
   private glassWalls: GlassWall[] = [];
   private needles: NeedleGate[] = [];
+  private echoLocks: EchoLock[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -804,6 +806,45 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * v2.7: an echo lock. Running grounded over the pad (placed `delay + 0.5`
+   * beats before the lock) releases an echo copy; it acts `delay` beats later
+   * (1 to 2) and opens ('open', the default) or closes ('close') the passage
+   * for `hold` beats. The barrier blocks without killing.
+   */
+  echoLock(beat: number, opts: { delay?: number; hold?: number; mode?: 'open' | 'close'; w?: number; h?: number } = {}): this {
+    const delay = Math.min(2, Math.max(1, opts.delay ?? 1.5));
+    const w = opts.w ?? 24;
+    const h = opts.h ?? 300;
+    const x = Math.round(this.X(beat) - w / 2);
+    const padW = 52;
+    const padX = Math.round(this.X(beat - delay - 0.5) - padW / 2);
+    this.echoLocks.push({
+      x,
+      y: GROUND_Y - h,
+      w,
+      h,
+      beat,
+      delayBeats: delay,
+      holdBeats: opts.hold ?? 2,
+      mode: opts.mode ?? 'open',
+      padX,
+      padW,
+    });
+    return this;
+  }
+
+  /** Boss 9 (v2.7): a mirror strike that only hits if Lumen jumped just before it. */
+  bossMirror(beat: number, opts: { w?: number; h?: number; activeBeats?: number } = {}): this {
+    const w = opts.w ?? 54;
+    const h = opts.h ?? 88;
+    const xC = this.X(beat);
+    const x = Math.round(xC - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    this.bossAttacks.push({ id: this.nextId++, kind: 'mirror', x, y: GROUND_Y - h, w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats });
+    return this;
+  }
+
   /** Boss 7 (v2.5): a tall tendril slam that must be jumped on `beat`. */
   bossTendril(beat: number, opts: { w?: number; h?: number; jump?: boolean; lead?: number; activeBeats?: number } = {}): this {
     const w = opts.w ?? 46;
@@ -893,6 +934,7 @@ export class LevelBuilder {
       ...(this.localGravityZones.length ? { localGravityZones: this.localGravityZones } : {}),
       ...(this.glassWalls.length ? { glassWalls: this.glassWalls } : {}),
       ...(this.needles.length ? { needles: this.needles } : {}),
+      ...(this.echoLocks.length ? { echoLocks: this.echoLocks } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
       ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),

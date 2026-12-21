@@ -1,4 +1,4 @@
-// Le Musée de VELUM (v2.6): a sober, fast gallery inside the menus, loaded on
+// Le Musée de VELUM (v2.7): a sober, fast gallery inside the menus, loaded on
 // demand. It exposes the 70 cosmetics with their descriptions, a concept book
 // for the twelve worlds and the eight Guardians (inline vector illustrations
 // + creation notes), the 58 tracks (playable, with name and world of origin),
@@ -36,6 +36,7 @@ const WORLD_CREATION: string[] = [
   "Sous les neuf mondes, Les Fondations sont nées d'une seule idée : que la gravité pouvait changer de direction sans changer de monde. Quatre assises de pierre — piliers ocre, voûte de turquoise, puits violet et cœur de bronze — y abritent des champs de gravité locale qui font tomber Lumen vers un plafond ou une paroi pendant quelques secondes. Au centre sonne Le Beffroi, sixième Gardien.",
   "Les Serres de Verre sont nées de l'idée d'un tempo visible : des parois de cristal qui cèdent quand on les frappe sur le temps et résistent quand on les frappe à contretemps. Quatre serres — verre, rosiers, glycine et dôme — chacune avec sa lumière et ses vitraux, gardées par La Jardinière, septième Gardienne.",
   "Les Aiguilles ferment le grand tour du rêve : au sommet se dresse un cadran géant dont les aiguilles tournent en cadence. Ouvertes sur le temps, elles donnent le passage ; refermées entre deux temps, elles le gardent sans jamais tuer. Quatre niveaux — minuterie, ressort, givre et tourbillon — mènent au Carillonneur, huitième Gardien.",
+  "Les Échos ouvrent un sanctuaire de miroirs derrière les Aiguilles. Lumen y déclenche des échos : des copies qui rejouent son saut précédent un à deux temps plus tard et ouvrent ou referment le passage. Quatre niveaux — murmure, reflet retardé, galerie des ondes et chœur des éclats — mènent au Miroir, neuvième Gardien, dont la phase finale renvoie les sauts du joueur.",
 ];
 
 const GUARDIAN_CREATION: Record<string, string> = {
@@ -55,6 +56,8 @@ const GUARDIAN_CREATION: Record<string, string> = {
     'Septième Gardienne : La Jardinière est née des Serres de Verre. Ses vrilles cinglent comme des colonnes et ses racines balaient le sol comme des vagues basses ; chaque attaque s’annonce une mesure à l’avance, et ses pétales de verre rose éclairent les trois sceaux. La vaincre offre l’Aile de la Jardinière, la Floraison de Verre et les cosmétiques des Serres.',
   boss8:
     'Huitième Gardien : Le Carillonneur veille au sommet des Aiguilles. Sa musique dédiée bat à 168 BPM sur des cloches de bronze ; ses trois phases — « Le Premier Coup », « Les Douze Coups » et « Le Grand Carillon » — font répondre piliers, notes et grandes cloches, toujours annoncés une mesure à l’avance. Le vaincre offre l’Aile du Carillonneur, le Grand Carillon et les cosmétiques des Aiguilles.',
+  boss9:
+    'Neuvième Gardien : Le Miroir veille au fond des Échos. Sa musique dédiée bat à 170 BPM sur des reflets de verre ; ses trois phases — « Le Premier Reflet », « Les Copies Croisées » et « Le Grand Miroir » — renvoient les sauts du joueur : un reflet ne frappe que si Lumen a sauté dans les deux derniers temps. Le vaincre offre l’Aile du Miroir, le Grand Miroir et les cosmétiques des Échos.',
 };
 
 export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
@@ -72,7 +75,7 @@ export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
 export const GUARDIAN_CONCEPTS: ConceptEntry[] = BOSSES.map((b) => ({
   id: `guardian-${b.id}`,
   kind: 'guardian' as const,
-  roman: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][b.order] ?? String(b.order + 1),
+  roman: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][b.order] ?? String(b.order + 1),
   name: b.name,
   subtitle: `${b.epithet} · ${b.level.bpm} BPM`,
   creation: GUARDIAN_CREATION[b.id] ?? b.blurb,
@@ -141,6 +144,8 @@ export function worldArtSvg(worldIndex: number): string {
     `<path d="M26 148 V84 A54 54 0 0 1 134 84 V148" fill="none" stroke="${a}" stroke-width="5"/><path d="M50 148 V86 A30 30 0 0 1 110 86 V148" fill="none" stroke="${b}" stroke-width="3" opacity=".8"/><path d="M80 44 V148 M26 96 H134 M42 72 H118" stroke="${b}" stroke-width="3" opacity=".7"/><path d="M80 148 Q92 118 108 110 Q98 132 80 148Z" fill="${a}"/><circle cx="108" cy="108" r="8" fill="${b}"/><path d="M66 110 L74 118 M66 118 L74 110" stroke="${b}" stroke-width="3"/>`,
     // XII — clock face with two rotating needles and a bell
     `<circle cx="80" cy="96" r="52" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 96 V56" stroke="${a}" stroke-width="7" stroke-linecap="round"/><path d="M80 96 L116 108" stroke="${b}" stroke-width="6" stroke-linecap="round"/><circle cx="80" cy="96" r="8" fill="${b}"/><path d="M80 30 V44 M134 96 H140 M80 152 V158 M20 96 H26" stroke="${a}" stroke-width="4"/><path d="M62 70 Q62 58 80 58 Q98 58 98 70 L104 86 H56Z" fill="${c}" opacity=".0"/>`,
+    // XIII — two facing mirrors and an echo wave
+    `<rect x="30" y="36" width="36" height="108" rx="8" fill="none" stroke="${a}" stroke-width="5"/><rect x="94" y="36" width="36" height="108" rx="8" fill="none" stroke="${b}" stroke-width="5"/><path d="M66 66 H94 M66 86 H94 M66 106 H94" stroke="${a}" stroke-width="3" opacity=".8"/><path d="M80 62 V142" stroke="${b}" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="54" r="10" fill="${a}" opacity=".9"/>`,
   ];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="mg${worldIndex}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${b}" stop-opacity=".35"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="${c}"/><rect width="160" height="180" rx="14" fill="url(#mg${worldIndex})"/>${motifs[worldIndex] ?? motifs[0]}</svg>`;
 }
@@ -156,6 +161,7 @@ export function guardianArtSvg(order: number, accent: string, accent2: string): 
     `<path d="M52 64 Q52 42 80 42 Q108 42 108 64 L118 122 H42Z" fill="${accent}"/><circle cx="80" cy="136" r="9" fill="${accent2}"/><path d="M80 42 V28 M60 152 Q80 162 100 152" stroke="${accent2}" stroke-width="5" fill="none"/>`,
     `<path d="M80 156 Q72 110 80 70 Q88 44 104 36" fill="none" stroke="${accent}" stroke-width="6" stroke-linecap="round"/><path d="M80 100 Q52 94 44 70 Q70 72 80 100Z" fill="${accent2}"/><path d="M84 76 Q110 70 120 48 Q94 50 84 76Z" fill="${accent}" opacity=".85"/><circle cx="106" cy="34" r="12" fill="${accent2}"/><circle cx="106" cy="34" r="5" fill="${accent}"/><path d="M52 148 Q80 164 108 148" fill="none" stroke="${accent2}" stroke-width="5"/>`,
     `<circle cx="80" cy="94" r="44" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 94 L80 60 M80 94 L108 106" stroke="${accent2}" stroke-width="6" stroke-linecap="round"/><path d="M54 44 Q54 28 80 28 Q106 28 106 44 L114 70 H46Z" fill="${accent}"/><circle cx="80" cy="80" r="7" fill="${accent2}"/><path d="M80 28 V18 M56 152 Q80 162 104 152" stroke="${accent2}" stroke-width="5" fill="none"/>`,
+    `<ellipse cx="80" cy="92" rx="42" ry="54" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 48 V136" stroke="${accent2}" stroke-width="4"/><path d="M56 72 Q68 60 80 72 Q92 60 104 72" fill="none" stroke="${accent2}" stroke-width="5"/><path d="M56 112 Q68 124 80 112 Q92 124 104 112" fill="none" stroke="${accent}" stroke-width="5"/><circle cx="80" cy="92" r="10" fill="${accent2}"/>`,
   ];
   const motif = motifs[Math.min(order, motifs.length - 1)];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="gb${order}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${accent2}" stop-opacity=".35"/><stop offset="100%" stop-color="#0c0a1c" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="#0c0a1c"/><rect width="160" height="180" rx="14" fill="url(#gb${order})"/>${motif}</svg>`;

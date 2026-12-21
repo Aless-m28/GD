@@ -14,6 +14,7 @@ import { STORY_MAP } from './story';
 import { CHRONICLE_MAP } from './chronicle';
 import { EpreuveScore, EPREUVE_TOP, epreuveMultiplier, epreuveScore, epreuveTier, sortEpreuveScores } from './epreuve';
 import { RelaisRun, RELAIS_TOP, sortRelaisRuns } from './relais';
+import { CourseRun, COURSE_TOP, sortCourseRuns } from './course';
 import { Difficulty, GameMode, Level, RunResult, RunState } from './types';
 import { starsFor } from './sim';
 
@@ -139,6 +140,12 @@ export interface StatsData {
   needlesPassed: number;
   sprintRuns: number;
   sprintBestRounds: number;
+  // ── v2.7
+  echoClones: number;
+  echoLocksPassed: number;
+  echoCourseRuns: number;
+  echoCourseBeaten: number;
+  echoCourseBestTime: number;
 }
 
 export interface SaveData {
@@ -171,6 +178,8 @@ export interface SaveData {
   relais: { runs: RelaisRun[]; bestTime: number | null; completed: boolean };
   /** v2.6: Sprint des aiguilles local leaderboard (top 20, rounds then total time). */
   sprint: { runs: SprintRun[]; bestRounds: number; bestTime: number | null; completed: boolean };
+  /** v2.7: Course aux échos local leaderboard (top 20), best run and its ghost. */
+  course: { runs: CourseRun[]; bestTime: number | null; bestGhost: GhostData | null; completed: boolean };
 }
 
 export const SAVE_KEY = 'velum.save.v1';
@@ -240,6 +249,11 @@ export function defaultSave(): SaveData {
       needlesPassed: 0,
       sprintRuns: 0,
       sprintBestRounds: 0,
+      echoClones: 0,
+      echoLocksPassed: 0,
+      echoCourseRuns: 0,
+      echoCourseBeaten: 0,
+      echoCourseBestTime: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -256,6 +270,7 @@ export function defaultSave(): SaveData {
     epreuve: { scores: [], bestWave: 0, bestScore: 0 },
     relais: { runs: [], bestTime: null, completed: false },
     sprint: { runs: [], bestRounds: 0, bestTime: null, completed: false },
+    course: { runs: [], bestTime: null, bestGhost: null, completed: false },
     settings: {
       music: 0.65,
       sfx: 0.8,
@@ -365,6 +380,11 @@ export function normalizeSave(raw: unknown): SaveData {
       needlesPassed: Math.floor(num(s.needlesPassed, 0, 0, 1e9)),
       sprintRuns: Math.floor(num(s.sprintRuns, 0, 0, 1e6)),
       sprintBestRounds: Math.floor(num(s.sprintBestRounds, 0, 0, 1e6)),
+      echoClones: Math.floor(num(s.echoClones, 0, 0, 1e9)),
+      echoLocksPassed: Math.floor(num(s.echoLocksPassed, 0, 0, 1e9)),
+      echoCourseRuns: Math.floor(num(s.echoCourseRuns, 0, 0, 1e6)),
+      echoCourseBeaten: Math.floor(num(s.echoCourseBeaten, 0, 0, 1e6)),
+      echoCourseBestTime: num(s.echoCourseBestTime, 0, 0, 100000),
     };
   }
   if (isObj(src.mirror)) {
@@ -544,6 +564,31 @@ export function normalizeSave(raw: unknown): SaveData {
       bestRounds: Math.max(Math.floor(num(src.sprint.bestRounds, 0, 0, 1e6)), ...sorted.map((r) => r.rounds), 0),
       bestTime: sorted.length > 0 ? sorted[0].time : null,
       completed: bool(src.sprint.completed, sorted.length > 0),
+    };
+  }
+  // v2.7: Course aux échos leaderboard, best time and best-run ghost.
+  if (isObj(src.course)) {
+    const runs: CourseRun[] = [];
+    if (Array.isArray(src.course.runs)) {
+      for (const r of src.course.runs.slice(0, COURSE_TOP * 2)) {
+        if (!isObj(r)) continue;
+        if (typeof r.time !== 'number' || !Number.isFinite(r.time) || r.time <= 0.01) continue;
+        const time = num(r.time, 0, 0.01, 100000);
+        runs.push({
+          time: Math.round(time * 100) / 100,
+          deaths: Math.floor(num(r.deaths, 0, 0, 1000)),
+          accuracy: Math.floor(num(r.accuracy, 0, 0, 100)),
+          date: Math.floor(num(r.date, 0, 0, 1e15)),
+        });
+      }
+    }
+    const sorted = sortCourseRuns(runs);
+    const ghost = normalizeGhost(src.course.bestGhost);
+    base.course = {
+      runs: sorted,
+      bestTime: sorted.length > 0 ? sorted[0].time : null,
+      bestGhost: ghost,
+      completed: bool(src.course.completed, sorted.length > 0),
     };
   }
   // The import may contain unlocked tables that are older than the records.
@@ -726,6 +771,8 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.glassBroken += state.glassBroken;
   st.glassMisses += state.glassMisses;
   st.needlesPassed += state.needlePassed;
+  st.echoClones += state.echoClones;
+  st.echoLocksPassed += state.echoPassed;
 }
 
 export interface CommitOutcome {
@@ -874,6 +921,7 @@ export function isBossUnlocked(save: SaveData, bossId: string): boolean {
   if (boss.order === 0) return Boolean(save.levels['l24']?.completed);
   if (boss.id === 'boss7') return ['l42', 'l43', 'l44', 'l45'].every((id) => Boolean(save.levels[id]?.completed));
   if (boss.id === 'boss8') return ['l46', 'l47', 'l48', 'l49'].every((id) => Boolean(save.levels[id]?.completed));
+  if (boss.id === 'boss9') return ['l50', 'l51', 'l52', 'l53'].every((id) => Boolean(save.levels[id]?.completed));
   const prev = BOSSES[boss.order - 1];
   return Boolean(prev && save.bosses[prev.id]?.defeated);
 }
@@ -1156,6 +1204,42 @@ export function commitDefi(
 export function commitShare(save: SaveData): SyncResult {
   save.stats.vlm3Shared += 1;
   return syncUnlocks(save);
+}
+
+/**
+ * v2.7 Course aux échos: record a finished run in the local top 20 (fastest
+ * first), keep the ghost of the best run and count whether it beat the
+ * previous best ghost.
+ */
+export function commitCourse(
+  save: SaveData,
+  state: RunState,
+  result: RunResult,
+): CommitOutcome & { rank: number; bestTime: number | null; completed: boolean; beaten: boolean; previousTime: number | null; time: number } {
+  addCommonStats(save, state);
+  const previousTime = save.course?.bestGhost?.time ?? save.course?.bestTime ?? null;
+  let rank = 0;
+  let beaten = false;
+  if (!save.course) save.course = { runs: [], bestTime: null, bestGhost: null, completed: false };
+  if (result.finished) {
+    const time = Math.round(result.time * 100) / 100;
+    const run: CourseRun = { time, deaths: result.deaths, accuracy: result.accuracy, date: Date.now() };
+    save.course.runs = sortCourseRuns([...save.course.runs, run]);
+    const idx = save.course.runs.indexOf(run);
+    rank = idx >= 0 ? idx + 1 : save.course.runs.length + 1;
+    save.course.completed = true;
+    save.course.bestTime = save.course.runs[0]?.time ?? time;
+    beaten = previousTime !== null && time < previousTime - 1e-6;
+    if (save.course.bestGhost === null || time < save.course.bestGhost.time - 1e-6) {
+      const g = buildGhost(state, time);
+      if (g.n > 0) save.course.bestGhost = g;
+    }
+    save.stats.echoCourseRuns += 1;
+    if (beaten) save.stats.echoCourseBeaten += 1;
+    save.stats.echoCourseBestTime = save.stats.echoCourseBestTime > 0 ? Math.min(save.stats.echoCourseBestTime, time) : time;
+  }
+  const sync = syncUnlocks(save);
+  return { sync, newRecord: beaten, improved: result.finished, starsGained: 0, newShards: 0, rank, bestTime: save.course.bestTime, completed: result.finished, beaten, previousTime, time: Math.round(result.time * 100) / 100 };
 }
 
 /** v2.6 Sprint des aiguilles: record a run in the local top 20 (rounds first, then time). */

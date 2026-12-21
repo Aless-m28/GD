@@ -7,6 +7,7 @@ import { themeForWorld } from '../game/worlds';
 import { displayTime } from '../game/save';
 import type { SaveData } from '../game/save';
 import { SPRINT_LEVEL_COUNT, SPRINT_POOL, SPRINT_TOP, sprintChronoMult, sprintTimeLimit } from '../game/sprint';
+import { COURSE_FAST_TIME, COURSE_LEVEL_ID, COURSE_TOP, formatGap } from '../game/course';
 
 function esc(v: string): string {
   return v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -114,6 +115,38 @@ export function sprintPanel(save: SaveData): string {
       <div class="ta-list sprint-pool">${poolHtml}</div>
       <h3 class="marathon-title">Classement local — top ${SPRINT_TOP}</h3>
       <div class="ta-list sprint-runs">${rows}</div>
+    </section>`;
+}
+
+export function coursePanel(save: SaveData): string {
+  const co = save.course ?? { runs: [], bestTime: null, bestGhost: null, completed: false };
+  const st = save.stats;
+  const level = getLevel(COURSE_LEVEL_ID) ?? CAMPAIGN_LEVELS[0];
+  const w = themeForWorld(level.world);
+  const rows = co.runs.length > 0
+    ? co.runs
+        .map((r, i) => `<div class="ta-row marathon-row course-row"><span class="ta-num">#${i + 1}</span><span class="ta-name"><b>${displayTime(r.time)}</b><small>${new Date(r.date).toLocaleDateString('fr-FR')} · ${r.deaths} chute(s) · précision ${r.accuracy} %</small></span><span class="chip mini">${icon('wave', 12)} ${i === 0 ? 'Écho fantôme actuel' : r.time > co.runs[0].time ? formatGap(r.time - co.runs[0].time) : '—'}</span><span class="ta-rec">${i === 0 ? 'Record local' : ''}</span></div>`)
+        .join('')
+    : '<p class="empty-note">Aucune Course aux échos terminée pour le moment. Lance-toi : ton premier run devient l’écho fantôme du suivant.</p>';
+  return `
+    <section class="glass mode-panel sprint-panel course-panel">
+      <div class="mp-head">
+        <div>
+          <span class="eyebrow">${icon('wave', 14)} Course aux échos</span>
+          <h2>Un niveau, ton meilleur run en écho fantôme, et l’écart en direct</h2>
+          <p>La Course aux échos se court sur un seul niveau, « ${esc(level.name)} » (monde ${w.roman} · ${esc(w.short)}). L’écho fantôme de ton meilleur run court avec toi, en temps réel, et l’écart s’affiche en direct dans le HUD. Chaque course terminée entre dans le top ${COURSE_TOP} local ; le meilleur run enregistre son fantôme. Tout reste dans ce navigateur, hors ligne : rien n’est envoyé. Passe sous ${COURSE_FAST_TIME} s pour le succès « Course éclair ».</p>
+          <div class="mode-facts">
+            <span class="chip">${icon('map', 13)} 1 niveau · ${esc(level.name)} · ${level.bpm} BPM</span>
+            <span class="chip">${icon('wave', 13)} Écho fantôme de ton meilleur run</span>
+            <span class="chip">${icon('clock', 13)} Écart affiché en temps réel</span>
+            <span class="chip">${icon('trophy', 13)} Top ${COURSE_TOP} local · hors ligne</span>
+          </div>
+        </div>
+        <div class="head-stat"><b>${co.bestTime !== null ? displayTime(co.bestTime) : '—'}</b><span>meilleur run · ${st.echoCourseRuns} course(s) · ${co.bestGhost ? 'écho fantôme prêt' : 'sans fantôme'}</span></div>
+      </div>
+      <div class="marathon-cta"><button class="btn primary lg" data-action="course-start">${icon('play', 18)} Lancer la Course aux échos</button></div>
+      <h3 class="marathon-title">Classement local — top ${COURSE_TOP}</h3>
+      <div class="ta-list course-runs">${rows}</div>
     </section>`;
 }
 

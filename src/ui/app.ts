@@ -12,6 +12,7 @@ import { EPREUVE_TIER_ACCENTS, EPREUVE_TIER_NAMES, EPREUVE_TOP, buildEpreuve, ep
 import { RELAIS_COUNT, RELAIS_TOP, relaisLevels } from '../game/relais';
 import type { EditorLevel, ElemType } from '../game/editor';
 import { SPRINT_LEVEL_COUNT, SPRINT_TOP, nextSprintSeed, pickSprintLevelIds, sprintChronoMult, sprintTimeLimit } from '../game/sprint';
+import { COURSE_FAST_TIME, COURSE_LEVEL_ID, COURSE_TOP, formatGap, ghostGapAt } from '../game/course';
 import { MARATHON_COUNT, MARATHON_TOP, pickMarathonLevels } from '../game/marathon';
 import { CAMPAIGN_LEVELS, MIRROR_LEVELS, getLevel, levelByIndex } from '../game/levels';
 import { ghostPoseAt, type GhostData } from '../game/ghost';
@@ -70,6 +71,7 @@ import {
   commitRelais,
   commitShare,
   commitSprint,
+  commitCourse,
   commitBoss,
   commitMirror,
   commitTimeAttack,
@@ -116,7 +118,7 @@ import { WORLDS, themeForLevel, themeForWorld } from '../game/worlds';
 import { icon } from './icons';
 
 type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'museum' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
-type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint';
+type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint' | 'course';
 
 interface RetrySpec {
   mode: GameMode;
@@ -922,6 +924,10 @@ class VelumApp {
         this.audio.playSfx('start');
         await this.startSpec({ mode: 'sprint' });
         break;
+      case 'course-start':
+        this.audio.playSfx('start');
+        await this.startSpec({ mode: 'course' });
+        break;
       case 'echo-select':
         if (getLevel(id)) {
           this.echoLevelId = id;
@@ -1375,6 +1381,9 @@ class VelumApp {
       lives = 1;
       timeLimit = sprintTimeLimit(level, 0);
       retry = { mode: 'sprint' };
+    } else if (mode === 'course') {
+      level = getLevel(COURSE_LEVEL_ID) ?? CAMPAIGN_LEVELS[0];
+      retry = { mode: 'course' };
     } else if (mode === 'duo') {
       level = getLevel(spec.levelId ?? this.duoLevelId) ?? CAMPAIGN_LEVELS[0];
       const split = spec.split ?? this.duoSplit;
@@ -1429,6 +1438,7 @@ class VelumApp {
       echo: `Mode Écho · ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
       defi: `Défi d’un ami · ${this.pendingDefi?.author ?? 'Ami'}`,
       sprint: `Sprint des aiguilles · Tour 1 · Niveau 1/${SPRINT_LEVEL_COUNT} · chrono ×${sprintChronoMult(0).toFixed(2)}`,
+      course: `Course aux échos · ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
     };
     const titleMap: Record<GameMode, string> = {
       campaign: level.name,
@@ -1447,11 +1457,13 @@ class VelumApp {
       echo: `${level.name} · écho`,
       defi: level.name,
       sprint: level.name,
+      course: `${level.name} · course`,
     };
 
     // v2.1 Mode Fantome: local save only. Campaign and time attack replay the best run if the option is on.
     const ghostRec = this.save.levels[level.id]?.ghost ?? null;
-    const ghost: GhostData | null = mode === 'echo' ? ghostRec : this.save.settings.ghost && (mode === 'campaign' || mode === 'timeattack') ? ghostRec : null;
+    const courseGhost = mode === 'course' ? (this.save.course?.bestGhost ?? null) : null;
+    const ghost: GhostData | null = mode === 'course' ? courseGhost : mode === 'echo' ? ghostRec : this.save.settings.ghost && (mode === 'campaign' || mode === 'timeattack') ? ghostRec : null;
     this.result = null;
     this.session = {
       mode,
@@ -1547,7 +1559,7 @@ class VelumApp {
 
   private async convertToPractice(): Promise<void> {
     const s = this.session;
-    if (!s || s.level.generated || s.mode === 'mirror' || s.mode === 'boss' || s.mode === 'marathon' || s.mode === 'editor' || s.mode === 'duo' || s.mode === 'epreuve' || s.mode === 'relais' || s.mode === 'sprint') return;
+    if (!s || s.level.generated || s.mode === 'mirror' || s.mode === 'boss' || s.mode === 'marathon' || s.mode === 'editor' || s.mode === 'duo' || s.mode === 'epreuve' || s.mode === 'relais' || s.mode === 'sprint' || s.mode === 'course') return;
     const levelId = s.level.id;
     this.commitAbandoned(s);
     this.audio.setDuck(1);
@@ -1574,6 +1586,7 @@ class VelumApp {
     else if (s.mode === 'epreuve') this.modesTab = 'epreuve';
     else if (s.mode === 'relais') this.modesTab = 'relais';
     else if (s.mode === 'echo') this.modesTab = 'echo';
+    else if (s.mode === 'course') this.modesTab = 'course';
     else if (s.mode === 'defi') this.modesTab = 'defi';
     else if (s.mode === 'sprint') this.modesTab = 'sprint';
     this.renderer.setDuoLight(false);
@@ -1713,7 +1726,7 @@ class VelumApp {
       return;
     }
 
-    const ghostPose = s.ghost && (this.save.settings.ghost || s.mode === 'echo') ? ghostPoseAt(s.ghost, st.realTime - (s.mode === 'echo' ? ECHO_DELAY_MODE : 0)) : null;
+    const ghostPose = s.ghost && (s.mode === 'course' || this.save.settings.ghost || s.mode === 'echo') ? ghostPoseAt(s.ghost, st.realTime - (s.mode === 'echo' ? ECHO_DELAY_MODE : 0)) : null;
     if (s.paused) {
       this.renderer.renderGame(st, s.look, dt, ghostPose);
       return;
@@ -2252,6 +2265,28 @@ class VelumApp {
         ? `Trois niveaux tirés au sort par tour (graine ${s.sprint.seed}), une seule vie, chrono qui s'accélère de 15 % après chaque tour réussi.`
         : `Échec au tour ${s.sprint.rounds + 1}, niveau ${s.sprint.index + 1}/${SPRINT_LEVEL_COUNT} · ${level.name}. Une seule vie : le Sprint s'arrête ici.`;
       next = { label: 'Retour au Sprint', act: 'modes', tab: 'sprint' };
+    } else if (s.mode === 'course') {
+      const prevBest = this.save.course?.bestTime ?? null;
+      const outcome = commitCourse(this.save, st, res);
+      sync = outcome.sync;
+      newRecord = res.finished && (outcome.rank === 1 || outcome.beaten);
+      improved = res.finished;
+      badgeMain = res.finished && outcome.rank > 0 ? `#${outcome.rank}` : '—';
+      badgeSub = 'Course';
+      badgeColor = res.finished ? '#9ad7ff' : '#ff8f7a';
+      title = res.finished ? (outcome.beaten ? 'Écho battu' : 'Course terminée') : 'Course interrompue';
+      cells = [
+        { label: 'Temps', value: displayTime(res.time), hint: prevBest !== null ? `Écho : ${displayTime(prevBest)}` : undefined },
+        { label: 'Écart avec l’écho', value: res.finished && prevBest !== null ? formatGap(res.time - prevBest) : '—', hint: prevBest !== null ? (res.time <= prevBest ? 'Devant ton écho fantôme' : 'Derrière ton écho fantôme') : 'Aucun fantôme enregistré' },
+        { label: 'Classement local', value: res.finished && outcome.rank > 0 ? `${outcome.rank}${outcome.rank === 1 ? 'er' : 'e'} / ${COURSE_TOP}` : 'Non classé' },
+        { label: 'Précision rythmique', value: `${res.accuracy} %` },
+        { label: 'Fragments', value: `${res.shardCount}/3` },
+        { label: 'Chutes', value: String(res.deaths) },
+      ];
+      note = prevBest !== null
+        ? `Course aux échos : ton meilleur run (${displayTime(prevBest)}) court avec toi en écho fantôme. Le top ${COURSE_TOP} reste dans ce navigateur, hors ligne ; passe sous ${COURSE_FAST_TIME} s pour « Course éclair ».`
+        : `Première Course aux échos terminée : ton run devient l’écho fantôme du prochain essai. Le top ${COURSE_TOP} reste dans ce navigateur, hors ligne ; passe sous ${COURSE_FAST_TIME} s pour « Course éclair ».`;
+      next = { label: 'Retour à la Course', act: 'modes', tab: 'course' };
     } else if (s.mode === 'echo') {
       const ghostTime = s.echoGhostTime ?? null;
       const outcome = commitEcho(this.save, st, res, ghostTime);
@@ -2320,7 +2355,7 @@ class VelumApp {
 
     const rewards: string[] = [];
     const rewardIcons: string[] = [];
-    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon' || s.mode === 'epreuve' || s.mode === 'relais' || s.mode === 'sprint' || s.mode === 'echo' || s.mode === 'defi')) {
+    if (newRecord && (s.mode === 'campaign' || s.mode === 'timeattack' || s.mode === 'mirror' || s.mode === 'editor' || s.mode === 'marathon' || s.mode === 'epreuve' || s.mode === 'relais' || s.mode === 'sprint' || s.mode === 'echo' || s.mode === 'defi' || s.mode === 'course')) {
       rewards.push('Nouveau record');
       rewardIcons.push('trophy');
     }
@@ -2532,7 +2567,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en douze mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en treize mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -2546,9 +2581,9 @@ class VelumApp {
     const total = CAMPAIGN_LEVELS.length;
     const totalShards = total * 3;
     const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
-      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Douze mondes, quarante-neuf seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Treize mondes, cinquante-trois seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
       { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
-      { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens, Défis, Marathon, Relais, Écho, Défi d’un ami et Sprint des aiguilles.', meta: `${ctx.dailyCompleted} rituels · ${this.save.marathon.runs.length} marathons` },
+      { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens, Défis, Marathon, Relais, Écho, Défi d’un ami, Sprint des aiguilles et Course aux échos.', meta: `${ctx.dailyCompleted} rituels · ${this.save.marathon.runs.length} marathons` },
       { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
       { scr: 'atelier', icon: 'quill', title: 'Atelier', desc: 'Crée tes propres niveaux à la souris ou au doigt, teste-les et partage-les par code.', meta: `20 exemples · ${this.save.editorLevels.length} créés` },
       { scr: 'story', icon: 'book', title: 'Récit', desc: 'Dix fragments entre les mondes, avec Plume et le Régisseur des Heures.', meta: `${ctx.storyRead}/${STORY.length} lus` },
@@ -2571,9 +2606,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme 3D · 12 mondes · 49 seuils · 8 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · 13 mondes · 53 seuils · 9 Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez douze mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière, et enfin dans Les Aiguilles, où les aiguilles tournantes ouvrent et ferment le passage sur le temps face au Carillonneur. Et créez vos propres seuils dans l'Atelier, puis partagez-les par code VLM3- ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez treize mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière, et enfin dans Les Aiguilles, où les aiguilles tournantes ouvrent et ferment le passage sur le temps face au Carillonneur. Et créez vos propres seuils dans l'Atelier, puis partagez-les par code VLM3- ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -2601,9 +2636,9 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>58</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>63</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div class="sig-row"><b>8</b><span>Gardiens musicaux, du Théâtre aux Aiguilles</span></div>
+            <div class="sig-row"><b>9</b><span>Gardiens musicaux, du Théâtre aux Échos</span></div>
             <div class="sig-row"><b>14</b><span>modes de défi, plus l'Atelier et la campagne</span></div>
             <p class="sig-note">Aucun achat, aucune monnaie : tout se gagne en jouant.</p>
           </div>
@@ -2631,8 +2666,8 @@ class VelumApp {
       <div class="bc-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Derrière le rideau</span>
-          <h2>Les huit Gardiens</h2>
-          <p>Huit niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre, et au Carillonneur, dont les cloches de bronze règlent chaque heure au sommet des Aiguilles. Une chute relance au début de la phase en cours.</p>
+          <h2>Les neuf Gardiens</h2>
+          <p>Neuf niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre, au Carillonneur, dont les cloches de bronze règlent chaque heure au sommet des Aiguilles, et au Miroir, qui renvoie vos propres sauts au fond des Échos. Une chute relance au début de la phase en cours.</p>
         </div>
         <button class="btn ghost" data-action="modes-tab-go" data-tab="boss">${icon('mask', 15)} Ouvrir l'onglet Gardiens</button>
       </div>
@@ -2692,7 +2727,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des douze mondes</h1>
+          <h1>Le chemin des treize mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -2782,6 +2817,7 @@ class VelumApp {
       ['echo', 'Écho', 'wave'],
       ['defi', 'Défi d’un ami', 'flame'],
       ['sprint', 'Sprint des aiguilles', 'bolt'],
+      ['course', 'Course aux échos', 'wave'],
     ];
     return `<div class="seg-tabs" role="tablist" aria-label="Modes de jeu">${tabs
       .map(([t, label, ic]) => `<button class="seg-tab ${this.modesTab === t ? 'active' : ''}" role="tab" aria-selected="${this.modesTab === t}" data-action="modes-tab" data-tab="${t}">${icon(ic, 16)} ${label}</button>`)
@@ -2803,6 +2839,7 @@ class VelumApp {
     else if (this.modesTab === 'echo') body = this.viewEcho();
     else if (this.modesTab === 'defi') body = this.viewDefi();
     else if (this.modesTab === 'sprint') body = this.viewSprint();
+    else if (this.modesTab === 'course') body = this.viewCourse();
     else body = this.viewChallenges();
     const attempts =
       this.save.stats.endlessRuns +
@@ -2815,14 +2852,15 @@ class VelumApp {
       (this.save.stats.duoRuns ?? 0) +
       (this.save.stats.epreuveRuns ?? 0) +
       (this.save.stats.relaisRuns ?? 0) +
-      (this.save.stats.sprintRuns ?? 0);
+      (this.save.stats.sprintRuns ?? 0) +
+      (this.save.stats.echoCourseRuns ?? 0);
     return `
     <main class="screen page modes-screen">
       <div class="page-head">
         <div>
           <span class="eyebrow">Modes</span>
           <h1>Au-delà de la campagne</h1>
-          <p>Quatorze façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles — dont le Duo local, L'Épreuve, le Relais, le Mode Écho, le Défi d'un ami et le Sprint des aiguilles.</p>
+          <p>Quinze façons de repousser le rêve, chacune avec ses règles propres et ses récompenses réelles — dont le Duo local, L'Épreuve, le Relais, le Mode Écho, le Défi d'un ami, le Sprint des aiguilles et la Course aux échos.</p>
         </div>
         <div class="head-stat"><b>${attempts}</b><span>tentatives en modes</span></div>
       </div>
@@ -2859,6 +2897,16 @@ class VelumApp {
       return `<section class="glass mode-panel sprint-panel loading-panel"><div class="mp-head"><div><span class="eyebrow">${icon('bolt', 14)} Sprint des aiguilles</span><h2>Chargement…</h2><p class="soft-note">Le panneau arrive dans un instant.</p></div></div></section>`;
     }
     return this.menusMod.sprintPanel(this.save);
+  }
+
+  private viewCourse(): string {
+    if (!this.menusMod) {
+      void this.ensureMenus().then(() => {
+        if (this.screen === 'modes' && (this.modesTab === 'echo' || this.modesTab === 'defi' || this.modesTab === 'sprint' || this.modesTab === 'course')) this.renderUI();
+      }).catch(() => undefined);
+      return `<section class="glass mode-panel sprint-panel loading-panel"><div class="mp-head"><div><span class="eyebrow">${icon('wave', 14)} Course aux échos</span><h2>Chargement…</h2><p class="soft-note">Le panneau arrive dans un instant.</p></div></div></section>`;
+    }
+    return this.menusMod.coursePanel(this.save);
   }
 
   private viewDuo(): string {
@@ -3263,7 +3311,7 @@ class VelumApp {
       <div class="mp-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Gardiens des Heures</span>
-          <h2>Sept boss musicaux, sept pistes dédiées</h2>
+          <h2>Neuf boss musicaux, neuf pistes dédiées</h2>
           <p>Chaque Gardien attaque en rythme : ses colonnes de lumière et ses notes noires s'annoncent une mesure à l'avance, et chaque mesure change de phrase à chaque phase. Trois paliers de santé à briser ; une chute relance au début de la phase en cours, pas du combat. Chaque Gardien a sa propre piste, synchronisée, avec montées et transitions.</p>
         </div>
         <div class="head-stat"><b>${BOSSES.filter((b) => this.save.bosses[b.id]?.defeated).length}/${BOSSES.length}</b><span>Gardiens vaincus</span></div>
@@ -3838,17 +3886,17 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse douze mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, aux Serres de Verre, leurs parois de verre et La Jardinière, puis aux Aiguilles, leurs aiguilles tournantes et Le Carillonneur ; la musique est composée en direct par un synthétiseur Web Audio à partir de 58 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne dix niveaux tirés au sort avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse treize mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, aux Serres de Verre, leurs parois de verre et La Jardinière, aux Aiguilles, leurs aiguilles tournantes et Le Carillonneur, puis aux Échos, leurs copies de Lumen et Le Miroir ; la musique est composée en direct par un synthétiseur Web Audio à partir de 63 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne dix niveaux tirés au sort avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
-            <div><b>58</b><span>pistes originales synthétisées</span></div>
-            <div><b>29</b><span>niveaux miroirs historiques</span></div>
+            <div><b>63</b><span>pistes originales synthétisées</span></div>
+            <div><b>${MIRROR_LEVELS.length}</b><span>niveaux miroirs historiques</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 2.6.0 « Les Aiguilles ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.7.0 « Les Échos ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;
@@ -4208,6 +4256,7 @@ class VelumApp {
           ${s.mode === 'marathon' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="marathon"></span>` : ''}
           ${s.mode === 'relais' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="relais"></span>` : ''}
           ${s.mode === 'sprint' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="sprint"></span>` : ''}
+          ${s.mode === 'course' ? `<span class="hud-pill marathon-pill" data-hud="course"></span>` : ''}
           ${s.mode === 'duo' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill duo-pill" data-hud="duo"></span>` : ''}
           ${s.mode === 'epreuve' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill epreuve-pill" data-hud="epreuve"></span>` : ''}
           ${st.options.timeLimit ? `<span class="hud-pill limit" data-hud="limit"></span>` : ''}
@@ -4272,7 +4321,7 @@ class VelumApp {
             <div class="pause-actions">
               <button class="btn primary lg" data-action="resume">${icon('play', 18)} Reprendre</button>
               <button class="btn ghost" data-action="restart">${icon('retry', 16)} Recommencer</button>
-              ${!level.generated && s.mode !== 'mirror' && s.mode !== 'boss' && s.mode !== 'duo' && s.mode !== 'epreuve' && s.mode !== 'relais' && s.mode !== 'marathon' && s.mode !== 'sprint' ? `<button class="btn ghost" data-action="to-practice">${icon('target', 16)} Passer en entraînement</button>` : ''}
+              ${!level.generated && s.mode !== 'mirror' && s.mode !== 'boss' && s.mode !== 'duo' && s.mode !== 'epreuve' && s.mode !== 'relais' && s.mode !== 'marathon' && s.mode !== 'sprint' && s.mode !== 'course' ? `<button class="btn ghost" data-action="to-practice">${icon('target', 16)} Passer en entraînement</button>` : ''}
               <button class="btn ghost" data-action="quit">${icon('arrow-left', 16)} Quitter</button>
             </div>
             <p class="pause-tip">${icon('keyboard', 14)} <kbd>Échap</kbd> ou <kbd>P</kbd> pour reprendre · <kbd>R</kbd> pour recommencer</p>
@@ -4354,6 +4403,23 @@ class VelumApp {
       h.lives.classList.toggle('low', true);
       const sp = this.ui.querySelector<HTMLElement>('[data-hud="sprint"]');
       if (sp) sp.innerHTML = `${icon('bolt', 12)} Tour ${s.sprint.rounds + 1} · ${s.sprint.index + 1}/${SPRINT_LEVEL_COUNT} · ×${sprintChronoMult(s.sprint.rounds).toFixed(2)}`;
+    }
+    if (s.mode === 'course') {
+      const cp = this.ui.querySelector<HTMLElement>('[data-hud="course"]');
+      if (cp) {
+        const g = this.save.course?.bestGhost ?? null;
+        if (g) {
+          const gap = ghostGapAt(g, st.realTime, p.x + p.w / 2);
+          const ahead = gap !== null && gap < -0.005;
+          cp.innerHTML = gap === null ? `${icon('wave', 12)} Écho ${displayTime(g.time)}` : `${icon('wave', 12)} ${gap === 0 ? 'Égalité' : formatGap(gap)}`;
+          cp.classList.toggle('ahead', ahead);
+          cp.classList.toggle('behind', !ahead && gap !== null && gap > 0.005);
+          cp.setAttribute('title', `Écart avec ton écho fantôme (${displayTime(g.time)})`);
+        } else {
+          cp.innerHTML = `${icon('wave', 12)} Écho fantôme : aucun run`;
+          cp.classList.remove('ahead', 'behind');
+        }
+      }
     }
     if (h.lives && s.mode === 'endless') {
       const lives = Math.max(0, st.lives);

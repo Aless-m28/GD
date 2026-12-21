@@ -57,13 +57,13 @@ describe('v2.6 — Monde XII : Les Aiguilles', () => {
     const world = CAMPAIGN_LEVELS.filter((l) => l.world === 11);
     expect(world.map((l) => l.id)).toEqual(XII);
     expect(world.map((l) => l.index)).toEqual([45, 46, 47, 48]);
-    expect(CAMPAIGN_LEVELS).toHaveLength(49);
-    expect(WORLDS).toHaveLength(12);
+    expect(CAMPAIGN_LEVELS).toHaveLength(53);
+    expect(WORLDS).toHaveLength(13);
     expect(WORLDS[11].roman).toBe('XII');
     expect(WORLDS[11].name).toBe('Les Aiguilles');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(58);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(49);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(63);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(53);
     expect(world.map((l) => l.trackId)).toEqual(['minuterie', 'ressort', 'cadran', 'tourbillon']);
     for (const l of world) {
       expect(TRACKS[l.trackId]).toBeTruthy();
@@ -191,7 +191,7 @@ describe('v2.6 — Aiguilles tournantes : la mécanique', () => {
 
 describe('v2.6 — Le Carillonneur, huitième Gardien', () => {
   it('déclare un 8e Gardien à 3 phases, avec musique dédiée et récompense', () => {
-    expect(BOSSES).toHaveLength(8);
+    expect(BOSSES).toHaveLength(9);
     const boss = getBoss('boss8')!;
     expect(boss.name).toBe('Le Carillonneur');
     expect(boss.order).toBe(7);
@@ -328,24 +328,24 @@ describe('v2.6 — Sprint des aiguilles', () => {
 
 describe('v2.6 — Succès, cosmétiques, Musée et sauvegardes', () => {
   it('ajoute 6 succès (75) et 8 cosmétiques (70), avec des cibles à jour', () => {
-    expect(ACHIEVEMENTS).toHaveLength(75);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(75);
-    expect(COSMETICS).toHaveLength(70);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(70);
+    expect(ACHIEVEMENTS).toHaveLength(83);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(83);
+    expect(COSMETICS).toHaveLength(78);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(78);
     for (const id of ['world_aiguilles', 'aiguille_dix', 'carillonneur', 'sprint_un', 'sprint_deux', 'sprint_trois']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }
     for (const id of ['aiguille', 'carillonneur', 'cadran', 'sprint', 'ressorts', 'clochettes', 'aiguilles', 'grand_carillon']) {
       expect(COSMETIC_MAP[id], id).toBeTruthy();
     }
-    expect(cosmeticsByCategory('skin')).toHaveLength(21);
-    expect(cosmeticsByCategory('trail')).toHaveLength(16);
-    expect(cosmeticsByCategory('particles')).toHaveLength(13);
-    expect(cosmeticsByCategory('palette')).toHaveLength(11);
-    expect(cosmeticsByCategory('victory')).toHaveLength(9);
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(49);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(147);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(147);
+    expect(cosmeticsByCategory('skin')).toHaveLength(23);
+    expect(cosmeticsByCategory('trail')).toHaveLength(18);
+    expect(cosmeticsByCategory('particles')).toHaveLength(15);
+    expect(cosmeticsByCategory('palette')).toHaveLength(12);
+    expect(cosmeticsByCategory('victory')).toHaveLength(10);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(53);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(159);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(159);
     expect(SKIN_COLORS.aiguille).toBeTruthy();
     expect(SKIN_COLORS.carillonneur).toBeTruthy();
     expect(TRAIL_COLORS.cadran).toBeTruthy();
@@ -395,6 +395,11 @@ describe('v2.6 — Succès, cosmétiques, Musée et sauvegardes', () => {
     save.stats.needlesPassed = 12;
     save.stats.sprintRuns = 3;
     save.stats.sprintBestRounds = 2;
+    save.stats.echoClones = 20;
+    save.stats.echoLocksPassed = 12;
+    save.stats.echoCourseRuns = 3;
+    save.stats.echoCourseBeaten = 1;
+    save.stats.echoCourseBestTime = 50;
     const ctx = makeContext(save);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(save);
@@ -403,10 +408,10 @@ describe('v2.6 — Succès, cosmétiques, Musée et sauvegardes', () => {
   });
 
   it('met le Musée à jour : 12 mondes, 8 Gardiens, 20 concepts, 58 musiques, 75 succès, 70 cosmétiques', () => {
-    expect(WORLD_CONCEPTS).toHaveLength(12);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(8);
-    expect(CONCEPT_BOOK).toHaveLength(20);
-    expect(MUSEUM_TRACKS).toHaveLength(58);
+    expect(WORLD_CONCEPTS).toHaveLength(13);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(9);
+    expect(CONCEPT_BOOK).toHaveLength(22);
+    expect(MUSEUM_TRACKS).toHaveLength(63);
     expect(WORLD_CONCEPTS.find((w) => w.id === 'world-11')?.name).toBe('Les Aiguilles');
     expect(WORLD_CONCEPTS.find((w) => w.id === 'world-11')?.creation.length).toBeGreaterThan(80);
     // Le concept du monde XI, oublié en v2.5, a désormais son texte de création.

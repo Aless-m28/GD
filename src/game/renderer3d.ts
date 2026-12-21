@@ -21,7 +21,7 @@ import type { RenderLook } from './look';
 // fait pas partie du JS initial du premier écran.
 type Renderer2D = import('./renderer').Renderer;
 import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
-import { beatAtX, tideWaterY } from './sim';
+import { beatAtX, isEchoLockSolid, tideWaterY } from './sim';
 import type { GhostPose } from './ghost';
 import { themeForLevel, themeForWorld, WorldTheme } from './worlds';
 
@@ -174,6 +174,8 @@ interface GameScene {
   glass: { mesh: THREE.InstancedMesh; base: Instance[] } | null;
   /** v2.6: rotating needles (one instanced mesh, rotated around Z every frame). */
   needles: { mesh: THREE.InstancedMesh; base: NeedleBase[] } | null;
+  /** v2.7: echo lock barriers (one instanced mesh, shown while solid). */
+  echoLocks: { mesh: THREE.InstancedMesh; base: { x: number; y: number; z: number; w: number; h: number }[] } | null;
   lane: number;
 }
 
@@ -1048,6 +1050,31 @@ export class Renderer3D {
       const needleMesh = this.instanced(needleGeo, needleMat, needleItems, group, disposables, false, false, false);
       if (needleMesh) needles = { mesh: needleMesh, base: needleBase };
     }
+    // ── v2.7 echo locks (World XIII): one instanced barrier per lock, drawn while the passage is closed.
+    let echoLocks: { mesh: THREE.InstancedMesh; base: { x: number; y: number; z: number; w: number; h: number }[] } | null = null;
+    if (level.echoLocks && level.echoLocks.length > 0) {
+      const lockGeo = new THREE.BoxGeometry(1, 1, 1);
+      const lockMat = new THREE.MeshStandardMaterial({ color: theme.accent, emissive: theme.accent2, emissiveIntensity: 0.95, roughness: 0.22, metalness: 0.35, transparent: true, opacity: 0.84 });
+      const lockBase = level.echoLocks.map((lk) => {
+        const p = place(lk.x + lk.w / 2, lk.y + lk.h / 2, 1);
+        return { x: p.x, y: p.y, z: p.z, w: lk.w * S, h: lk.h * S };
+      });
+      const lockMesh = new THREE.InstancedMesh(lockGeo, lockMat, lockBase.length);
+      lockMesh.count = lockBase.length;
+      lockMesh.frustumCulled = false;
+      for (let i = 0; i < lockBase.length; i++) {
+        const b = lockBase[i];
+        this.tmpObj.position.set(b.x, b.y, b.z);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.set(b.w, b.h, 0.5);
+        this.tmpObj.updateMatrix();
+        lockMesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      lockMesh.instanceMatrix.needsUpdate = true;
+      group.add(lockMesh);
+      disposables.push(lockGeo, lockMat);
+      echoLocks = { mesh: lockMesh, base: lockBase };
+    }
 
     // ── Checkpoint arch and finish ring
     let checkpointRing: THREE.Mesh | null = null;
@@ -1123,6 +1150,7 @@ export class Renderer3D {
     const fondCoeur = theme.art === 'fond_coeur';
     // v2.6 World XII: a clockmakers' skyline — dense dials, tall towers, thin spires.
     const aiguilles = theme.art === 'aiguilles' || theme.art.startsWith('aiguille_');
+    const echos = theme.art === 'echos' || theme.art.startsWith('echo_');
     const aigGivre = theme.art === 'aiguille_givre';
     const aigTourbillon = theme.art === 'aiguille_tourbillon';
     const arches: Instance[] = [];
@@ -1141,7 +1169,7 @@ export class Renderer3D {
     const ringMatDeco = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.4 });
     const towerMat = new THREE.MeshStandardMaterial({ color: theme.mid, roughness: 0.8, metalness: 0.08 });
     const islandMat = new THREE.MeshStandardMaterial({ color: theme.far, roughness: 0.9, metalness: 0.05 });
-    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : aiguilles ? 0.12 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : (aiguilles || echos) ? 0.12 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const startXu = wx(level.startX) - 6;
     const endXu = wx(level.finishX) + 14;
     const skipDecorUntil = wx(level.startX) + 7;
@@ -1162,17 +1190,17 @@ export class Renderer3D {
         arches.push({ x: xu, y: 0.2 + rand() * 0.6, z: zc + side * (laneSpread + rand() * 3.2), sx: 0.55 + rand() * 0.35, sy: 0.55 + rand() * 0.35, sz: 1, ry: -Math.atan(curveSlope(xu)) + (rand() - 0.5) * 0.3 });
       }
       if (!this.duoLight && xu >= nextRing) {
-        nextRing += step * ((fondPuits ? 1.25 : fondPiliers ? 4.2 : aiguilles ? (aigGivre ? 0.95 : aigTourbillon ? 0.85 : 1.35) : 2.3) + rand() * 1.3);
+        nextRing += step * ((fondPuits ? 1.25 : fondPiliers ? 4.2 : (aiguilles || echos) ? (aigGivre ? 0.95 : aigTourbillon ? 0.85 : 1.35) : 2.3) + rand() * 1.3);
         if (xu < skipDecorUntil) continue;
         const side = rand() < 0.5 ? -1 : 1;
-        const dial = aiguilles ? 1.1 + rand() * 0.55 : 0.45 + rand() * 0.7;
+        const dial = (aiguilles || echos) ? 1.1 + rand() * 0.55 : 0.45 + rand() * 0.7;
         rings.push({
           x: xu,
-          y: (aiguilles ? 3.4 : 4.2) + rand() * (aiguilles ? 5.8 : 5.0),
+          y: ((aiguilles || echos) ? 3.4 : 4.2) + rand() * ((aiguilles || echos) ? 5.8 : 5.0),
           z: zc + side * ((lanes === 3 ? 9.5 : 6.8) + rand() * 5.0),
           sx: dial,
           sy: dial,
-          sz: aiguilles ? 0.28 : 0.45 + rand() * 0.7,
+          sz: (aiguilles || echos) ? 0.28 : 0.45 + rand() * 0.7,
           ry: rand() * Math.PI,
           rz: rand() * Math.PI,
         });
@@ -1180,8 +1208,8 @@ export class Renderer3D {
       if (xu >= nextTower) {
         nextTower += step * ((fondPiliers ? 0.7 : fondVoute || fondPuits ? 2.1 : 1.3) + rand() * 0.8);
         const side = rand() < 0.5 ? -1 : 1;
-        const h = (fondPiliers || fondCoeur ? 14 : aiguilles ? 18 : 9) + rand() * (fondPiliers || fondCoeur ? 18 : aiguilles ? 20 : 13);
-        towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: aiguilles ? 0.55 + rand() * 0.5 : 0.8 + rand() * 0.9, sy: h, sz: aiguilles ? 0.55 + rand() * 0.5 : 0.8 + rand() * 0.9, ry: rand() * 3 });
+        const h = (fondPiliers || fondCoeur ? 14 : (aiguilles || echos) ? 18 : 9) + rand() * (fondPiliers || fondCoeur ? 18 : (aiguilles || echos) ? 20 : 13);
+        towers.push({ x: xu, y: -h / 2 - 3 - rand() * 4, z: zc + side * ((lanes === 3 ? 8.5 : 6) + rand() * 5), sx: (aiguilles || echos) ? 0.55 + rand() * 0.5 : 0.8 + rand() * 0.9, sy: h, sz: (aiguilles || echos) ? 0.55 + rand() * 0.5 : 0.8 + rand() * 0.9, ry: rand() * 3 });
       }
       if (!this.duoLight && xu >= nextIsland) {
         nextIsland += step * (1.4 + rand() * 0.8);
@@ -1222,6 +1250,11 @@ export class Renderer3D {
         shafts.push({ x: mx + 0.12, y: 1.9, z: curveZ(mx), sx: 4.2, sy: 3.8, sz: 1, ry });
       }
     }
+    // v2.7 echo pads: a soft column of light marks each trigger pad (same shaft batch).
+    for (const lk of level.echoLocks ?? []) {
+      const px = (lk.padX + lk.padW / 2 - START_X) * S;
+      shafts.push({ x: px, y: 1.2, z: curveZ(px), sx: 1.5, sy: 3.4, sz: 1, ry: -Math.atan(curveSlope(px)) });
+    }
     // Three draw families for the decor; each frustum-culled as a whole chunk set.
     const archMesh = this.instanced(archGeo, archMat, arches, group, disposables, false, false, false);
     const ringMeshD = this.instanced(ringGeo, ringMatDeco, rings, group, disposables, false, false, false);
@@ -1256,6 +1289,7 @@ export class Renderer3D {
       ghost,
       glass,
       needles,
+      echoLocks,
       lane: lanes,
     };
     this.trailPts = [];
@@ -1866,6 +1900,22 @@ export class Renderer3D {
       void gw;
       sc.glass.mesh.instanceMatrix.needsUpdate = true;
     }
+    // v2.7 echo locks: visible while the passage is solid, hidden while the echo holds it open.
+    if (sc.echoLocks) {
+      const locks = state.level.echoLocks ?? [];
+      for (let i = 0; i < sc.echoLocks.base.length; i++) {
+        const b = sc.echoLocks.base[i];
+        const lk = locks[i];
+        const solid = lk ? isEchoLockSolid(lk, state.echoArmed[i] ?? false, state.echoActBeats[i] ?? 0, state.beat) : true;
+        const sca = solid ? 1 : 0.0001;
+        this.tmpObj.position.set(b.x, b.y, b.z);
+        this.tmpObj.rotation.set(0, 0, 0);
+        this.tmpObj.scale.set(b.w * sca, b.h * sca, 0.5 * sca);
+        this.tmpObj.updateMatrix();
+        sc.echoLocks.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sc.echoLocks.mesh.instanceMatrix.needsUpdate = true;
+    }
     // v2.6 rotating needles: horizontal (open) on the beat, vertical (closed) halfway between beats.
     if (sc.needles) {
       for (let i = 0; i < sc.needles.base.length; i++) {
@@ -1925,8 +1975,8 @@ export class Renderer3D {
     this.eventTimer -= dt;
     if (this.eventTimer <= 0 && !dead && !finished) {
       this.eventTimer = 0.075;
-      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux' || look.particlesId === 'pierre' || look.particlesId === 'cloches') {
-        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : look.particlesId === 'pierre' ? '#e8d2b0' : look.particlesId === 'cloches' ? '#ffc15a' : '#ffd36a';
+      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux' || look.particlesId === 'pierre' || look.particlesId === 'cloches' || look.particlesId === 'ondes' || look.particlesId === 'reflets') {
+        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : look.particlesId === 'pierre' ? '#e8d2b0' : look.particlesId === 'cloches' ? '#ffc15a' : look.particlesId === 'ondes' ? '#9ad7ff' : look.particlesId === 'reflets' ? '#b99cff' : '#ffd36a';
         this.spawnParticle(lx - 0.25 + (Math.random() - 0.5) * 0.3, ly + (Math.random() - 0.5) * 0.4, lz + (Math.random() - 0.5) * 0.3, -0.5 - Math.random() * 0.6, 0.2 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, new THREE.Color(col), 0.55, 0.14);
       }
     }

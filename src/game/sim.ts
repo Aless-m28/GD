@@ -30,6 +30,7 @@ import {
   JUMP_V,
   Level,
   NeedleGate,
+  EchoLock,
   MAX_FALL,
   PLAYER_H,
   PLAYER_W,
@@ -132,6 +133,12 @@ export function isNeedleOpen(n: NeedleGate, beat: number): boolean {
   const d = (((beat - n.beat) % period) + period) % period;
   const open = Math.min(n.openBeats ?? 0.5, period / 2);
   return d <= open || period - d <= open;
+}
+
+/** v2.7: true when an echo lock is solid at this beat (blocks, never kills). */
+export function isEchoLockSolid(lock: EchoLock, armed: boolean, actBeat: number, beat: number): boolean {
+  const inWindow = armed && actBeat > 0 && beat >= actBeat - 0.12 && beat <= actBeat + lock.holdBeats;
+  return lock.mode === 'open' ? !inWindow : inWindow;
 }
 
 /** v2.1: water surface y (px) of a tide zone at a given beat. Low tide at beat = -offset. */
@@ -274,6 +281,15 @@ export function createRun(level: Level, options: RunOptions): RunState {
     glassMisses: 0,
     needlePassed: 0,
     needlePassFlags: (level.needles ?? []).map(() => false),
+    echoArmed: (level.echoLocks ?? []).map(() => false),
+    echoFlags: (level.echoLocks ?? []).map(() => false),
+    echoTriggerBeats: (level.echoLocks ?? []).map(() => 0),
+    echoActBeats: (level.echoLocks ?? []).map(() => 0),
+    echoPassed: 0,
+    echoClones: 0,
+    lastJumpBeat: -99,
+    mirrorReflections: 0,
+    mirrorReflected: (level.bossAttacks ?? []).map(() => false),
   };
 }
 
@@ -387,6 +403,11 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   state.localGravityTimer = 0;
   state.localGravityUsed = (state.level.localGravityZones ?? []).map(() => false);
   state.localGravityWallX = 0;
+  // v2.7: a respawn disarms the echoes; running over a pad again releases them.
+  state.echoArmed = (state.level.echoLocks ?? []).map(() => false);
+  state.echoTriggerBeats = (state.level.echoLocks ?? []).map(() => 0);
+  state.echoActBeats = (state.level.echoLocks ?? []).map(() => 0);
+  state.lastJumpBeat = -99;
 }
 
 /** v2.3 Duo: revive a fallen runner at an exact spot (partner rescue or shared-life respawn). */
@@ -768,6 +789,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.squash = 1;
       p.jumpCut = true;
       state.lastJump = { x: p.x, feetY: p.y + p.h, time: state.time, phase: p.phase };
+      state.lastJumpBeat = state.beat;
       state.jumps++;
       recordAction(state);
       emit(state, 'jump');
@@ -777,6 +799,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.jumpBuffer = 0;
       p.squash = 1;
       p.jumpCut = true;
+      state.lastJumpBeat = state.beat;
       state.jumps++;
       recordAction(state);
       emit(state, 'double');
@@ -829,6 +852,23 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
   if (p.x < 16) {
     p.x = 16;
     if (p.vx < 0) p.vx = 0;
+  }
+  // v2.7 Echo locks: running grounded over a pad releases an echo copy; it acts
+  // 1 to 2 beats later and opens or closes the passage for a few beats.
+  const echoLocks = level.echoLocks;
+  if (echoLocks) {
+    const pcxPad = p.x + p.w / 2;
+    for (let i = 0; i < echoLocks.length; i++) {
+      if (state.echoArmed[i] || !p.grounded) continue;
+      const lk = echoLocks[i];
+      if (pcxPad >= lk.padX && pcxPad <= lk.padX + lk.padW) {
+        state.echoArmed[i] = true;
+        state.echoTriggerBeats[i] = beat;
+        state.echoActBeats[i] = beat + lk.delayBeats;
+        state.echoClones += 1;
+        emit(state, 'echoClone');
+      }
+    }
   }
   let lateralWall = 0;
   if (lateral < 0 && state.localGravityDir === 'left' && p.x <= state.localGravityWallX + 0.01) lateralWall = lateral;
@@ -978,6 +1018,26 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       else p.x = n.x + n.w;
       p.vx = 0;
       if (p.dashTimer > 0) p.dashTimer = 0;
+    }
+  }
+
+  // --- v2.7 Echo locks: open/closed by the echo 1-2 beats after its pad. Blocks without killing.
+  if (echoLocks) {
+    for (let i = 0; i < echoLocks.length; i++) {
+      const lk = echoLocks[i];
+      const solid = isEchoLockSolid(lk, state.echoArmed[i], state.echoActBeats[i], beat);
+      if (solid) {
+        if (overlap(p.x, p.y, p.w, p.h, lk.x, lk.y, lk.w, lk.h)) {
+          if (p.x + p.w / 2 < lk.x + lk.w / 2) p.x = lk.x - p.w;
+          else p.x = lk.x + lk.w;
+          p.vx = 0;
+          if (p.dashTimer > 0) p.dashTimer = 0;
+        }
+      } else if (!state.echoFlags[i] && p.x + p.w / 2 > lk.x + lk.w / 2) {
+        state.echoFlags[i] = true;
+        state.echoPassed += 1;
+        emit(state, 'echoPass');
+      }
     }
   }
 
@@ -1230,11 +1290,22 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
 
   // --- Boss: rhythmic attacks, then the three seals (health steps).
   if (level.boss && state.options.mode === 'boss') {
-    if (p.invuln <= 0 && level.bossAttacks) {
-      for (const a of level.bossAttacks) {
-        if (beat < a.hitBeat - a.activeBeats / 2 || beat > a.hitBeat + a.activeBeats / 2) continue;
+    // v2.7 Le Miroir: mirror strikes only bite when Lumen jumped in the last 1.25 beats.
+    const mirrorArmed = beat - state.lastJumpBeat <= 1.25;
+    if (level.bossAttacks) {
+      for (let ai = 0; ai < level.bossAttacks.length; ai++) {
+        const a = level.bossAttacks[ai];
+        if (a.kind === 'mirror') {
+          if (mirrorArmed && !state.mirrorReflected[ai] && beat >= a.hitBeat - a.activeBeats / 2 && beat <= a.hitBeat + a.activeBeats / 2) {
+            state.mirrorReflected[ai] = true;
+            state.mirrorReflections += 1;
+            emit(state, 'mirrorReflect');
+          }
+          if (!mirrorArmed) continue;
+        }
+        if (p.invuln <= 0 && beat >= a.hitBeat - a.activeBeats / 2 && beat <= a.hitBeat + a.activeBeats / 2) {
         if (a.lanes && !a.lanes.includes(p.lane)) continue;
-        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell' || a.kind === 'tendril' || a.kind === 'root') {
+        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell' || a.kind === 'tendril' || a.kind === 'root' || a.kind === 'mirror') {
           if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, a.x + 2, a.y, a.w - 4, a.h)) {
             kill(state, 'boss');
             return;
@@ -1251,6 +1322,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
             kill(state, 'boss');
             return;
           }
+        }
         }
       }
     }

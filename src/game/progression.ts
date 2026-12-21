@@ -82,9 +82,15 @@ export interface ProgressContext {
   needlesPassed: number;
   sprintRuns: number;
   sprintBestRounds: number;
+  // ── v2.7
+  echoClones: number;
+  echoLocksPassed: number;
+  echoCourseRuns: number;
+  echoCourseBeaten: number;
+  echoCourseBestTime: number | null;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -216,6 +222,11 @@ export function makeContext(save: SaveData): ProgressContext {
     needlesPassed: save.stats.needlesPassed ?? 0,
     sprintRuns: save.stats.sprintRuns ?? 0,
     sprintBestRounds: save.stats.sprintBestRounds ?? 0,
+    echoClones: save.stats.echoClones ?? 0,
+    echoLocksPassed: save.stats.echoLocksPassed ?? 0,
+    echoCourseRuns: save.stats.echoCourseRuns ?? 0,
+    echoCourseBeaten: save.stats.echoCourseBeaten ?? 0,
+    echoCourseBestTime: (save.stats.echoCourseBestTime ?? 0) > 0 ? save.stats.echoCourseBestTime : null,
   };
 }
 
@@ -246,16 +257,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 49 niveaux de la campagne.', icon: 'infinity', target: 49, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 53 niveaux de la campagne.', icon: 'infinity', target: 53, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 147 fragments d'aurore de la campagne.", icon: 'shard', target: 147, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 159 fragments d'aurore de la campagne.", icon: 'shard', target: 159, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 147 étoiles de la campagne.', icon: 'crown', target: 147, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 159 étoiles de la campagne.', icon: 'crown', target: 159, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -320,6 +331,15 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'sprint_un', name: 'Premier Tour', description: 'Terminer un tour du Sprint des aiguilles.', icon: 'flame', target: 1, unit: 'tour', value: (c) => c.sprintBestRounds },
   { id: 'sprint_deux', name: 'Deux Tours', description: 'Réussir deux tours d’affilée au Sprint des aiguilles.', icon: 'flame', target: 2, unit: 'tours', value: (c) => c.sprintBestRounds },
   { id: 'sprint_trois', name: 'Mécanique de Précision', description: 'Lancer 3 Sprints des aiguilles.', icon: 'bolt', target: 3, unit: 'sprints', value: (c) => c.sprintRuns },
+  // ── v2.7
+  { id: 'world_echos', name: 'Les Échos', description: 'Terminer les 4 niveaux des Échos.', icon: 'grid', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[12] ?? 0 },
+  { id: 'echo_dix', name: 'Chœur d’Échos', description: 'Franchir 10 passages d’échos.', icon: 'wave', target: 10, unit: 'échos', value: (c) => c.echoLocksPassed },
+  { id: 'le_miroir', name: 'Le Miroir', description: 'Vaincre Le Miroir, neuvième Gardien.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => (c.save.bosses?.['boss9']?.defeated ? 1 : 0) },
+  { id: 'course_echo_un', name: 'Première Course', description: 'Terminer une Course aux échos.', icon: 'flame', target: 1, unit: 'course', value: (c) => c.echoCourseRuns },
+  { id: 'course_echo_deux', name: 'Deux Courses', description: 'Terminer deux Courses aux échos.', icon: 'flame', target: 2, unit: 'courses', value: (c) => c.echoCourseRuns },
+  { id: 'course_echo_trois', name: 'Trois Courses', description: 'Terminer trois Courses aux échos.', icon: 'bolt', target: 3, unit: 'courses', value: (c) => c.echoCourseRuns },
+  { id: 'course_echo_battu', name: 'Plus Vite que l’Écho', description: 'Battre ton écho fantôme en Course aux échos.', icon: 'trophy', target: 1, unit: 'victoire', value: (c) => c.echoCourseBeaten },
+  { id: 'course_echo_rapide', name: 'Course éclair', description: 'Terminer la Course aux échos en moins de 54 secondes.', icon: 'clock', target: 1, unit: 'course', value: (c) => (c.echoCourseBestTime !== null && c.echoCourseBestTime <= 54 ? 1 : 0) },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -428,6 +448,15 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'clochettes', category: 'particles', name: 'Clochettes d’Argent', description: 'De petites clochettes de bronze et d’argent tintent autour de Lumen à chaque saut.', requirement: 'Vaincre Le Carillonneur', preview: ['#fff1cc', '#6ad8ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss8']?.defeated) },
   { id: 'aiguilles', category: 'palette', name: 'Aiguilles', description: 'L’or du cadran, le givre des heures et le bleu profond du tourbillon.', requirement: 'Terminer Les Aiguilles', preview: ['#e8c86a', '#6ad8ff', '#0b0d1a'], unlocked: (c) => Boolean(c.worldCompleted[11]) },
   { id: 'grand_carillon', category: 'victory', name: 'Grand Carillon', description: 'Douze coups de bronze et de givre traversent l’écran : la huitième lumière est libre.', requirement: 'Vaincre Le Carillonneur', preview: ['#e8c86a', '#6ad8ff', '#fff6e4'], unlocked: (c) => Boolean(c.save.bosses?.['boss8']?.defeated) },
+  // ── v2.7 Les Échos
+  { id: 'peau_echo', category: 'skin', name: 'Peau d’Écho', description: 'Un voile de verre bleu pâle et de lumière blanche, comme une copie de Lumen qui vient de se détacher.', requirement: 'Terminer Les Échos', preview: ['#eaf6ff', '#9ad7ff', '#ffffff'], unlocked: (c) => Boolean(c.worldCompleted[12]) },
+  { id: 'aile_miroir', category: 'skin', name: 'Aile du Miroir', description: 'Des ailes d’argent et de violet offertes par la chute du neuvième Gardien.', requirement: 'Vaincre Le Miroir', preview: ['#e8f4ff', '#b99cff', '#9ad7ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss9']?.defeated) },
+  { id: 'clone', category: 'trail', name: 'Traînée de Clone', description: 'Une traînée bleu pâle qui se détache derrière Lumen comme une copie retardée.', requirement: 'Franchir 10 passages d’échos', preview: ['#eaf6ff', '#9ad7ff', '#b99cff'], unlocked: (c) => c.echoLocksPassed >= 10 },
+  { id: 'course_echo', category: 'trail', name: 'Traînée de Course', description: 'Deux rubans d’onde filent derrière Lumen pour marquer chaque seconde de la Course aux échos.', requirement: 'Terminer une Course aux échos', preview: ['#9ad7ff', '#ffd27a', '#e8f4ff'], unlocked: (c) => c.echoCourseRuns >= 1 },
+  { id: 'ondes', category: 'particles', name: 'Ondes de Verre', description: 'De petites ondes de verre bleu se propagent autour de Lumen à chaque saut.', requirement: 'Terminer Les Échos', preview: ['#9ad7ff', '#b99cff'], unlocked: (c) => Boolean(c.worldCompleted[12]) },
+  { id: 'reflets', category: 'particles', name: 'Reflets Retardés', description: 'Des éclats de miroir rejouent chaque saut une fraction de seconde après Lumen.', requirement: 'Vaincre Le Miroir', preview: ['#e8f4ff', '#9ad7ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss9']?.defeated) },
+  { id: 'echos', category: 'palette', name: 'Échos', description: 'Le verre bleu des copies, le violet des reflets et le noir profond du sanctuaire.', requirement: 'Terminer Les Échos', preview: ['#9ad7ff', '#b99cff', '#070b1c'], unlocked: (c) => Boolean(c.worldCompleted[12]) },
+  { id: 'grand_miroir', category: 'victory', name: 'Grand Miroir', description: 'Un miroir de lumière bleue et violette se brise en mille reflets : la neuvième lumière est libre.', requirement: 'Vaincre Le Miroir', preview: ['#9ad7ff', '#b99cff', '#e8f4ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss9']?.defeated) },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

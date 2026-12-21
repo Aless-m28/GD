@@ -47,13 +47,13 @@ describe('v2.4 — Monde X : Les Fondations', () => {
     const worldX = CAMPAIGN_LEVELS.filter((l) => l.world === 9);
     expect(worldX.map((l) => l.id)).toEqual(['l38', 'l39', 'l40', 'l41']);
     expect(worldX.map((l) => l.index)).toEqual([37, 38, 39, 40]);
-    expect(CAMPAIGN_LEVELS).toHaveLength(49);
-    expect(WORLDS).toHaveLength(12);
+    expect(CAMPAIGN_LEVELS).toHaveLength(53);
+    expect(WORLDS).toHaveLength(13);
     expect(WORLDS[9].roman).toBe('X');
     expect(WORLDS[9].name).toBe('Les Fondations');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(58);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(49);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(63);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(53);
     expect(worldX.map((l) => l.trackId)).toEqual(['fondations', 'voute', 'puits', 'racines']);
     for (const l of worldX) {
       expect(TRACKS[l.trackId]).toBeTruthy();
@@ -224,7 +224,7 @@ describe('v2.4 — Le Beffroi, sixième Gardien', () => {
   const boss6 = getBoss('boss6')!;
 
   it('déclare un 6e Gardien à 3 phases, avec cloches nouvelles, musique dédiée et récompense', () => {
-    expect(BOSSES).toHaveLength(8);
+    expect(BOSSES).toHaveLength(9);
     expect(boss6).toBeTruthy();
     expect(boss6.order).toBe(5);
     expect(boss6.level.world).toBe(9);
@@ -360,12 +360,12 @@ describe('v2.4 — Mode Relais', () => {
 
 describe('v2.4 — Musée, succès et cosmétiques', () => {
   it('met le Musée à jour : 10 mondes, 6 Gardiens, 48 musiques, 54 cosmétiques, 63 succès, 23 fragments', () => {
-    expect(COSMETICS).toHaveLength(70);
-    expect(ACHIEVEMENTS).toHaveLength(75);
-    expect(WORLD_CONCEPTS).toHaveLength(12);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(8);
-    expect(CONCEPT_BOOK).toHaveLength(20);
-    expect(MUSEUM_TRACKS).toHaveLength(58);
+    expect(COSMETICS).toHaveLength(78);
+    expect(ACHIEVEMENTS).toHaveLength(83);
+    expect(WORLD_CONCEPTS).toHaveLength(13);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(9);
+    expect(CONCEPT_BOOK).toHaveLength(22);
+    expect(MUSEUM_TRACKS).toHaveLength(63);
     expect(MUSEUM_TRACKS.filter((t) => /Fondations/.test(t.origin))).toHaveLength(4);
     expect(MUSEUM_TRACKS.find((t) => t.id === 'beffroi')?.origin).toContain('Beffroi');
     expect(GUARDIAN_CONCEPTS.find((g) => g.id === 'guardian-boss6')?.roman).toBe('VI');
@@ -404,9 +404,9 @@ describe('v2.4 — Musée, succès et cosmétiques', () => {
     for (const id of ['fondation', 'beffroi', 'gravite', 'relais', 'pierre', 'cloches', 'fondations', 'beffroi_victoire']) {
       expect(sync.newCosmetics, id).toContain(id);
     }
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(49);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(147);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(147);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(53);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(159);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(159);
   });
 
   it('le budget 3D affiché reste la référence de la passe de finition', () => {

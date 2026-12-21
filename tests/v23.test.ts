@@ -34,7 +34,7 @@ import { TRACKS } from '../src/audio/tracks';
 
 describe('v2.3 — Le Duo local', () => {
   it('crée deux Lumens sur n’importe lequel des 37 niveaux sans modifier un seul niveau', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(49);
+    expect(CAMPAIGN_LEVELS).toHaveLength(53);
     const before = CAMPAIGN_LEVELS.map((l) => `${l.id}:${l.solids.length}:${l.hazards.length}:${l.finishX}`).join('|');
     for (const l of CAMPAIGN_LEVELS) {
       const duo = createDuo(l, true);
@@ -232,12 +232,12 @@ describe('v2.3 — L’Épreuve : arène sans fin', () => {
 
 describe('v2.3 — Le Musée de VELUM', () => {
   it('expose les cosmétiques, les mondes, les Gardiens, les musiques et les succès à jour', () => {
-    expect(COSMETICS).toHaveLength(70);
-    expect(ACHIEVEMENTS).toHaveLength(75);
-    expect(WORLD_CONCEPTS).toHaveLength(12);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(8);
-    expect(CONCEPT_BOOK).toHaveLength(20);
-    expect(MUSEUM_TRACKS).toHaveLength(58);
+    expect(COSMETICS).toHaveLength(78);
+    expect(ACHIEVEMENTS).toHaveLength(83);
+    expect(WORLD_CONCEPTS).toHaveLength(13);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(9);
+    expect(CONCEPT_BOOK).toHaveLength(22);
+    expect(MUSEUM_TRACKS).toHaveLength(63);
     expect(MUSEUM_TRACKS.every((t) => TRACKS[t.id].title === t.title && t.origin.length > 3 && t.bpm > 0)).toBe(true);
     expect(MUSEUM_TRACKS.some((t) => /Horloge Inverse/.test(t.origin))).toBe(true);
     expect(MUSEUM_TRACKS.some((t) => /Gardien/.test(t.origin))).toBe(true);
@@ -376,8 +376,8 @@ describe('v2.3 — La Chronique de Lumen : 12 fragments, épilogue final, FR/EN'
   });
 
   it('ajoute 6 succès et 2 cosmétiques, portant les totaux à jour', () => {
-    expect(ACHIEVEMENTS).toHaveLength(75);
-    expect(COSMETICS).toHaveLength(70);
+    expect(ACHIEVEMENTS).toHaveLength(83);
+    expect(COSMETICS).toHaveLength(78);
     for (const id of ['duo_ecran', 'duo_sauveur', 'epreuve_palier', 'epreuve_score', 'musee_visiteur', 'cinq_aiguilles']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }
@@ -414,6 +414,6 @@ describe('v2.3 — Budget 3D et performance', () => {
     expect(epreuveObstacleCount(level)).toBeLessThan(180);
     // Le Musée expose des données légères, sans image externe.
     expect(CONCEPT_BOOK.every((c) => !/http|\.png|\.jpg/.test(c.art))).toBe(true);
-    expect(MUSEUM_TRACKS.length).toBe(58);
+    expect(MUSEUM_TRACKS.length).toBe(63);
   });
 });
