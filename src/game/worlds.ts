@@ -58,7 +58,12 @@ export interface WorldTheme {
     | 'maree_ressac'
     | 'maree_ecume'
     | 'maree_lame'
-    | 'maree_reflux';
+    | 'maree_reflux'
+    | 'cristaux'
+    | 'cristal_refraction'
+    | 'cristal_spectre'
+    | 'cristal_eclat'
+    | 'cristal_couronne';
   /** v2.4: lighting multiplier (sun + hemisphere intensity), per level look. */
   light?: number;
 }
@@ -432,6 +437,33 @@ export const WORLDS: WorldTheme[] = [
     art: 'marees',
     light: 1.0,
   },
+  {
+    id: 14,
+    roman: 'XV',
+    name: 'Les Cristaux',
+    short: 'Les Cristaux',
+    tagline: 'Chaque cristal se brise en rythme : traverse quand la lumière tient.',
+    blurb:
+      "Au sommet des Marées brille un palais de cristal taillé en prismes géants. Ses plateformes de cristal s'éveillent sur le tempo, se brisent en éclats quand la mesure tourne, puis reviennent à la mesure suivante : Lumen doit traverser pendant que la lumière tient. Au centre du prisme veille Le Prisme, onzième Gardien, dont les faisceaux découpent le sol.",
+    music: 'Prismes frottés, éclats de verre, basses de quartz, chœurs de lumière',
+    sky: ['#0b0a24', '#231a52', '#5a3a96', '#ffe2b8'],
+    ink: '#070618',
+    far: '#1a1550',
+    mid: '#3a2c7a',
+    near: '#0e0c2a',
+    stone: '#e8ecff',
+    stoneLight: '#f8faff',
+    stoneEdge: '#8fa8ff',
+    accent: '#ffb86b',
+    accent2: '#8fd8ff',
+    glow: '#fff0d8',
+    danger: '#ff5e8a',
+    collect: '#ffe9a0',
+    player: '#f6f8ff',
+    playerGlow: '#ffb86b',
+    art: 'cristaux',
+    light: 1.04,
+  },
 ];
 
 /** v2.4: each level of World X has its own palette, light and architectural forms. */
@@ -629,6 +661,45 @@ export const LEVEL_LOOKS: Record<string, Partial<WorldTheme>> = {
     stone: '#dcf8f4',
     stoneEdge: '#62d0d8',
     light: 1.1,
+  },
+  // v2.9 World XV: each crystal level has its own palette, light and crystal tint.
+  l58: {
+    art: 'cristal_refraction',
+    accent: '#ffb86b',
+    accent2: '#8fd8ff',
+    glow: '#fff0d8',
+    sky: ['#0b0a24', '#231a52', '#5a3a96', '#ffe2b8'],
+    light: 1.04,
+  },
+  l59: {
+    art: 'cristal_spectre',
+    accent: '#c9a8ff',
+    accent2: '#8fe8e0',
+    glow: '#f3e8ff',
+    sky: ['#140a2c', '#34205e', '#6a48a8', '#e6d0ff'],
+    stone: '#eee6ff',
+    stoneEdge: '#b090ff',
+    light: 0.94,
+  },
+  l60: {
+    art: 'cristal_eclat',
+    accent: '#8fe8ff',
+    accent2: '#ffd27a',
+    glow: '#e8fbff',
+    sky: ['#041426', '#0c3456', '#206a9c', '#d0f4ff'],
+    stone: '#e0f4ff',
+    stoneEdge: '#68b8e8',
+    light: 0.9,
+  },
+  l61: {
+    art: 'cristal_couronne',
+    accent: '#ffd27a',
+    accent2: '#ff9ad5',
+    glow: '#fff4dc',
+    sky: ['#1a0a20', '#3e1844', '#84407e', '#ffd8c4'],
+    stone: '#f8e8e4',
+    stoneEdge: '#e8a87a',
+    light: 1.12,
   },
 };
 

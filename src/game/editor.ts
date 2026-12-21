@@ -56,7 +56,15 @@ export const EDITOR_TOOLS: EditorToolDef[] = [
   { t: 'erase', label: 'Gomme', icon: 'trash', hint: 'Efface un élément de la case.' },
 ];
 
-export const EDITOR_TRACKS = ['eveil', 'opaline', 'marees', 'ressac', 'abysses', 'baleine', 'aiguille', 'contretemps', 'heures', 'inverse', 'jardins', 'cime', 'rideau', 'scene', 'verite'];
+/** v2.9 Atelier libre: the same palette plus crystal platforms and rhythm markers. */
+export const LIBRE_TOOLS: EditorToolDef[] = [
+  ...EDITOR_TOOLS.filter((t) => t.t !== 'erase'),
+  { t: 'C', label: 'Cristal', icon: 'diamond', hint: 'Plateforme de cristal : elle s’éveille sur le tempo, se brise et revient au cycle suivant.' },
+  { t: 'M', label: 'Marqueur de rythme', icon: 'wave', hint: 'Poste lumineux posé sur le temps : repère visuel du rythme.' },
+  { t: 'erase', label: 'Gomme', icon: 'trash', hint: 'Efface un élément de la case.' },
+];
+
+export const EDITOR_TRACKS = ['eveil', 'opaline', 'marees', 'ressac', 'abysses', 'baleine', 'aiguille', 'contretemps', 'heures', 'inverse', 'jardins', 'cime', 'rideau', 'scene', 'verite', 'refraction', 'spectre', 'eclat_blanc', 'couronne_cristal', 'le_prisme'];
 /** Height (px) between two grid rows. */
 export const EDITOR_ROW_PX = 52;
 /** First grid column sits at this beat. */
@@ -83,6 +91,31 @@ export function newEditorLevel(): EditorLevel {
   };
 }
 
+/** v2.9 Atelier libre: a fresh level with a crystal, a rhythm marker, a trap and a portal. */
+export function newLibreLevel(): EditorLevel {
+  return {
+    id: newEditorId(),
+    name: 'Mon niveau libre',
+    bpm: 140,
+    trackId: 'refraction',
+    world: 14,
+    cols: 24,
+    rows: 6,
+    elements: [
+      { t: '*', c: 6, r: 0 },
+      { t: 'M', c: 8, r: 0 },
+      { t: 'P', c: 11, r: 0 },
+      { t: 'C', c: 15, r: 0 },
+      { t: '*', c: 16, r: 1 },
+      { t: 'M', c: 18, r: 0 },
+      { t: 'O', c: 21, r: 0 },
+    ],
+    bestTime: null,
+    stars: 0,
+    completed: false,
+  };
+}
+
 // ────────────────────────────────────────────────────────────── Share code
 
 function b64encode(s: string): string {
@@ -98,6 +131,9 @@ export const EDITOR_CODE_PREFIX = 'VLM3-';
 /** v2.5: compressed level code. Also accepts legacy VLM2- codes when decoding. */
 export const EDITOR_CODE_PREFIX_V3 = 'VLM3-';
 export const EDITOR_CODE_PREFIX_V2 = 'VLM2-';
+/** v2.9 Atelier libre: compressed code with crystals and rhythm markers. */
+export const LIBRE_CODE_PREFIX = 'VLM9-';
+export const LIBRE_CODE_PREFIX_V9 = 'VLM9-';
 
 function bytesToB64(bytes: number[]): string {
   let bin = '';
@@ -222,7 +258,7 @@ function payloadFromLevel(lv: EditorLevel): Record<string, unknown> {
 
 function levelFromPayload(raw: SharePayload): EditorLevel | null {
   if (!raw || typeof raw !== 'object') return null;
-  if (raw.v !== 2 && raw.v !== 3) return null;
+  if (raw.v !== 2 && raw.v !== 3 && raw.v !== 4) return null;
   return sanitizeEditorLevel({
     id: newEditorId(),
     name: raw.n,
@@ -240,6 +276,28 @@ export function encodeEditorCode(lv: EditorLevel): string {
   return EDITOR_CODE_PREFIX_V3 + lzEncode(JSON.stringify(payloadFromLevel(lv)));
 }
 
+/** v2.9 Atelier libre code: VLM9-<base64url of LZSS-compressed compact JSON (v4)>. */
+export function encodeLibreCode(lv: EditorLevel): string {
+  const payload = payloadFromLevel(lv);
+  payload.v = 4;
+  return LIBRE_CODE_PREFIX_V9 + lzEncode(JSON.stringify(payload));
+}
+
+/** Parse an Atelier libre code (VLM9-), also tolerant of legacy VLM3-/VLM2- codes. */
+export function decodeLibreCode(code: string): EditorLevel | null {
+  const text = code.trim().replace(/\s+/g, '');
+  try {
+    if (text.startsWith(LIBRE_CODE_PREFIX_V9)) {
+      const json = lzDecode(text.slice(LIBRE_CODE_PREFIX_V9.length));
+      if (json === null) return null;
+      return levelFromPayload(JSON.parse(json) as SharePayload);
+    }
+    return decodeEditorCode(text);
+  } catch {
+    return null;
+  }
+}
+
 /** Challenge code: a full level plus the creator's name and score, still offline. */
 export function encodeDefiCode(lv: EditorLevel, author = 'Ami', score = 1500): string {
   const payload = payloadFromLevel(lv);
@@ -253,8 +311,9 @@ export function encodeDefiCode(lv: EditorLevel, author = 'Ami', score = 1500): s
 export function decodeEditorCode(code: string): EditorLevel | null {
   const text = code.trim().replace(/\s+/g, '');
   try {
-    if (text.startsWith(EDITOR_CODE_PREFIX_V3)) {
-      const json = lzDecode(text.slice(EDITOR_CODE_PREFIX_V3.length));
+    if (text.startsWith(EDITOR_CODE_PREFIX_V3) || text.startsWith(LIBRE_CODE_PREFIX_V9)) {
+      const prefix = text.startsWith(LIBRE_CODE_PREFIX_V9) ? LIBRE_CODE_PREFIX_V9 : EDITOR_CODE_PREFIX_V3;
+      const json = lzDecode(text.slice(prefix.length));
       if (json === null) return null;
       return levelFromPayload(JSON.parse(json) as SharePayload);
     }
@@ -279,8 +338,9 @@ export function decodeDefiCode(code: string): DefiCode | null {
   const text = code.trim().replace(/\s+/g, '');
   let raw: SharePayload | null = null;
   try {
-    if (text.startsWith(EDITOR_CODE_PREFIX_V3)) {
-      const json = lzDecode(text.slice(EDITOR_CODE_PREFIX_V3.length));
+    if (text.startsWith(EDITOR_CODE_PREFIX_V3) || text.startsWith(LIBRE_CODE_PREFIX_V9)) {
+      const prefix = text.startsWith(LIBRE_CODE_PREFIX_V9) ? LIBRE_CODE_PREFIX_V9 : EDITOR_CODE_PREFIX_V3;
+      const json = lzDecode(text.slice(prefix.length));
       if (json === null) return null;
       raw = JSON.parse(json) as SharePayload;
     } else if (text.startsWith(EDITOR_CODE_PREFIX_V2)) {
@@ -307,6 +367,7 @@ export function editorMechanics(lv: EditorLevel): Mechanic[] {
     if (e.t === 'I') set.add('rewrite');
     if (e.t === 'E') set.add('echo');
     if (e.t === 'L') set.add('lanes');
+    if (e.t === 'C') set.add('crystal');
   }
   return [...set];
 }
@@ -393,6 +454,12 @@ export function editorToLevel(lv: EditorLevel): Level {
           b.hint(beat - 0.5, 'Ton écho ouvre le rideau : passe le diapason et laisse-le sonner derrière toi.', 'Écho');
           echoCount++;
         }
+        break;
+      case 'C':
+        b.crystalSlab(beat, 1.8, height, { cue: height > 0, shards: 0 });
+        break;
+      case 'M':
+        b.marker(beat, height);
         break;
       case 'O':
         if (portalBeat === null || beat < portalBeat) portalBeat = beat;

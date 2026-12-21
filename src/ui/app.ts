@@ -64,6 +64,8 @@ import {
   commitDuo,
   commitEcho,
   commitEditorPlay,
+  commitLibreImport,
+  commitLibreShare,
   commitEndless,
   commitEpreuve,
   commitMarathon,
@@ -95,6 +97,7 @@ import {
   createRun,
   drainEvents,
   hasModifier,
+  isCrystalActive,
   isRunOver,
   setPracticeCheckpoint,
   stepRun,
@@ -117,7 +120,7 @@ import {
 import { WORLDS, themeForLevel, themeForWorld } from '../game/worlds';
 import { icon } from './icons';
 
-type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'museum' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
+type Screen = 'home' | 'campaign' | 'levels' | 'modes' | 'practice' | 'story' | 'atelier' | 'libre' | 'museum' | 'customize' | 'achievements' | 'stats' | 'settings' | 'game' | 'result';
 type ModesTab = 'daily' | 'endless' | 'timeattack' | 'chrono' | 'mirror' | 'boss' | 'challenge' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint' | 'course';
 
 interface RetrySpec {
@@ -131,7 +134,7 @@ interface RetrySpec {
 
 interface NextSpec {
   label: string;
-  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge' | 'mirror' | 'boss' | 'atelier' | 'marathon' | 'duo' | 'epreuve' | 'museum';
+  act: 'level' | 'campaign' | 'practice' | 'modes' | 'challenge' | 'mirror' | 'boss' | 'atelier' | 'libre' | 'marathon' | 'duo' | 'epreuve' | 'museum';
   id?: string;
   tab?: ModesTab;
 }
@@ -253,11 +256,11 @@ interface HudRefs {
   pauseOverlay: HTMLElement;
 }
 
-const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf', 'wave', 'hourglass', 'grid', 'leaf', 'bolt'];
-const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5, abysses: 7, temps: 8, fondations: 9, serres: 10, aiguilles: 11 };
+const WORLD_ICONS = ['sun', 'flower', 'book', 'clock', 'crown', 'mask', 'leaf', 'wave', 'hourglass', 'grid', 'leaf', 'bolt', 'wave', 'wave', 'diamond'];
+const WORLD_PALETTE_THEME: Record<string, number> = { aube: 0, maree: 1, glyphe: 2, verre: 3, eclipse: 4, theatre: 5, miroir: 5, abysses: 7, temps: 8, fondations: 9, serres: 10, aiguilles: 11, echos: 12, marees: 13, quartz: 14 };
 const EDITOR_CELL = 30;
 const EDITOR_PAD = 14;
-const EDITOR_COLORS: Record<string, string> = { T: '#ffcf7a', P: '#ff7e8f', R: '#7ee08a', B: '#7ad7ff', F: '#8fd7ff', O: '#ffd36a', L: '#b99cff', V: '#ffb347', W: '#9ad7ff', I: '#c8b8ff', E: '#8ff0e0', X: '#3a3558', '*': '#ffe9a0' };
+const EDITOR_COLORS: Record<string, string> = { T: '#ffcf7a', P: '#ff7e8f', R: '#7ee08a', B: '#7ad7ff', F: '#8fd7ff', O: '#ffd36a', L: '#b99cff', V: '#ffb347', W: '#9ad7ff', I: '#c8b8ff', E: '#8ff0e0', X: '#3a3558', '*': '#ffe9a0', C: '#8fd8ff', M: '#ffb86b' };
 
 const MODIFIER_HELP: Record<string, string> = {
   none: 'Aucune contrainte : le rêve tel quel.',
@@ -428,6 +431,7 @@ class VelumApp {
   private levelFilter: 'all' | Difficulty = 'all';
   private practiceId = 'l01';
   private editorLevel: EditorLevel | null = null;
+  private libreLevel: EditorLevel | null = null;
   private editorTool: ElemType | 'erase' = 'T';
   private editorPainting = false;
   private cosmeticCat: CosmeticCategory = 'skin';
@@ -442,6 +446,8 @@ class VelumApp {
   private editorMod: typeof import('../game/editor') | null = null;
   private menusMod: typeof import('./menus') | null = null;
   private chronicleMod: typeof import('../game/chronicle') | null = null;
+  private collectionMod: typeof import('../game/collectionText') | null = null;
+  private storyTextMod: typeof import('../game/storyText') | null = null;
   private museumTab: 'cosmetics' | 'concepts' | 'tracks' | 'achievements' | 'fragments' = 'cosmetics';
   private museumTrack: string | null = null;
   private lastTs = 0;
@@ -494,6 +500,9 @@ class VelumApp {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         window.setTimeout(() => void this.loadRenderer(), 300);
+        // Display texts (achievement/cosmetic descriptions, story paragraphs)
+        // live in lazy chunks; warm them once the home screen is painted.
+        window.setTimeout(() => void this.ensureCollectionText().catch(() => undefined), 900);
       });
     });
   }
@@ -514,6 +523,22 @@ class VelumApp {
 
   private async ensureMuseum(): Promise<void> {
     if (!this.museumMod) this.museumMod = await import('../game/museum');
+  }
+
+  private async ensureCollectionText(): Promise<void> {
+    if (!this.collectionMod) {
+      const mod = await import('../game/collectionText');
+      mod.applyCollectionText();
+      this.collectionMod = mod;
+    }
+  }
+
+  private async ensureStoryText(): Promise<void> {
+    if (!this.storyTextMod) {
+      const mod = await import('../game/storyText');
+      mod.applyStoryText();
+      this.storyTextMod = mod;
+    }
   }
 
   private async ensureEditor(): Promise<typeof import('../game/editor')> {
@@ -550,27 +575,29 @@ class VelumApp {
       void this.handleAction(el.dataset.action ?? '', el.dataset);
     });
     const paintAt = (ev: PointerEvent): void => {
-      const cvs = document.getElementById('editor-canvas') as HTMLCanvasElement | null;
-      if (!cvs || !this.editorLevel) return;
+      const libre = this.screen === 'libre';
+      const cvs = document.getElementById(libre ? 'libre-canvas' : 'editor-canvas') as HTMLCanvasElement | null;
+      const lv = libre ? this.libreLevel : this.editorLevel;
+      if (!cvs || !lv) return;
       const rect = cvs.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const x = ((ev.clientX - rect.left) / rect.width) * cvs.width;
       const y = ((ev.clientY - rect.top) / rect.height) * cvs.height;
       const c = Math.floor((x - EDITOR_PAD) / EDITOR_CELL);
       const fromTop = Math.floor((y - EDITOR_PAD) / EDITOR_CELL);
-      const r = this.editorLevel.rows - 1 - fromTop;
-      if (c < 0 || c >= this.editorLevel.cols || r < 0 || r >= this.editorLevel.rows) return;
-      this.paintEditorCell(c, r);
+      const r = lv.rows - 1 - fromTop;
+      if (c < 0 || c >= lv.cols || r < 0 || r >= lv.rows) return;
+      this.paintEditorCell(c, r, libre);
     };
     this.ui.addEventListener('pointerdown', (e) => {
       const t = e.target as Element | null;
-      if (!t || !t.closest('#editor-canvas')) return;
+      if (!t || (!t.closest('#editor-canvas') && !t.closest('#libre-canvas'))) return;
       e.preventDefault();
       this.editorPainting = true;
       paintAt(e as PointerEvent);
     });
     this.ui.addEventListener('pointermove', (e) => {
-      if (!this.editorPainting || this.screen !== 'atelier') return;
+      if (!this.editorPainting || (this.screen !== 'atelier' && this.screen !== 'libre')) return;
       paintAt(e as PointerEvent);
     });
     window.addEventListener('pointerup', () => {
@@ -613,6 +640,26 @@ class VelumApp {
       if (el.dataset.editor === 'world' && this.editorLevel) {
         this.editorLevel.world = Math.max(0, Math.min(WORLDS.length - 1, Number(el.value)));
         this.persistEditor();
+        this.renderUI();
+      }
+      const lv = this.libreLevel;
+      if (lv && el.dataset.libre === 'name') {
+        lv.name = (el.value || 'Niveau sans nom').slice(0, 40);
+        this.persistLibre();
+      }
+      if (lv && el.dataset.libre === 'bpm') {
+        const v = Math.round(Number(el.value));
+        if (Number.isFinite(v)) lv.bpm = Math.max(80, Math.min(190, v));
+        this.persistLibre();
+        this.renderUI();
+      }
+      if (lv && el.dataset.libre === 'track') {
+        lv.trackId = el.value;
+        this.persistLibre();
+      }
+      if (lv && el.dataset.libre === 'world') {
+        lv.world = Math.max(0, Math.min(WORLDS.length - 1, Number(el.value)));
+        this.persistLibre();
         this.renderUI();
       }
     });
@@ -664,6 +711,8 @@ class VelumApp {
         return 1;
       case 'atelier':
         return this.editorLevel?.world ?? 8;
+      case 'libre':
+        return this.libreLevel?.world ?? 14;
       case 'result':
         return this.result?.worldId ?? 0;
       default:
@@ -709,8 +758,12 @@ class VelumApp {
     this.modalOpen = false;
     await this.ensureAudio();
     const id = data.id ?? '';
-    const needsEditor = action.startsWith('editor-') || action === 'defi-start';
+    const needsEditor = action.startsWith('editor-') || action.startsWith('libre-') || action === 'defi-start';
     const ed = needsEditor ? await this.ensureEditor() : null;
+    if (action.startsWith('libre-') && ed) {
+      await this.handleLibreAction(action.slice(6), data, ed);
+      return;
+    }
     switch (action) {
       case 'nav':
         this.audio.playSfx('ui');
@@ -1105,6 +1158,10 @@ class VelumApp {
   /** Open one Récit or Chronique fragment in the reader; opening counts as reading it. */
   private openStoryModal(id: string): void {
     const legacy = STORY_MAP[id];
+    if (legacy && !this.storyTextMod) {
+      void this.ensureStoryText().then(() => this.openStoryModal(id)).catch(() => undefined);
+      return;
+    }
     const chron = this.chronicleMod?.CHRONICLE_MAP[id];
     if (!legacy && !chron && !this.chronicleMod && isChronicleFragmentId(id)) {
       void this.ensureChronicle().then(() => this.openStoryModal(id)).catch(() => undefined);
@@ -1247,9 +1304,14 @@ class VelumApp {
         }).catch(() => undefined);
       }
     }
-    if (screen === 'atelier' && !this.editorMod) {
+    if ((screen === 'customize' || screen === 'achievements' || screen === 'museum') && !this.collectionMod) {
+      void this.ensureCollectionText().then(() => {
+        if (this.screen === screen) this.renderUI();
+      }).catch(() => undefined);
+    }
+    if ((screen === 'atelier' || screen === 'libre') && !this.editorMod) {
       void this.ensureEditor().then(() => {
-        if (this.screen === 'atelier') this.renderUI();
+        if (this.screen === screen) this.renderUI();
       }).catch(() => undefined);
     }
     if (screen !== 'museum' && this.museumTrack) this.museumTrack = null;
@@ -1354,8 +1416,9 @@ class VelumApp {
       retry = { mode };
     } else if (mode === 'editor') {
       const ed = await this.ensureEditor();
-      if (!this.editorLevel) this.editorLevel = ed.newEditorLevel();
-      const lv = this.editorLevel;
+      const lv = (spec.levelId && this.save.libreLevels.find((l) => l.id === spec.levelId))
+        || (spec.levelId && this.editorLevel?.id === spec.levelId ? this.editorLevel : null)
+        || this.editorLevel || ed.newEditorLevel();
       editorLevelId = lv.id;
       level = ed.editorToLevel(lv);
       retry = { mode: 'editor', levelId: lv.id };
@@ -1438,8 +1501,8 @@ class VelumApp {
       challenge: 'Défi du Veilleur',
       daily: 'Rituel du jour',
       mirror: `Mode Miroir · Monde ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
-      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : bossDef?.id === 'boss5' ? "Gardien de l'Horloge Inverse · L'Horloge Inverse" : bossDef?.id === 'boss6' ? 'Gardien des Fondations · Les Fondations' : bossDef?.id === 'boss7' ? 'Gardienne des Serres · Les Serres de Verre' : bossDef?.id === 'boss8' ? 'Gardien des Aiguilles · Les Aiguilles' : bossDef?.id === 'boss9' ? 'Gardien des Échos · Les Échos' : bossDef?.id === 'boss10' ? 'Gardien des Marées · Les Marées' : 'Gardien des Heures · Théâtre des Heures',
-      editor: `Atelier · ${WORLDS[level.world]?.name ?? ''}`,
+      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : bossDef?.id === 'boss5' ? "Gardien de l'Horloge Inverse · L'Horloge Inverse" : bossDef?.id === 'boss6' ? 'Gardien des Fondations · Les Fondations' : bossDef?.id === 'boss7' ? 'Gardienne des Serres · Les Serres de Verre' : bossDef?.id === 'boss8' ? 'Gardien des Aiguilles · Les Aiguilles' : bossDef?.id === 'boss9' ? 'Gardien des Échos · Les Échos' : bossDef?.id === 'boss10' ? 'Gardien des Marées · Les Marées' : bossDef?.id === 'boss11' ? 'Gardien des Cristaux · Les Cristaux' : 'Gardien des Heures · Théâtre des Heures',
+      editor: editorLevelId && this.save.libreLevels.some((l) => l.id === editorLevelId) ? `Atelier libre · ${WORLDS[level.world]?.name ?? ''}` : `Atelier · ${WORLDS[level.world]?.name ?? ''}`,
       marathon: `Marathon · Niveau 1/${MARATHON_COUNT} · ${WORLDS[level.world].roman}`,
       relais: `Relais · Niveau 1/${RELAIS_COUNT} · ${WORLDS[level.world].roman}`,
       duo: duo && duo.split ? 'Duo local · Écran partagé' : 'Duo local · Même écran',
@@ -1535,7 +1598,7 @@ class VelumApp {
     else if (s.mode === 'daily' && s.dailyKey) commitDaily(this.save, s.dailyKey, s.state, res);
     else if (s.mode === 'endless') commitEndless(this.save, s.state, res);
     else if (s.mode === 'editor') {
-      if (s.editorLevelId && this.save.editorLevels.some((l) => l.id === s.editorLevelId)) {
+      if (s.editorLevelId && (this.save.editorLevels.some((l) => l.id === s.editorLevelId) || this.save.libreLevels.some((l) => l.id === s.editorLevelId))) {
         commitEditorPlay(this.save, s.editorLevelId, s.state, res);
       } else {
         this.save.stats.editorTries += 1;
@@ -1583,7 +1646,7 @@ class VelumApp {
     const s = this.session;
     if (!s) return;
     this.commitAbandoned(s);
-    const dest: Screen = s.mode === 'campaign' ? 'campaign' : s.mode === 'practice' ? 'practice' : s.mode === 'editor' ? 'atelier' : 'modes';
+    const dest: Screen = s.mode === 'campaign' ? 'campaign' : s.mode === 'practice' ? 'practice' : s.mode === 'editor' ? (s.editorLevelId && this.save.libreLevels.some((l) => l.id === s.editorLevelId) ? 'libre' : 'atelier') : 'modes';
     if (s.mode === 'timeattack') this.modesTab = 'timeattack';
     else if (s.mode === 'challenge') this.modesTab = 'challenge';
     else if (s.mode === 'daily') this.modesTab = 'daily';
@@ -1695,6 +1758,8 @@ class VelumApp {
       await this.startSpec({ mode: 'boss', bossId: next.id });
     } else if (next.act === 'atelier') {
       this.go('atelier');
+    } else if (next.act === 'libre') {
+      this.go('libre');
     } else if (next.act === 'marathon') {
       await this.startSpec({ mode: 'marathon' });
     } else if (next.act === 'duo') {
@@ -2139,7 +2204,9 @@ class VelumApp {
         ? { label: 'Gardien suivant', act: 'boss', id: nextBoss.id }
         : { label: 'Retour aux Gardiens', act: 'modes', tab: 'boss' };
     } else if (s.mode === 'editor') {
-      const saved = s.editorLevelId ? this.save.editorLevels.find((l) => l.id === s.editorLevelId) : undefined;
+      const savedLibre = s.editorLevelId ? this.save.libreLevels.find((l) => l.id === s.editorLevelId) : undefined;
+      const saved = (s.editorLevelId ? this.save.editorLevels.find((l) => l.id === s.editorLevelId) : undefined) ?? savedLibre;
+      const libreRun = Boolean(savedLibre);
       const outcome = saved && s.editorLevelId ? commitEditorPlay(this.save, s.editorLevelId, st, res) : null;
       if (outcome) {
         sync = outcome.sync;
@@ -2150,9 +2217,9 @@ class VelumApp {
       }
       stars = res.finished ? res.stars : 0;
       badgeMain = res.finished ? res.rank : '—';
-      badgeSub = 'Atelier';
+      badgeSub = libreRun ? 'Atelier libre' : 'Atelier';
       badgeColor = res.finished ? '#ffd36a' : '#ff8f7a';
-      title = res.finished ? "Seuil franchi dans l'Atelier" : 'Niveau interrompu';
+      title = res.finished ? (libreRun ? "Seuil franchi dans l'Atelier libre" : "Seuil franchi dans l'Atelier") : 'Niveau interrompu';
       cells = [
         { label: 'Temps', value: displayTime(res.time), hint: `Meilleur : ${displayTime(saved?.bestTime ?? null)}` },
         { label: 'Précision rythmique', value: `${res.accuracy} %` },
@@ -2161,8 +2228,8 @@ class VelumApp {
         { label: 'Étoiles', value: `${stars}/3` },
         { label: 'Combo max', value: `×${res.maxCombo}` },
       ];
-      note = `Niveau de l’Atelier « ${level.name} » · ${level.bpm} BPM · ${trackFor(level.trackId).title}. Le niveau est enregistré dans le navigateur avec ses étoiles et son meilleur temps.`;
-      next = { label: "Retour à l'Atelier", act: 'atelier' };
+      note = `Niveau de l’${libreRun ? 'Atelier libre' : 'Atelier'} « ${level.name} » · ${level.bpm} BPM · ${trackFor(level.trackId).title}. Le niveau est enregistré dans le navigateur avec ses étoiles et son meilleur temps.`;
+      next = libreRun ? { label: "Retour à l'Atelier libre", act: 'libre' } : { label: "Retour à l'Atelier", act: 'atelier' };
     } else if (s.mode === 'marathon' && s.marathon) {
       const totalTime = s.marathon.totalTime + res.time;
       const total = { ...res, time: totalTime, deaths: res.finished ? 0 : 1 };
@@ -2357,7 +2424,7 @@ class VelumApp {
     }
 
     if (s.mode !== 'practice') {
-      if (s.mode === 'editor' && s.editorLevelId) this.persistEditor();
+      if (s.mode === 'editor' && s.editorLevelId) this.persistEditor(Boolean(this.save.libreLevels.some((l) => l.id === s.editorLevelId)));
       this.saveManager.save(this.save);
       this.look = lookFromSelected(this.save.selected);
     }
@@ -2512,6 +2579,9 @@ class VelumApp {
         case 'atelier':
           inner = this.viewAtelier();
           break;
+        case 'libre':
+          inner = this.viewLibre();
+          break;
         case 'story':
           inner = this.viewStory();
           break;
@@ -2538,6 +2608,7 @@ class VelumApp {
       }
       this.ui.innerHTML = this.shell(inner);
       if (this.screen === 'atelier') this.drawEditorCanvas();
+      else if (this.screen === 'libre') this.drawEditorCanvas('libre-canvas', this.libreLevel);
     }
     if (changed) this.pulseCurtain();
   }
@@ -2550,6 +2621,7 @@ class VelumApp {
       ['modes', 'Modes', 'gamepad'],
       ['practice', 'Entraînement', 'target'],
       ['atelier', 'Atelier', 'quill'],
+      ['libre', 'Atelier libre', 'sparkles'],
       ['story', 'Récit', 'book'],
       ['museum', 'Musée', 'diamond'],
       ['customize', 'Personnalisation', 'palette'],
@@ -2577,7 +2649,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en quatorze mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en quinze mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -2591,11 +2663,12 @@ class VelumApp {
     const total = CAMPAIGN_LEVELS.length;
     const totalShards = total * 3;
     const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
-      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Quatorze mondes, cinquante-sept seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Quinze mondes, soixante et un seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
       { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
       { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens, Défis, Marathon, Relais, Écho, Défi d’un ami, Sprint des aiguilles et Course aux échos.', meta: `${ctx.dailyCompleted} rituels · ${this.save.marathon.runs.length} marathons` },
       { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
       { scr: 'atelier', icon: 'quill', title: 'Atelier', desc: 'Crée tes propres niveaux à la souris ou au doigt, teste-les et partage-les par code.', meta: `20 exemples · ${this.save.editorLevels.length} créés` },
+      { scr: 'libre', icon: 'sparkles', title: 'Atelier libre', desc: 'Blocs, pièges, cristaux et marqueurs de rythme : teste, enregistre et partage par code VLM9-.', meta: `VLM9- · ${this.save.libreLevels.length} créé${this.save.libreLevels.length > 1 ? 's' : ''}` },
       { scr: 'story', icon: 'book', title: 'Récit', desc: 'Dix fragments entre les mondes, avec Plume et le Régisseur des Heures.', meta: `${ctx.storyRead}/${STORY.length} lus` },
       { scr: 'customize', icon: 'palette', title: 'Personnalisation', desc: 'Apparences, traînées, particules, palettes et animations de victoire.', meta: `${this.save.cosmeticsUnlocked.length}/${COSMETICS.length} cosmétiques` },
       { scr: 'achievements', icon: 'trophy', title: 'Succès', desc: `${ACHIEVEMENTS.length} défis de rêve à accomplir en jouant.`, meta: `${Object.keys(this.save.achievements).length}/${ACHIEVEMENTS.length} succès` },
@@ -2616,9 +2689,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme 3D · 14 mondes · 57 seuils · 10 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · ${WORLDS.length} mondes · ${CAMPAIGN_LEVELS.length} seuils · ${BOSSES.length} Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez quatorze mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière, et enfin dans Les Aiguilles, où les aiguilles tournantes ouvrent et ferment le passage sur le temps face au Carillonneur, et enfin dans Les Marées, où la marée monte et descend sur le temps face à La Vague. Et créez vos propres seuils dans l'Atelier, puis partagez-les par code VLM3- ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez quatorze mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière, dans Les Aiguilles, où les aiguilles tournantes ouvrent et ferment le passage sur le temps face au Carillonneur, dans Les Marées, où la marée monte et descend sur le temps face à La Vague, et enfin dans Les Cristaux, où les plateformes de cristal se brisent et reviennent sur le tempo face au Prisme. Et créez vos propres seuils dans l'Atelier, ou dans l'Atelier libre avec cristaux, marqueurs de rythme et code VLM9-, puis partagez-les ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -2646,10 +2719,10 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>68</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>73</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div class="sig-row"><b>10</b><span>Gardiens musicaux, du Théâtre aux Marées</span></div>
-            <div class="sig-row"><b>14</b><span>modes de défi, plus l'Atelier et la campagne</span></div>
+            <div class="sig-row"><b>${BOSSES.length}</b><span>Gardiens musicaux, du Théâtre aux Cristaux</span></div>
+            <div class="sig-row"><b>14</b><span>modes de défi, l'Atelier, l'Atelier libre et la campagne</span></div>
             <p class="sig-note">Aucun achat, aucune monnaie : tout se gagne en jouant.</p>
           </div>
         </aside>
@@ -2676,8 +2749,8 @@ class VelumApp {
       <div class="bc-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Derrière le rideau</span>
-          <h2>Les dix Gardiens</h2>
-          <p>Dix niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre, au Carillonneur, dont les cloches de bronze règlent chaque heure au sommet des Aiguilles, et au Miroir, qui renvoie vos propres sauts au fond des Échos. Une chute relance au début de la phase en cours.</p>
+          <h2>Les onze Gardiens</h2>
+          <p>Onze niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre, au Carillonneur, dont les cloches de bronze règlent chaque heure au sommet des Aiguilles, au Miroir, qui renvoie vos propres sauts au fond des Échos, à La Vague, qui soulève la mer sur le tempo, et enfin au Prisme, qui découpe le sol en faisceaux de lumière dorée et bleue. Une chute relance au début de la phase en cours.</p>
         </div>
         <button class="btn ghost" data-action="modes-tab-go" data-tab="boss">${icon('mask', 15)} Ouvrir l'onglet Gardiens</button>
       </div>
@@ -2737,7 +2810,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des quatorze mondes</h1>
+          <h1>Le chemin des quinze mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -3528,6 +3601,11 @@ class VelumApp {
       }).catch(() => undefined);
       return `<section class="glass mode-panel loading-panel"><div class="mp-head"><div><span class="eyebrow">Récit · Chronique de Lumen</span><h2>Chargement…</h2><p class="soft-note">La Chronique arrive dans un instant.</p></div></div></section>`;
     }
+    if (!this.storyTextMod) {
+      void this.ensureStoryText().then(() => {
+        if (this.screen === 'story') this.renderUI();
+      }).catch(() => undefined);
+    }
     const CHRONICLE = this.chronicleMod.CHRONICLE;
     const chronicleAsFragment = this.chronicleMod.chronicleAsFragment;
     const ctx = makeContext(this.save);
@@ -3552,7 +3630,7 @@ class VelumApp {
           <span class="st-chapter">${esc(f.chapter)}</span>
           <h3>${esc(f.title)}</h3>
           <p class="st-speaker">${icon('feather', 13)} ${esc(f.speaker)}</p>
-          <p class="st-excerpt">${open ? esc(f.paragraphs[0].slice(0, 150)) + '…' : `${icon('lock', 13)} ${esc(f.hint)}`}</p>
+          <p class="st-excerpt">${open ? esc((f.paragraphs[0] ?? f.hint).slice(0, 150)) + '…' : `${icon('lock', 13)} ${esc(f.hint)}`}</p>
         </div>
         <span class="st-state">${isRead ? `<span class="done-badge">${icon('check', 13)} ${english ? 'Read' : 'Lu'}</span>` : open ? `<span class="open-badge">${english ? 'To read' : 'À lire'}</span>` : `<span class="lock-pill">${icon('lock', 13)} ${english ? 'Sealed' : 'Scellé'}</span>`}</span>`;
       return open
@@ -3904,17 +3982,17 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse quatorze mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, aux Serres de Verre, leurs parois de verre et La Jardinière, aux Aiguilles, leurs aiguilles tournantes et Le Carillonneur, puis aux Échos, leurs copies de Lumen et Le Miroir, et enfin aux Marées, leur marée vivante et La Vague ; la musique est composée en direct par un synthétiseur Web Audio à partir de 68 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne cinq niveaux tirés au sort à difficulté croissante avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse quinze mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, aux Serres de Verre, leurs parois de verre et La Jardinière, aux Aiguilles, leurs aiguilles tournantes et Le Carillonneur, puis aux Échos, leurs copies de Lumen et Le Miroir, aux Marées, leur marée vivante et La Vague, et enfin aux Cristaux, leurs plateformes de cristal et Le Prisme ; la musique est composée en direct par un synthétiseur Web Audio à partir de 73 partitions originales. L'Atelier permet de créer ses propres niveaux par code VLM3-, l'Atelier libre ajoute cristaux, marqueurs de rythme et code VLM9-, le Marathon enchaîne cinq niveaux tirés au sort à difficulté croissante avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
-            <div><b>68</b><span>pistes originales synthétisées</span></div>
+            <div><b>73</b><span>pistes originales synthétisées</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux miroirs historiques</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 2.8.0 « Les Marées ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.9.0 « Les Cristaux ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;
@@ -3922,18 +4000,23 @@ class VelumApp {
 
   // ─────────────────────────────────────────────────────────── Atelier & Marathon
 
-  private persistEditor(): void {
-    const lv = this.editorLevel;
+  private persistEditor(libre = this.screen === 'libre'): void {
+    const lv = libre ? this.libreLevel : this.editorLevel;
     if (!lv) return;
-    if (this.editorMod?.EXAMPLE_LEVELS.some((e) => e.id === lv.id)) return;
-    const idx = this.save.editorLevels.findIndex((l) => l.id === lv.id);
-    if (idx >= 0) this.save.editorLevels[idx] = lv;
-    else this.save.editorLevels.push(lv);
+    if (!libre && this.editorMod?.EXAMPLE_LEVELS.some((e) => e.id === lv.id)) return;
+    const list = libre ? this.save.libreLevels : this.save.editorLevels;
+    const idx = list.findIndex((l) => l.id === lv.id);
+    if (idx >= 0) list[idx] = lv;
+    else list.push(lv);
     this.saveManager.save(this.save);
   }
 
-  private paintEditorCell(c: number, r: number): void {
-    const lv = this.editorLevel;
+  private persistLibre(): void {
+    this.persistEditor(true);
+  }
+
+  private paintEditorCell(c: number, r: number, libre = false): void {
+    const lv = libre ? this.libreLevel : this.editorLevel;
     if (!lv) return;
     const tool = this.editorTool;
     if (tool === 'erase') {
@@ -3951,13 +4034,13 @@ class VelumApp {
       lv.elements = lv.elements.filter((e) => !(e.c === c && e.r === r));
       lv.elements.push({ t: tool, c, r });
     }
-    this.persistEditor();
-    this.drawEditorCanvas();
+    this.persistEditor(libre);
+    this.drawEditorCanvas(libre ? 'libre-canvas' : 'editor-canvas', lv);
   }
 
-  private drawEditorCanvas(): void {
-    const cvs = document.getElementById('editor-canvas') as HTMLCanvasElement | null;
-    const lv = this.editorLevel;
+  private drawEditorCanvas(canvasId = 'editor-canvas', lv: EditorLevel | null = this.editorLevel): void {
+    const cvs = document.getElementById(canvasId) as HTMLCanvasElement | null;
+    if (!cvs) return;
     if (!cvs || !lv) return;
     const ctx = cvs.getContext('2d');
     if (!ctx) return;
@@ -4071,11 +4154,32 @@ class VelumApp {
         }
         ctx.closePath();
         ctx.fill();
+      } else if (e.t === 'C') {
+        ctx.beginPath();
+        ctx.moveTo(x + CELL / 2, y + 4);
+        ctx.lineTo(x + CELL - 5, y + CELL / 2);
+        ctx.lineTo(x + CELL / 2, y + CELL - 4);
+        ctx.lineTo(x + 5, y + CELL / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + CELL / 2, y + 4);
+        ctx.lineTo(x + CELL / 2, y + CELL - 4);
+        ctx.moveTo(x + 5, y + CELL / 2);
+        ctx.lineTo(x + CELL - 5, y + CELL / 2);
+        ctx.stroke();
+      } else if (e.t === 'M') {
+        ctx.fillRect(x + CELL / 2 - 1.5, y + 7, 3, CELL - 15);
+        ctx.beginPath();
+        ctx.arc(x + CELL / 2, y + 8, 4.5, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.fillRect(x + 6, y + 6, CELL - 12, CELL - 12);
       }
       ctx.globalAlpha = 1;
-      if (e.t !== 'T' && e.t !== 'X' && e.t !== 'P' && e.t !== 'R' && e.t !== '*') {
+      if (e.t !== 'T' && e.t !== 'X' && e.t !== 'P' && e.t !== 'R' && e.t !== '*' && e.t !== 'C' && e.t !== 'M') {
         ctx.fillStyle = '#0b0a18';
         ctx.font = 'bold 11px Outfit, sans-serif';
         ctx.textAlign = 'center';
@@ -4158,6 +4262,159 @@ class VelumApp {
           </div>
           <textarea id="editor-code" class="editor-code" rows="2" placeholder="Colle ici un code VLM3- (ou VLM2-)… puis clique sur Importer le code." aria-label="Code du niveau"></textarea>
           <p class="soft-note">Code court compressé VLM3- (les anciens codes VLM2- restent lisibles) : il contient le niveau complet. Donne-le à un ami : il le colle ici ou dans « Défi d'un ami » et joue ton niveau à l'identique, hors ligne.</p>
+        </section>
+      </div>
+    </main>`;
+  }
+
+  private async handleLibreAction(kind: string, data: DOMStringMap, ed: typeof import('../game/editor')): Promise<void> {
+    const id = data.id ?? '';
+    const lv = this.libreLevel;
+    if (kind === 'new') {
+      const fresh = ed.newLibreLevel();
+      this.save.libreLevels.push(fresh);
+      this.libreLevel = fresh;
+      this.editorTool = 'T';
+      this.persistLibre();
+    } else if (kind === 'select') {
+      const found = this.save.libreLevels.find((l) => l.id === id);
+      if (!found) return;
+      this.libreLevel = JSON.parse(JSON.stringify(found)) as EditorLevel;
+    } else if (kind === 'tool') {
+      const t = data.tool as ElemType | 'erase';
+      if (ed.LIBRE_TOOLS.some((x) => x.t === t)) this.editorTool = t;
+    } else if (kind === 'bpm' && lv) {
+      lv.bpm = Math.max(ed.EDITOR_BPM_MIN, Math.min(ed.EDITOR_BPM_MAX, lv.bpm + Number(data.delta || 0)));
+      this.persistLibre();
+    } else if (kind === 'cols' && lv) {
+      const old = lv.cols;
+      lv.cols = Math.max(ed.EDITOR_COLS_MIN, Math.min(ed.EDITOR_COLS_MAX, old + Number(data.delta || 0)));
+      lv.elements = lv.elements.filter((e) => e.c < lv.cols);
+      if (lv.cols < old) lv.elements.push({ t: 'O', c: lv.cols - 2, r: 0 });
+      this.persistLibre();
+    } else if (kind === 'rows' && lv) {
+      lv.rows = Math.max(ed.EDITOR_ROWS_MIN, Math.min(ed.EDITOR_ROWS_MAX, lv.rows + Number(data.delta || 0)));
+      lv.elements = lv.elements.filter((e) => e.r < lv.rows);
+      this.persistLibre();
+    } else if (kind === 'clear' && lv) {
+      lv.elements = [{ t: 'O', c: lv.cols - 2, r: 0 }];
+      this.persistLibre();
+    } else if (kind === 'save' && lv) {
+      this.persistLibre();
+      this.showToast(`Niveau libre « ${lv.name} » enregistré dans le navigateur.`, 'good', 'check');
+    } else if (kind === 'delete' && lv) {
+      this.save.libreLevels = this.save.libreLevels.filter((l) => l.id !== lv.id);
+      this.saveManager.save(this.save);
+      this.libreLevel = null;
+      this.showToast('Niveau libre supprimé.', 'info', 'trash');
+    } else if (kind === 'export' && lv) {
+      const ta = document.getElementById('libre-code') as HTMLTextAreaElement | null;
+      const code = ed.encodeLibreCode(lv);
+      if (ta) {
+        ta.value = code;
+        ta.select();
+      }
+      try {
+        navigator.clipboard?.writeText(code).catch(() => undefined);
+      } catch {
+        /* clipboard optional */
+      }
+      commitLibreShare(this.save);
+      this.saveManager.save(this.save);
+      this.audio.playSfx('unlock');
+      this.showToast('Code VLM9- généré et copié (si autorisé).', 'good', 'download');
+      return;
+    } else if (kind === 'import') {
+      const ta = document.getElementById('libre-code') as HTMLTextAreaElement | null;
+      const imported = ta ? ed.decodeLibreCode(ta.value) : null;
+      if (!imported) {
+        this.showToast('Code VLM9- invalide ou illisible.', 'bad', 'info');
+        return;
+      }
+      if (!this.save.libreLevels.some((l) => l.id === imported.id)) this.save.libreLevels.push(imported);
+      this.libreLevel = JSON.parse(JSON.stringify(imported)) as EditorLevel;
+      this.persistLibre();
+      commitLibreImport(this.save);
+      this.saveManager.save(this.save);
+      this.audio.playSfx('unlock');
+      this.showToast(`Niveau « ${imported.name} » importé.`, 'good', 'upload');
+    } else if (kind === 'test') {
+      if (!this.libreLevel) this.libreLevel = ed.newLibreLevel();
+      this.persistLibre();
+      this.audio.playSfx('start');
+      await this.startSpec({ mode: 'editor', levelId: this.libreLevel.id });
+      return;
+    } else {
+      return;
+    }
+    this.audio.playSfx('ui');
+    this.renderUI();
+  }
+
+  private viewLibre(): string {
+    const ed = this.editorMod;
+    if (!ed) {
+      void this.ensureEditor().then(() => {
+        if (this.screen === 'libre') this.renderUI();
+      }).catch(() => undefined);
+      return `<main class="screen page atelier-screen libre-screen"><div class="page-head"><div><span class="eyebrow">Atelier libre</span><h1>Pose, teste, partage en VLM9-</h1><p class="soft-note">Ouverture de l'Atelier libre…</p></div></div></main>`;
+    }
+    if (!this.libreLevel) this.libreLevel = ed.newLibreLevel();
+    const lv = this.libreLevel;
+    const isSaved = this.save.libreLevels.some((l) => l.id === lv.id);
+    const canvasW = lv.cols * EDITOR_CELL + EDITOR_PAD * 2;
+    const canvasH = lv.rows * EDITOR_CELL + EDITOR_PAD * 2;
+    const world = WORLDS[lv.world] ?? WORLDS[0];
+    const savedHtml = this.save.libreLevels.length > 0
+      ? this.save.libreLevels.map((l) => `<button class="editor-level-btn ${l.id === lv.id ? 'active' : ''}" data-action="libre-select" data-id="${esc(l.id)}"><b>${esc(l.name)}</b><small>${l.completed ? `${l.stars ?? 0}★` : 'Libre'} · ${l.bpm} BPM · ${l.cols}×${l.rows}</small></button>`).join('')
+      : '<p class="empty-note">Aucun niveau libre pour le moment.</p>';
+    const toolsHtml = ed.LIBRE_TOOLS.map(
+      (t) => `<button class="editor-tool libre-tool ${this.editorTool === t.t ? 'active' : ''}" data-action="libre-tool" data-tool="${t.t}" title="${esc(t.hint)}">${icon(t.icon, 15)}<span>${esc(t.label)}</span></button>`,
+    ).join('');
+    const trackOpts = ed.EDITOR_TRACKS.map((tid) => `<option value="${tid}" ${tid === lv.trackId ? 'selected' : ''}>${esc(trackFor(tid).title ?? tid)}</option>`).join('');
+    const worldOpts = WORLDS.map((w, i) => `<option value="${i}" ${i === lv.world ? 'selected' : ''}>${w.roman} · ${esc(w.name)}</option>`).join('');
+    const shardCount = lv.elements.filter((e) => e.t === '*').length;
+    return `
+    <main class="screen page atelier-screen libre-screen">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">${icon('sparkles', 14)} Atelier libre</span>
+          <h1>Pose, teste, partage en VLM9-</h1>
+          <p>Pose blocs, pièges, cristaux et marqueurs de rythme à la souris ou au doigt sur la grille, règle le tempo, la musique et la palette, puis teste ton niveau tout de suite. Tes créations restent dans ce navigateur, hors ligne, et s'exportent ou s'importent par un code texte court préfixé VLM9-, partageable sans compte.</p>
+        </div>
+        <div class="head-stat"><b>${this.save.libreLevels.length}</b><span>niveau(x) libre(s) créé(s) · hors ligne · VLM9-</span></div>
+      </div>
+      <div class="atelier-layout">
+        <aside class="glass atelier-side libre-side editor-levels">
+          <div class="set-head"><span class="set-ico">${icon('quill', 18)}</span><div><h2>Mes niveaux libres</h2><p>Sauvegardés dans ce navigateur.</p></div></div>
+          <div class="editor-level-list">${savedHtml}</div>
+          <div class="editor-side-actions">
+            <button class="btn primary" data-action="libre-new">${icon('sparkles', 16)} Nouveau niveau libre</button>
+            ${isSaved ? `<button class="btn ghost danger-ghost" data-action="libre-delete">${icon('trash', 15)} Supprimer</button>` : ''}
+          </div>
+        </aside>
+        <section class="glass atelier-main">
+          <div class="editor-top">
+            <label class="editor-field"><span>Nom</span><input type="text" data-libre="name" maxlength="40" value="${esc(lv.name)}" aria-label="Nom du niveau libre" /></label>
+            <div class="editor-field"><span>Tempo</span><div class="editor-stepper"><button class="btn ghost sm" data-action="libre-bpm" data-delta="-2" aria-label="Tempo moins">−</button><b data-libre-bpm>${lv.bpm}</b><button class="btn ghost sm" data-action="libre-bpm" data-delta="2" aria-label="Tempo plus">+</button><small>BPM</small></div></div>
+            <div class="editor-field"><span>Grille</span><div class="editor-stepper"><button class="btn ghost sm" data-action="libre-cols" data-delta="-1" aria-label="Moins de colonnes">−</button><b data-libre-cols>${lv.cols}×${lv.rows}</b><button class="btn ghost sm" data-action="libre-cols" data-delta="1" aria-label="Plus de colonnes">+</button><button class="btn ghost sm" data-action="libre-rows" data-delta="-1" aria-label="Moins de lignes">↕−</button><button class="btn ghost sm" data-action="libre-rows" data-delta="1" aria-label="Plus de lignes">↕+</button></div></div>
+            <label class="editor-field"><span>Musique</span><select data-libre="track" aria-label="Musique du niveau libre">${trackOpts}</select></label>
+            <label class="editor-field"><span>Palette</span><select data-libre="world" aria-label="Palette du monde libre" style="--wa:${world.accent}">${worldOpts}</select></label>
+          </div>
+          <div class="editor-palette" role="toolbar" aria-label="Outils de l'Atelier libre">${toolsHtml}</div>
+          <div class="editor-canvas-wrap">
+            <canvas id="libre-canvas" width="${canvasW}" height="${canvasH}" style="max-width:${canvasW}px" aria-label="Grille du niveau libre"></canvas>
+            <p class="soft-note">${icon('diamond', 13)} Clique ou glisse ton doigt pour poser l'élément sélectionné. Le cristal (C) s'éveille sur le tempo, se brise et revient ; le marqueur (M) marque le rythme. ${shardCount}/3 fragments posés.</p>
+          </div>
+          <div class="editor-bottom">
+            <button class="btn primary lg" data-action="libre-test">${icon('play', 18)} Tester le niveau</button>
+            <button class="btn gold" data-action="libre-save">${icon('check', 16)} Enregistrer</button>
+            <button class="btn ghost" data-action="libre-export">${icon('download', 16)} Exporter le code VLM9-</button>
+            <button class="btn ghost" data-action="libre-import">${icon('upload', 16)} Importer le code</button>
+            <button class="btn ghost" data-action="libre-clear">${icon('trash', 16)} Vider</button>
+          </div>
+          <textarea id="libre-code" class="editor-code" rows="2" placeholder="Colle ici un code VLM9-… puis clique sur Importer le code." aria-label="Code VLM9 du niveau libre"></textarea>
+          <p class="soft-note">Code court compressé VLM9- : il contient le niveau complet, cristaux et marqueurs compris. Donne-le à un ami : il le colle ici et joue ton niveau à l'identique, hors ligne, sans compte.</p>
         </section>
       </div>
     </main>`;
@@ -4272,6 +4529,7 @@ class VelumApp {
           ${phaseOk ? `<span class="hud-pill phase" data-hud="phasePill">${icon('moon', 13)}<span>Voile</span><b data-hud="phaseText">Encre</b></span>` : ''}
           ${chronoOk ? `<span class="hud-pill chrono" data-hud="chronoPill"><span>Chrono</span><i><b data-hud="chronoFill"></b></i></span>` : ''}
           ${s.level.tidals && s.level.tidals.length ? `<span class="hud-pill tidal-pill" data-hud="tidal"></span>` : ''}
+          ${s.level.crystals && s.level.crystals.length ? `<span class="hud-pill crystal-pill" data-hud="crystal"></span>` : ''}
           ${s.mode === 'endless' ? `<span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill lives" data-hud="lives"></span>` : ''}
           ${s.mode === 'marathon' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="marathon"></span>` : ''}
           ${s.mode === 'relais' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="relais"></span>` : ''}
@@ -4411,6 +4669,15 @@ class VelumApp {
       if (tp) {
         tp.innerHTML = `${icon('wave', 12)} ${st.underwater ? 'Sous l’eau · ralenti' : 'Hors de l’eau · glisse'}`;
         tp.classList.toggle('active', st.underwater);
+      }
+    }
+    if (st.level.crystals && st.level.crystals.length) {
+      const cp = this.ui.querySelector<HTMLElement>('[data-hud="crystal"]');
+      if (cp) {
+        const nextC = st.level.crystals.find((c, i) => !st.crystalFlags[i]) ?? st.level.crystals[0];
+        const awake = isCrystalActive(nextC, st.beat);
+        cp.innerHTML = `${icon('diamond', 12)} ${awake ? 'Cristal · éveillé' : 'Cristal · brisé'}`;
+        cp.classList.toggle('active', awake);
       }
     }
     if (h.lives && s.mode === 'marathon' && s.marathon) {

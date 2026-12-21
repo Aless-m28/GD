@@ -154,10 +154,10 @@ describe('v2.2 — L’Atelier : éditeur complet', () => {
 
 describe('v2.2 — Monde IX : L’Horloge Inverse', () => {
   it('ajoute 4 niveaux, 4 musiques, un neuvième monde et une mécanique de temps inversé', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(57);
-    expect(WORLDS).toHaveLength(14);
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(68);
+    expect(CAMPAIGN_LEVELS).toHaveLength(61);
+    expect(WORLDS).toHaveLength(15);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(73);
     expect(WORLDS[8].roman).toBe('IX');
     expect(WORLDS[8].name).toBe("L'Horloge Inverse");
     expect(WORLDS[8].art).toBe('inverse');
@@ -219,7 +219,7 @@ describe('v2.2 — Monde IX : L’Horloge Inverse', () => {
 
 describe('v2.2 — Le Régisseur Inversé et le Marathon', () => {
   it('déclare le cinquième Gardien : 3 phases lisibles, 3 couloirs, piste dédiée', () => {
-    expect(BOSSES).toHaveLength(10);
+    expect(BOSSES).toHaveLength(11);
     const boss = getBoss('boss5')!;
     expect(boss.name).toMatch(/Régisseur Inversé/);
     expect(boss.order).toBe(4);
@@ -279,8 +279,8 @@ describe('v2.2 — Le Régisseur Inversé et le Marathon', () => {
   });
 
   it('compte 58 succès, 46 cosmétiques, dont l’Aile d’Engrenage et la Traînée de Temps', () => {
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(COSMETICS).toHaveLength(86);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(COSMETICS).toHaveLength(94);
     for (const id of ['world_inverse', 'inverse_master', 'regisseur', 'marathon_clean', 'marathon_three', 'atelier_tester']) expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     expect(COSMETIC_MAP.engrenage.category).toBe('skin');
     expect(COSMETIC_MAP.engrenage.name).toBe("Aile d'Engrenage");

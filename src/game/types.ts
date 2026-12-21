@@ -69,7 +69,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle' | 'echolock' | 'tidal';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle' | 'echolock' | 'tidal' | 'crystal';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -91,6 +91,7 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   needle: 'Aiguilles',
   echolock: 'Échos',
   tidal: 'Marées',
+  crystal: 'Cristaux',
 };
 
 export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint' | 'course';
@@ -339,9 +340,32 @@ export interface EchoLock {
   padW: number;
 }
 
+/**
+ * v2.9: a crystal platform. It is solid only during the active window of its
+ * cycle (phase = (beat + offsetBeats) mod periodBeats < activeBeats). On the
+ * beat it wakes intact, then shatters when its window ends and returns on the
+ * next cycle. Outside its window Lumen falls through it.
+ */
+export interface Crystal {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  periodBeats: number;
+  activeBeats: number;
+  offsetBeats: number;
+}
+
+/** v2.9: a rhythm marker placed in the Atelier libre — a luminous beat post. */
+export interface RhythmMarker {
+  x: number;
+  y: number;
+  beat: number;
+}
+
 export interface BossAttack {
   id: number;
-  kind: 'strike' | 'note' | 'wave' | 'bell' | 'tendril' | 'root' | 'mirror';
+  kind: 'strike' | 'note' | 'wave' | 'bell' | 'tendril' | 'root' | 'mirror' | 'beam';
   x: number;
   y: number;
   w: number;
@@ -434,6 +458,10 @@ export interface Level {
   echoLocks?: EchoLock[];
   /** v2.8: non-lethal tide zones (World XIV). */
   tidals?: TidalZone[];
+  /** v2.9: rhythmic crystal platforms (World XV). */
+  crystals?: Crystal[];
+  /** v2.9: rhythm markers (Atelier libre). */
+  rhythmMarkers?: RhythmMarker[];
 }
 
 export interface InputFrame {
@@ -471,7 +499,7 @@ export interface PlayerState {
   vy: number;
   grav: 1 | -1;
   grounded: boolean;
-  groundKind: 'ground' | 'slab' | 'souffle' | null;
+  groundKind: 'ground' | 'slab' | 'souffle' | 'cristal' | null;
   coyote: number;
   jumpBuffer: number;
   doubleAvail: boolean;
@@ -615,6 +643,12 @@ export interface RunState {
   underwater: boolean;
   tidalBeats: number;
   tidalGlides: number;
+  /** v2.9: Cristaux — plateformes franchies, temps passés dessus, cristaux brisés sous Lumen. */
+  crystalCrossed: number;
+  crystalBeats: number;
+  crystalFell: number;
+  crystalFlags: boolean[];
+  crystalOn: number;
 }
 
 export interface RunResult {

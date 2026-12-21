@@ -40,8 +40,8 @@ function laneTestLevel(): Level {
 
 describe('v2.0 — couloirs 3D', () => {
   it('les niveaux 28 et 29 sont les seuls à trois couloirs, le reste demeure en couloir unique', () => {
-    expect(WORLDS).toHaveLength(14);
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
+    expect(WORLDS).toHaveLength(15);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4, 4]);
     const laneLevels = CAMPAIGN_LEVELS.filter((l) => l.lanes === 3);
     expect(laneLevels.map((l) => l.id)).toEqual(['l28', 'l29', 'l37']);
     expect(laneLevels.every((l) => l.world === 6 || l.world === 8)).toBe(true);
@@ -60,10 +60,10 @@ describe('v2.0 — couloirs 3D', () => {
   });
 
   it('une musique originale par nouveau niveau (39 pistes, 33 de campagne)', () => {
-    expect(Object.keys(TRACKS)).toHaveLength(68);
+    expect(Object.keys(TRACKS)).toHaveLength(73);
     expect(TRACKS.jardins.bpm).toBe(getLevel('l28')!.bpm);
     expect(TRACKS.cime.bpm).toBe(getLevel('l29')!.bpm);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(57);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(61);
   });
 
   it('le changement de couloir est borné, limité aux niveaux à 3 voies, avec un court délai anti-rebond', () => {
@@ -171,15 +171,15 @@ describe('v2.0 — couloirs 3D', () => {
   });
 
   it('roadmap : le monde VII s’ouvre après le niveau 27, le monde VIII après le 29, avec 58 succès et 46 cosmétiques', () => {
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(COSMETICS).toHaveLength(86);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(COSMETICS).toHaveLength(94);
     const save = defaultSave();
     expect(isLevelUnlocked(save, CAMPAIGN_LEVELS.findIndex((l) => l.id === 'l28'))).toBe(false);
     for (const l of CAMPAIGN_LEVELS.filter((x) => x.world < 6)) save.levels[l.id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7 };
     expect(isLevelUnlocked(save, CAMPAIGN_LEVELS.findIndex((l) => l.id === 'l28'))).toBe(true);
     expect(nextLevelIndex(save)).toBe(27);
     const ctx = makeContext(save);
-    expect(ctx.worldTotals).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
+    expect(ctx.worldTotals).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4, 4]);
     expect(ctx.worldCompleted[6]).toBe(false);
     expect(ctx.allCompleted).toBe(false);
     // Les deux niveaux du monde VII terminés : 29 niveaux, 87 fragments, 87 étoiles ; le monde VIII reste scellé.
@@ -203,11 +203,11 @@ describe('v2.0 — couloirs 3D', () => {
     // Les quatre niveaux du monde IX terminés, puis ceux des Fondations : campagne complète (41 niveaux, 123 fragments, 123 étoiles).
     for (const id of ['l34', 'l35', 'l36', 'l37']) save.levels[id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7 };
     expect(makeContext(save).completed).toBe(37);
-    for (const id of ['l38', 'l39', 'l40', 'l41', 'l42', 'l43', 'l44', 'l45', 'l46', 'l47', 'l48', 'l49', 'l50', 'l51', 'l52', 'l53', 'l54', 'l55', 'l56', 'l57']) save.levels[id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7 };
+    for (const id of ['l38', 'l39', 'l40', 'l41', 'l42', 'l43', 'l44', 'l45', 'l46', 'l47', 'l48', 'l49', 'l50', 'l51', 'l52', 'l53', 'l54', 'l55', 'l56', 'l57', 'l58', 'l59', 'l60', 'l61']) save.levels[id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7 };
     const ctx3 = makeContext(save);
-    expect(ctx3.completed).toBe(57);
-    expect(ctx3.fragments).toBe(171);
-    expect(ctx3.stars).toBe(171);
+    expect(ctx3.completed).toBe(61);
+    expect(ctx3.fragments).toBe(183);
+    expect(ctx3.stars).toBe(183);
     expect(ctx3.allCompleted).toBe(true);
     expect(ctx3.worldCompleted[8]).toBe(true);
     const sync = syncUnlocks(save);
@@ -234,7 +234,7 @@ describe('v2.0 — couloirs 3D', () => {
     expect(back.mirror.l21.completed).toBe(true);
     expect(back.selected.skin).toBe('echo');
     expect(back.achievements.first_steps).toBe(1);
-    expect(CAMPAIGN_LEVELS).toHaveLength(57);
+    expect(CAMPAIGN_LEVELS).toHaveLength(61);
     // L'ancien jeu fini (27 niveaux) : le monde VII s'ouvre sans rien perdre du reste.
     expect(isLevelUnlocked(back, 27)).toBe(true);
     expect(nextLevelIndex(back)).toBe(27);

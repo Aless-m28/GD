@@ -1,5 +1,5 @@
-// Real frame-time + 3D render budget measurements in Chromium (53 levels + Endless + 9 bosses + a mirror,
-// plus low-quality passes, v2.3 Duo/L'Épreuve/Musée, v2.4 Monde X + Beffroi + Relais v2.5 Les Serres de Verre + La Jardinière, v2.6 Les Aiguilles + Le Carillonneur, v2.7 Les Échos + Le Miroir and v2.8 Les Marées + La Vague).
+// Real frame-time + 3D render budget measurements in Chromium (61 levels + Endless + 11 bosses + a mirror,
+// plus low-quality passes, v2.3 Duo/L'Épreuve/Musée, v2.4 Monde X + Beffroi + Relais v2.5 Les Serres de Verre + La Jardinière, v2.6 Les Aiguilles + Le Carillonneur, v2.7 Les Échos + Le Miroir, v2.8 Les Marées + La Vague and v2.9 Les Cristaux + Le Prisme).
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/perf.mjs
 // The app exposes its test hook when the URL has ?debug=1 (see src/ui/app.ts).
 import { chromium } from 'playwright';
@@ -12,8 +12,8 @@ fs.mkdirSync(OUT, { recursive: true });
 const SAMPLE_MS = Number(process.env.PERF_MS || 2600);
 // On a GPU a frame budget is p95 ≤ 100 ms; in software WebGL (SwiftShader CI) allow more.
 const MAX_P95 = Number(process.env.PERF_MAX_P95 || 100);
-const levelIds = Array.from({ length: 57 }, (_, i) => `l${String(i + 1).padStart(2, '0')}`);
-const lowScenes = ['l54', 'l55', 'l56', 'l57', 'boss10', 'l50', 'l51', 'l52', 'l53', 'boss9', 'l46', 'l47', 'l48', 'l49', 'boss8', 'l42', 'l43', 'l44', 'l45', 'boss7', 'l38', 'l39', 'l40', 'l41', 'boss6', 'l34', 'l35', 'l36', 'l37', 'boss5', 'l30', 'l31', 'l32', 'l33', 'boss4', 'l01', 'l28', 'atelier'];
+const levelIds = Array.from({ length: 61 }, (_, i) => `l${String(i + 1).padStart(2, '0')}`);
+const lowScenes = ['l58', 'l59', 'l60', 'l61', 'boss11', 'l54', 'l55', 'l56', 'l57', 'boss10', 'l50', 'l51', 'l52', 'l53', 'boss9', 'l46', 'l47', 'l48', 'l49', 'boss8', 'l42', 'l43', 'l44', 'l45', 'boss7', 'l38', 'l39', 'l40', 'l41', 'boss6', 'l34', 'l35', 'l36', 'l37', 'boss5', 'l30', 'l31', 'l32', 'l33', 'boss4', 'l01', 'l28', 'atelier'];
 
 const launchOptions = { args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] };
 if (process.env.PW_CHANNEL) launchOptions.channel = process.env.PW_CHANNEL;
@@ -132,7 +132,7 @@ try {
   await page.evaluate(() => {
     const s = window.__velum.save;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 57; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 61; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     s.selected = s.selected;
     s.bosses = {
       boss1: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -145,6 +145,7 @@ try {
       boss8: { defeated: true, bestTime: 52, completions: 1, deaths: 1, bestAccuracy: 95 },
       boss9: { defeated: true, bestTime: 57, completions: 1, deaths: 1, bestAccuracy: 95 },
       boss10: { defeated: true, bestTime: 60, completions: 1, deaths: 1, bestAccuracy: 95 },
+      boss11: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
     };
     // v2.1: a tiny local ghost on l30 so the ghost draw call is included in the measurement.
     s.levels.l30.ghost = { time: 60, dt: 0.1, n: 2, x: [60, 6000], y: [518, 518], lane: [1, 1] };
@@ -193,6 +194,10 @@ try {
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(250);
   await measure(page, 'boss10');
+  await launchSpec(page, { mode: 'boss', bossId: 'boss11' });
+  await page.waitForSelector('.boss-hud');
+  await page.waitForTimeout(250);
+  await measure(page, 'boss11');
   await launchSpec(page, { mode: 'mirror', levelId: 'l22' });
   await page.waitForSelector('.ui-game .hud');
   await page.waitForTimeout(250);
@@ -324,6 +329,7 @@ try {
     v26: results.filter((r) => /^(l4[6-9]|boss8|low l4[6-9]|low boss8)/.test(r.label)),
     v27: results.filter((r) => /^(l5[0-3]|boss9|low l5[0-3]|low boss9)/.test(r.label)),
     v28: results.filter((r) => /^(l5[4-7]|boss10|low l5[4-7]|low boss10)/.test(r.label)),
+    v29: results.filter((r) => /^(l5[89]|l6[01]|boss11|low l5[89]|low l6[01]|low boss11)/.test(r.label)),
     levels: results.filter((r) => /^l\d+$/.test(r.label)),
     extra: results.filter((r) => !/^l\d+$/.test(r.label)),
   };

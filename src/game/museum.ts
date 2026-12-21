@@ -1,8 +1,8 @@
-// Le Musée de VELUM (v2.7): a sober, fast gallery inside the menus, loaded on
-// demand. It exposes the 70 cosmetics with their descriptions, a concept book
-// for the twelve worlds and the eight Guardians (inline vector illustrations
-// + creation notes), the 58 tracks (playable, with name and world of origin),
-// the 75 achievements and every story/chronicle fragment (read or locked, FR/EN).
+// Le Musée de VELUM (v2.9): a sober, fast gallery inside the menus, loaded on
+// demand. It exposes the 94 cosmetics with their descriptions, a concept book
+// for the fifteen worlds and the eleven Guardians (inline vector illustrations
+// + creation notes), the 73 tracks (playable, with name and world of origin),
+// the 99 achievements and every story/chronicle fragment (read or locked, FR/EN).
 
 import { BOSSES } from './bosses';
 import { CAMPAIGN_LEVELS } from './levels';
@@ -38,6 +38,7 @@ const WORLD_CREATION: string[] = [
   "Les Aiguilles ferment le grand tour du rêve : au sommet se dresse un cadran géant dont les aiguilles tournent en cadence. Ouvertes sur le temps, elles donnent le passage ; refermées entre deux temps, elles le gardent sans jamais tuer. Quatre niveaux — minuterie, ressort, givre et tourbillon — mènent au Carillonneur, huitième Gardien.",
   "Les Échos ouvrent un sanctuaire de miroirs derrière les Aiguilles. Lumen y déclenche des échos : des copies qui rejouent son saut précédent un à deux temps plus tard et ouvrent ou referment le passage. Quatre niveaux — murmure, reflet retardé, galerie des ondes et chœur des éclats — mènent au Miroir, neuvième Gardien, dont la phase finale renvoie les sauts du joueur.",
   "Les Marées sont le monde de l'eau vivante. La marée y monte et redescend sur le tempo : sous l'eau, Lumen ralentit et perd son élan ; hors de l'eau, la pierre mouillée le fait glisser. Quatre niveaux — ressac, écume, lame et grand reflux — mènent à La Vague, dixième Gardien, dont les lames de marée montent à chaque phase.",
+  "Les Cristaux ferment le palais du rêve : un monde de quartz et de lumière où les plateformes de cristal s'éveillent sur le tempo, restent solides quelques temps, se brisent en éclats puis reviennent au cycle suivant. Quatre niveaux — seuil de quartz, galerie de verre, cœur de prisme et couronne d'éclats — chacun avec sa palette et sa musique, mènent à Le Prisme, onzième Gardien, dont les faisceaux découpent le sol en trois couloirs.",
 ];
 
 const GUARDIAN_CREATION: Record<string, string> = {
@@ -61,6 +62,8 @@ const GUARDIAN_CREATION: Record<string, string> = {
     'Neuvième Gardien : Le Miroir veille au fond des Échos. Sa musique dédiée bat à 170 BPM sur des reflets de verre ; ses trois phases — « Le Premier Reflet », « Les Copies Croisées » et « Le Grand Miroir » — renvoient les sauts du joueur : un reflet ne frappe que si Lumen a sauté dans les deux derniers temps. Le vaincre offre l’Aile du Miroir, le Grand Miroir et les cosmétiques des Échos.',
   boss10:
     'Dixième Gardien : La Vague veille au large des Marées. Sa musique dédiée bat à 176 BPM sur un ressac de cuivre ; ses trois phases — « Le Ressac », « L’Écume » et « La Déferlante » — font monter les lames de marée : sept attaques au Ressac, douze à L’Écume, vingt à La Déferlante. Les lames basses se sautent, les lames hautes s’esquivent dans les trois couloirs, toujours annoncées une mesure à l’avance. Le vaincre offre l’Aile de la Vague, la Déferlante et les cosmétiques des Marées.',
+  boss11:
+    'Onzième Gardien : Le Prisme veille au cœur des Cristaux. Sa musique dédiée bat à 182 BPM sur des prismes frottés et des éclats de verre ; ses trois phases — « La Réfraction », « Le Spectre » et « L’Éclat Blanc » — découpent le sol en faisceaux de lumière : faisceaux bas à sauter dans les trois couloirs, faisceaux hauts à esquiver d’un changement de couloir, toujours annoncés une mesure à l’avance. Le vaincre offre l’Aile du Prisme, le Grand Prisme et les cosmétiques des Cristaux.',
 };
 
 export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
@@ -78,7 +81,7 @@ export const WORLD_CONCEPTS: ConceptEntry[] = WORLDS.map((w, i) => ({
 export const GUARDIAN_CONCEPTS: ConceptEntry[] = BOSSES.map((b) => ({
   id: `guardian-${b.id}`,
   kind: 'guardian' as const,
-  roman: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][b.order] ?? String(b.order + 1),
+  roman: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'][b.order] ?? String(b.order + 1),
   name: b.name,
   subtitle: `${b.epithet} · ${b.level.bpm} BPM`,
   creation: GUARDIAN_CREATION[b.id] ?? b.blurb,
@@ -151,6 +154,8 @@ export function worldArtSvg(worldIndex: number): string {
     `<rect x="30" y="36" width="36" height="108" rx="8" fill="none" stroke="${a}" stroke-width="5"/><rect x="94" y="36" width="36" height="108" rx="8" fill="none" stroke="${b}" stroke-width="5"/><path d="M66 66 H94 M66 86 H94 M66 106 H94" stroke="${a}" stroke-width="3" opacity=".8"/><path d="M80 62 V142" stroke="${b}" stroke-width="4" stroke-linecap="round"/><circle cx="80" cy="54" r="10" fill="${a}" opacity=".9"/>`,
     // XIV — rising tide: cresting waves, foam and a moon over the swell
     `<circle cx="112" cy="48" r="16" fill="${b}" opacity=".85"/><path d="M8 118 Q34 92 60 112 Q76 124 92 104 Q106 88 128 100 Q142 108 152 98 V126 Q110 136 64 126 Q32 120 8 128Z" fill="${a}" opacity=".6"/><path d="M14 142 Q44 128 74 142 T134 142 T154 140" fill="none" stroke="${b}" stroke-width="4"/><path d="M18 154 Q48 144 78 154 T138 154" fill="none" stroke="${a}" stroke-width="3" opacity=".7"/><circle cx="44" cy="88" r="4" fill="${b}"/><circle cx="56" cy="78" r="3" fill="${a}"/>`,
+    // XV — crystals: a tall prism splitting a beam of light into shards
+    `<path d="M80 34 L116 84 L80 152 L44 84 Z" fill="none" stroke="${a}" stroke-width="5"/><path d="M80 34 V152 M44 84 H116" stroke="${b}" stroke-width="3" opacity=".8"/><path d="M18 70 L44 84 L22 104" fill="none" stroke="${b}" stroke-width="4"/><path d="M116 84 L144 62 M116 84 L146 92 M116 84 L140 112" stroke="${a}" stroke-width="4" stroke-linecap="round"/><path d="M62 128 L74 150 M98 128 L86 150" stroke="${b}" stroke-width="3" opacity=".7"/><circle cx="146" cy="60" r="4" fill="${b}"/><circle cx="148" cy="94" r="4" fill="${a}"/><circle cx="142" cy="114" r="3" fill="${b}"/>`,
   ];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="mg${worldIndex}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${b}" stop-opacity=".35"/><stop offset="100%" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="${c}"/><rect width="160" height="180" rx="14" fill="url(#mg${worldIndex})"/>${motifs[worldIndex] ?? motifs[0]}</svg>`;
 }
@@ -168,6 +173,7 @@ export function guardianArtSvg(order: number, accent: string, accent2: string): 
     `<circle cx="80" cy="94" r="44" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 94 L80 60 M80 94 L108 106" stroke="${accent2}" stroke-width="6" stroke-linecap="round"/><path d="M54 44 Q54 28 80 28 Q106 28 106 44 L114 70 H46Z" fill="${accent}"/><circle cx="80" cy="80" r="7" fill="${accent2}"/><path d="M80 28 V18 M56 152 Q80 162 104 152" stroke="${accent2}" stroke-width="5" fill="none"/>`,
     `<ellipse cx="80" cy="92" rx="42" ry="54" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 48 V136" stroke="${accent2}" stroke-width="4"/><path d="M56 72 Q68 60 80 72 Q92 60 104 72" fill="none" stroke="${accent2}" stroke-width="5"/><path d="M56 112 Q68 124 80 112 Q92 124 104 112" fill="none" stroke="${accent}" stroke-width="5"/><circle cx="80" cy="92" r="10" fill="${accent2}"/>`,
     `<path d="M16 136 Q40 100 70 112 Q92 120 102 92 Q114 60 138 70 Q124 84 128 100 Q134 124 150 128 Q112 150 66 144 Q36 140 16 136Z" fill="${accent}"/><path d="M22 148 Q60 136 96 146 T150 144" fill="none" stroke="${accent2}" stroke-width="5"/><circle cx="120" cy="96" r="5" fill="${accent2}"/><circle cx="104" cy="116" r="4" fill="${accent2}" opacity=".8"/><circle cx="48" cy="122" r="4" fill="${accent2}" opacity=".8"/>`,
+    `<path d="M80 28 L128 78 L80 154 L32 78 Z" fill="none" stroke="${accent}" stroke-width="6"/><path d="M80 28 V154 M32 78 H128" stroke="${accent2}" stroke-width="3" opacity=".85"/><path d="M10 64 L32 78 L14 98" fill="none" stroke="${accent2}" stroke-width="5"/><path d="M128 78 L152 56 M128 78 L154 86 M128 78 L148 108" stroke="${accent}" stroke-width="5" stroke-linecap="round"/><circle cx="154" cy="54" r="5" fill="${accent2}"/><circle cx="156" cy="88" r="4" fill="${accent}"/><circle cx="150" cy="110" r="4" fill="${accent2}"/>`,
   ];
   const motif = motifs[Math.min(order, motifs.length - 1)];
   return `<svg class="museum-svg" viewBox="0 0 160 180" role="img" aria-hidden="true"><defs><radialGradient id="gb${order}" cx="50%" cy="45%" r="65%"><stop offset="0%" stop-color="${accent2}" stop-opacity=".35"/><stop offset="100%" stop-color="#0c0a1c" stop-opacity="0"/></radialGradient></defs><rect width="160" height="180" rx="14" fill="#0c0a1c"/><rect width="160" height="180" rx="14" fill="url(#gb${order})"/>${motif}</svg>`;

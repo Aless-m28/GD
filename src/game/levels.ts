@@ -12,6 +12,7 @@ import { SERRES_LEVELS } from './levels_serres';
 import { AIGUILLES_LEVELS } from './levels_aiguilles';
 import { ECHOS_LEVELS } from './levels_echos';
 import { MAREES_LEVELS } from './levels_marees';
+import { CRISTAUX_LEVELS } from './levels_cristaux';
 
 function make(meta: LevelMeta, author: (b: LevelBuilder) => void): Level {
   const b = new LevelBuilder(meta);
@@ -948,6 +949,7 @@ export const CAMPAIGN_LEVELS: Level[] = [
   ...AIGUILLES_LEVELS,
   ...ECHOS_LEVELS,
   ...MAREES_LEVELS,
+  ...CRISTAUX_LEVELS,
 ];
 
 /** Levels that can be reflected in Mode Miroir (the 29 historical levels, before Worlds X–XIII). */

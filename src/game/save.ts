@@ -149,6 +149,13 @@ export interface StatsData {
   // ── v2.8
   tidalBeats: number;
   tidalGlides: number;
+  // ── v2.9
+  crystalCrossed: number;
+  crystalBeats: number;
+  libreTries: number;
+  libreCompletions: number;
+  vlm9Shared: number;
+  vlm9Imported: number;
 }
 
 export interface SaveData {
@@ -173,6 +180,8 @@ export interface SaveData {
   storyRead: string[];
   /** v2.2: levels saved in the Atelier (local browser). */
   editorLevels: EditorLevel[];
+  /** v2.9: levels saved in the Atelier libre (local browser). */
+  libreLevels: EditorLevel[];
   /** v2.2: Marathon local leaderboard (top 20). */
   marathon: { runs: MarathonRun[]; bestTime: number | null; completed: boolean };
   /** v2.3: L'Épreuve local leaderboard (top 20, score and wave reached). */
@@ -259,6 +268,12 @@ export function defaultSave(): SaveData {
       echoCourseBestTime: 0,
       tidalBeats: 0,
       tidalGlides: 0,
+      crystalCrossed: 0,
+      crystalBeats: 0,
+      libreTries: 0,
+      libreCompletions: 0,
+      vlm9Shared: 0,
+      vlm9Imported: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -271,6 +286,7 @@ export function defaultSave(): SaveData {
     bosses: {},
     storyRead: [],
     editorLevels: [],
+    libreLevels: [],
     marathon: { runs: [], bestTime: null, completed: false },
     epreuve: { scores: [], bestWave: 0, bestScore: 0 },
     relais: { runs: [], bestTime: null, completed: false },
@@ -392,6 +408,12 @@ export function normalizeSave(raw: unknown): SaveData {
       echoCourseBestTime: num(s.echoCourseBestTime, 0, 0, 100000),
       tidalBeats: num(s.tidalBeats, 0, 0, 1e9),
       tidalGlides: num(s.tidalGlides, 0, 0, 1e9),
+      crystalCrossed: Math.floor(num(s.crystalCrossed, 0, 0, 1e9)),
+      crystalBeats: num(s.crystalBeats, 0, 0, 1e9),
+      libreTries: Math.floor(num(s.libreTries, 0, 0, 1e6)),
+      libreCompletions: Math.floor(num(s.libreCompletions, 0, 0, 1e6)),
+      vlm9Shared: Math.floor(num(s.vlm9Shared, 0, 0, 1e6)),
+      vlm9Imported: Math.floor(num(s.vlm9Imported, 0, 0, 1e6)),
     };
   }
   if (isObj(src.mirror)) {
@@ -479,6 +501,7 @@ export function normalizeSave(raw: unknown): SaveData {
   }
   // v2.2: Atelier levels and Marathon leaderboard (absent from v2.1 saves).
   base.editorLevels = normalizeEditorLevels(src.editorLevels);
+  base.libreLevels = normalizeEditorLevels(src.libreLevels);
   if (isObj(src.marathon)) {
     const runs: MarathonRun[] = [];
     if (Array.isArray(src.marathon.runs)) {
@@ -782,6 +805,8 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.echoLocksPassed += state.echoPassed;
   st.tidalBeats += state.tidalBeats;
   st.tidalGlides += state.tidalGlides;
+  st.crystalCrossed += state.crystalCrossed;
+  st.crystalBeats += state.crystalBeats;
 }
 
 export interface CommitOutcome {
@@ -932,6 +957,7 @@ export function isBossUnlocked(save: SaveData, bossId: string): boolean {
   if (boss.id === 'boss8') return ['l46', 'l47', 'l48', 'l49'].every((id) => Boolean(save.levels[id]?.completed));
   if (boss.id === 'boss9') return ['l50', 'l51', 'l52', 'l53'].every((id) => Boolean(save.levels[id]?.completed));
   if (boss.id === 'boss10') return ['l54', 'l55', 'l56', 'l57'].every((id) => Boolean(save.levels[id]?.completed));
+  if (boss.id === 'boss11') return ['l58', 'l59', 'l60', 'l61'].every((id) => Boolean(save.levels[id]?.completed));
   const prev = BOSSES[boss.order - 1];
   return Boolean(prev && save.bosses[prev.id]?.defeated);
 }
@@ -1036,20 +1062,35 @@ export function commitEditorPlay(
   result: RunResult,
 ): CommitOutcome & { bestTime: number | null; stars: number } {
   addCommonStats(save, state);
-  save.stats.editorTries += 1;
   const rec = save.editorLevels.find((l) => l.id === levelId);
-  let bestTime: number | null = rec?.bestTime ?? null;
-  let stars = rec?.stars ?? 0;
-  if (rec && result.finished) {
-    rec.completed = true;
-    save.stats.editorCompletions += 1;
+  const libreRec = rec ? undefined : save.libreLevels.find((l) => l.id === levelId);
+  if (libreRec) save.stats.libreTries += 1;
+  else save.stats.editorTries += 1;
+  const target = rec ?? libreRec;
+  let bestTime: number | null = target?.bestTime ?? null;
+  let stars = target?.stars ?? 0;
+  if (target && result.finished) {
+    target.completed = true;
+    if (libreRec) save.stats.libreCompletions += 1;
+    else save.stats.editorCompletions += 1;
     stars = Math.max(stars, result.stars);
-    rec.stars = stars;
+    target.stars = stars;
     if (bestTime === null || result.time < bestTime) bestTime = Math.round(result.time * 100) / 100;
-    rec.bestTime = bestTime;
+    target.bestTime = bestTime;
   }
   const sync = syncUnlocks(save);
   return { sync, newRecord: Boolean(result.finished && bestTime === Math.round(result.time * 100) / 100), improved: Boolean(result.finished), starsGained: 0, newShards: 0, bestTime, stars };
+}
+
+/** v2.9 Atelier libre: count a VLM9- code copied and an imported code. */
+export function commitLibreShare(save: SaveData): SyncResult {
+  save.stats.vlm9Shared += 1;
+  return syncUnlocks(save);
+}
+
+export function commitLibreImport(save: SaveData): SyncResult {
+  save.stats.vlm9Imported += 1;
+  return syncUnlocks(save);
 }
 
 /** v2.2 Marathon: record a finished run in the local top 20. */

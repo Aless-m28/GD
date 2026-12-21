@@ -36,6 +36,8 @@ import {
   NeedleGate,
   EchoLock,
   TidalZone,
+  Crystal,
+  RhythmMarker,
 } from './types';
 
 export interface LevelMeta {
@@ -106,6 +108,8 @@ export class LevelBuilder {
   private needles: NeedleGate[] = [];
   private echoLocks: EchoLock[] = [];
   private tidals: TidalZone[] = [];
+  private crystals: Crystal[] = [];
+  private rhythmMarkers: RhythmMarker[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -616,6 +620,66 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * v2.9 Cristaux : une plateforme de cristal qui se brise en rythme. Elle est
+   * solide pendant `active` temps à partir d'un demi-temps avant l'arrivée
+   * nominale, puis elle éclate et revient au cycle suivant (`period` temps).
+   */
+  crystalSlab(
+    beat: number,
+    beats: number,
+    height = 0,
+    opts: { period?: number; active?: number; cue?: boolean; lead?: number; shards?: number } = {},
+  ): this {
+    const period = opts.period ?? 8;
+    const active = Math.min(Math.max(opts.active ?? Math.max(beats + 2, 3), 1), period - 0.5);
+    const x0 = this.X(beat);
+    const w = Math.round(beats * this.bpx);
+    // La fenêtre s'ouvre un demi-temps avant l'arrivée nominale (juste sur le tempo).
+    const offsetBeats = (((0.5 - beat) % period) + period) % period;
+    this.crystals.push({
+      x: Math.round(x0),
+      y: GROUND_Y - height,
+      w,
+      h: SLAB_THICKNESS,
+      periodBeats: period,
+      activeBeats: active,
+      offsetBeats,
+    });
+    if (opts.cue !== false) this.cues.push({ x: Math.round(x0) - (opts.lead ?? 44), type: 'jump' });
+    for (let i = 0; i < (opts.shards ?? 0); i++) {
+      this.addShardAt(x0 + Math.min(w - 22, Math.max(w * 0.62, 250 + i * 34)), GROUND_Y - height - 34);
+    }
+    return this;
+  }
+
+  /**
+   * v2.9 Cristaux : un gouffre franchi par une plateforme de cristal qui
+   * s'éveille sur le tempo, se brise après le passage et revient au cycle suivant.
+   */
+  crystalBridge(
+    beat: number,
+    beats = 2.2,
+    opts: { period?: number; active?: number; shards?: number; lead?: number } = {},
+  ): this {
+    const x0 = this.X(beat);
+    const w = beats * this.bpx;
+    this.pit(beat, beats);
+    this.crystalSlab(beat, beats, 0, { ...opts, cue: false });
+    this.cues.push({ x: x0 - (opts.lead ?? 24), type: 'jump' });
+    for (let i = 0; i < (opts.shards ?? 0); i++) {
+      const sx = Math.min(x0 + w - 22, Math.max(x0 + w * 0.68, x0 + 252 + i * 30));
+      this.addShardAt(sx, GROUND_Y - 34);
+    }
+    return this;
+  }
+
+  /** v2.9 Atelier libre : un marqueur de rythme (poste lumineux sur le tempo). */
+  marker(beat: number, height = 0, dx = 0): this {
+    this.rhythmMarkers.push({ x: Math.round(this.X(beat) + dx), y: GROUND_Y - height, beat });
+    return this;
+  }
+
   /** Floating platform that rides the tide: its top rises and falls with the beat. */
   floatSlab(beat: number, beats: number, height = 14, opts: { amp?: number; periodBeats?: number; offsetBeats?: number; cue?: boolean; lead?: number } = {}): Solid {
     const solid = this.addSolid({
@@ -666,6 +730,20 @@ export class LevelBuilder {
     const ls = [...lanes].sort((a, b) => a - b);
     this.bossAttacks.push({ id: this.nextId++, kind: 'wave', x, y: Math.round(GROUND_Y - height - h), w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats, lanes: ls.length < 3 ? ls : undefined });
     if (opts.jump !== false) this.cues.push({ x: xC - (opts.lead ?? 142), type: 'jump' });
+    return this;
+  }
+
+  /** Boss 11 (v2.9) : un faisceau de lumière qui découpe le sol sur un ou plusieurs couloirs. */
+  bossBeam(beat: number, lanes: number[], opts: { w?: number; h?: number; jump?: boolean; lead?: number; height?: number; activeBeats?: number } = {}): this {
+    const w = opts.w ?? 84;
+    const h = opts.h ?? 178;
+    const height = opts.height ?? 0;
+    const xC = this.X(beat);
+    const x = Math.round(xC - w / 2);
+    const activeBeats = opts.activeBeats ?? 0.9;
+    const ls = [...lanes].sort((a, b) => a - b);
+    this.bossAttacks.push({ id: this.nextId++, kind: 'beam', x, y: Math.round(GROUND_Y - height - h), w, h, tellBeat: beat - 4, hitBeat: beat, activeBeats, lanes: ls.length < 3 ? ls : undefined });
+    if (opts.jump !== false) this.cues.push({ x: xC - (opts.lead ?? 146), type: 'jump' });
     return this;
   }
 
@@ -959,6 +1037,8 @@ export class LevelBuilder {
       ...(this.needles.length ? { needles: this.needles } : {}),
       ...(this.echoLocks.length ? { echoLocks: this.echoLocks } : {}),
       ...(this.tidals.length ? { tidals: this.tidals } : {}),
+      ...(this.crystals.length ? { crystals: this.crystals } : {}),
+      ...(this.rhythmMarkers.length ? { rhythmMarkers: this.rhythmMarkers } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
       ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),

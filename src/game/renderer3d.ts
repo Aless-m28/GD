@@ -20,8 +20,8 @@ import type { RenderLook } from './look';
 // Le moteur 2D de secours (et les portraits) est chargé à la demande : il ne
 // fait pas partie du JS initial du premier écran.
 type Renderer2D = import('./renderer').Renderer;
-import { GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
-import { beatAtX, isEchoLockSolid, tideWaterY } from './sim';
+import { Crystal, GROUND_Y, Level, PLAYER_H, PLAYER_W, RunState, START_X, TideZone } from './types';
+import { beatAtX, crystalPhase, isCrystalActive, isEchoLockSolid, tideWaterY } from './sim';
 import type { GhostPose } from './ghost';
 import { themeForLevel, themeForWorld, WorldTheme } from './worlds';
 
@@ -153,6 +153,17 @@ interface NeedleBase {
   period: number;
 }
 
+interface CrystalBase {
+  x: number;
+  y: number;
+  z: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  ry: number;
+  crystal: Crystal;
+}
+
 interface GameScene {
   levelId: string;
   group: THREE.Group;
@@ -176,6 +187,10 @@ interface GameScene {
   needles: { mesh: THREE.InstancedMesh; base: NeedleBase[] } | null;
   /** v2.7: echo lock barriers (one instanced mesh, shown while solid). */
   echoLocks: { mesh: THREE.InstancedMesh; base: { x: number; y: number; z: number; w: number; h: number }[] } | null;
+  /** v2.9: crystal platforms (one instanced mesh; they vanish when shattered and return on the beat). */
+  crystals: { mesh: THREE.InstancedMesh; base: CrystalBase[] } | null;
+  /** v2.9: rhythm markers of the Atelier libre (one instanced mesh, pulsing on the beat). */
+  markers: { mesh: THREE.InstancedMesh; base: { x: number; y: number; z: number }[] } | null;
   lane: number;
 }
 
@@ -1123,6 +1138,41 @@ export class Renderer3D {
       disposables.push(lockGeo, lockMat);
       echoLocks = { mesh: lockMesh, base: lockBase };
     }
+    // ── v2.9 crystal platforms (World XV): faceted octahedra, dragged in and out by the beat.
+    let crystals: GameScene['crystals'] = null;
+    if (level.crystals && level.crystals.length > 0) {
+      const crystalGeo = new THREE.OctahedronGeometry(1, 0);
+      const crystalMat = new THREE.MeshStandardMaterial({ color: theme.glow, emissive: theme.accent, emissiveIntensity: 0.9, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.86 });
+      const crystalBase: CrystalBase[] = level.crystals.map((c) => {
+        const p = place(c.x + c.w / 2, c.y + c.h / 2, 1);
+        return {
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          sx: Math.max(0.3, (c.w * S) * 0.5),
+          sy: Math.max(0.2, (c.h * S) * 2.4 * 0.5),
+          sz: 1.55,
+          ry: p.ry,
+          crystal: c,
+        };
+      });
+      const crystalItems: Instance[] = crystalBase.map((b) => ({ x: b.x, y: b.y, z: b.z, sx: b.sx, sy: b.sy, sz: b.sz, ry: b.ry }));
+      const crystalMesh = this.instanced(crystalGeo, crystalMat, crystalItems, group, disposables, false, false, false);
+      if (crystalMesh) crystals = { mesh: crystalMesh, base: crystalBase };
+    }
+    // ── v2.9 rhythm markers (Atelier libre): small luminous posts, pulsing on the beat.
+    let markers: GameScene['markers'] = null;
+    if (level.rhythmMarkers && level.rhythmMarkers.length > 0) {
+      const markerGeo = new THREE.ConeGeometry(0.22, 1, 6);
+      const markerMat = new THREE.MeshStandardMaterial({ color: theme.accent, emissive: theme.glow, emissiveIntensity: 1.15, roughness: 0.25, metalness: 0.2 });
+      const markerBase = level.rhythmMarkers.map((m) => {
+        const p = place(m.x, m.y - 62, 1);
+        return { x: p.x, y: p.y, z: p.z };
+      });
+      const markerItems: Instance[] = markerBase.map((b) => ({ x: b.x, y: b.y, z: b.z, sx: 1, sy: 1.24, sz: 1 }));
+      const markerMesh = this.instanced(markerGeo, markerMat, markerItems, group, disposables, false, false, false);
+      if (markerMesh) markers = { mesh: markerMesh, base: markerBase };
+    }
 
     // ── Checkpoint arch and finish ring
     let checkpointRing: THREE.Mesh | null = null;
@@ -1172,7 +1222,7 @@ export class Renderer3D {
       bossRing.position.copy(bossCore.position);
       group.add(bossRing);
       disposables.push(coreGeo, coreMat, ringGeo, ringMat);
-      const atkGeo = level.boss.id === 'boss6' ? new THREE.ConeGeometry(0.55, 0.95, 10) : new THREE.OctahedronGeometry(0.5, 0);
+      const atkGeo = level.boss.id === 'boss6' ? new THREE.ConeGeometry(0.55, 0.95, 10) : level.boss.id === 'boss11' ? new THREE.BoxGeometry(0.7, 1, 0.7) : new THREE.OctahedronGeometry(0.5, 0);
       const atkMat = new THREE.MeshStandardMaterial({ color: COLORS.danger, emissive: '#ff2d55', emissiveIntensity: 1.2, roughness: 0.3 });
       bossAttacks = new THREE.InstancedMesh(atkGeo, atkMat, Math.max(1, level.bossAttacks?.length ?? 1));
       bossAttacks.count = 0;
@@ -1201,6 +1251,8 @@ export class Renderer3D {
     const echos = theme.art === 'echos' || theme.art.startsWith('echo_');
     const aigGivre = theme.art === 'aiguille_givre';
     const aigTourbillon = theme.art === 'aiguille_tourbillon';
+    // v2.9 World XV: a crystal palace — floating prisms and tall shards around the path.
+    const cristaux = theme.art === 'cristaux' || theme.art.startsWith('cristal_');
     const arches: Instance[] = [];
     const rings: Instance[] = [];
     const towers: Instance[] = [];
@@ -1217,7 +1269,7 @@ export class Renderer3D {
     const ringMatDeco = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent2, emissiveIntensity: 0.5, roughness: 0.35, metalness: 0.4 });
     const towerMat = new THREE.MeshStandardMaterial({ color: theme.mid, roughness: 0.8, metalness: 0.08 });
     const islandMat = new THREE.MeshStandardMaterial({ color: theme.far, roughness: 0.9, metalness: 0.05 });
-    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : (aiguilles || echos) ? 0.12 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const shaftMat = new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: theme.art.startsWith('fond') ? 0.16 : (aiguilles || echos || cristaux) ? 0.12 : 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     const startXu = wx(level.startX) - 6;
     const endXu = wx(level.finishX) + 14;
     const skipDecorUntil = wx(level.startX) + 7;
@@ -1227,6 +1279,8 @@ export class Renderer3D {
     let nextIsland = startXu + 5;
     let nextStairs = startXu + 7;
     let nextShaft = startXu + 3;
+    let nextPrism = startXu + 4;
+    const cristalDeco: Instance[] = [];
     const step = 6.2 * decorDensity;
     for (let xu = startXu; xu < endXu; xu += 1.1) {
       const zc = curveZ(xu);
@@ -1281,6 +1335,22 @@ export class Renderer3D {
         const side = rand() < 0.5 ? -1 : 1;
         shafts.push({ x: xu, y: 5.5, z: zc + side * ((lanes === 3 ? 5.8 : 3.8) + rand() * 3), sx: 2.6 + rand() * 2.4, sy: 15, sz: 1, ry: -Math.atan(curveSlope(xu)) + side * 0.5 });
       }
+      if (cristaux && xu >= nextPrism) {
+        nextPrism += step * (0.62 + rand() * 0.85);
+        if (xu < skipDecorUntil) continue;
+        const side = rand() < 0.5 ? -1 : 1;
+        const h = 4.5 + rand() * 9.5;
+        cristalDeco.push({
+          x: xu,
+          y: h * 0.34 + rand() * 1.8,
+          z: zc + side * ((lanes === 3 ? 7.4 : 5.2) + rand() * 3.6),
+          sx: 0.7 + rand() * 1.0,
+          sy: h,
+          sz: 0.7 + rand() * 1.0,
+          ry: rand() * Math.PI,
+          rz: (rand() - 0.5) * 0.35,
+        });
+      }
     }
     // v2.4: local gravity fields are drawn as additive light curtains inside the
     // existing shaft instancing batch (zero extra draw call): a golden arch of
@@ -1310,7 +1380,13 @@ export class Renderer3D {
     const islandMesh = this.instanced(islandGeo, islandMat, islands, group, disposables, false, false, false);
     const stairsMesh = this.instanced(stepGeo, islandMat.clone(), stairs, group, disposables, false, false, false);
     const shaftMesh = this.instanced(shaftGeo, shaftMat, shafts, group, disposables, false, false, false);
-    for (const m of [archMesh, ringMeshD, towerMesh, islandMesh, stairsMesh, shaftMesh]) {
+    let prismMesh: THREE.InstancedMesh | null = null;
+    if (cristalDeco.length > 0) {
+      const prismGeo = new THREE.OctahedronGeometry(0.62, 0);
+      const prismMat = new THREE.MeshStandardMaterial({ color: theme.accent2, emissive: theme.accent, emissiveIntensity: 0.75, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.78 });
+      prismMesh = this.instanced(prismGeo, prismMat, cristalDeco, group, disposables, false, false, false);
+    }
+    for (const m of [archMesh, ringMeshD, towerMesh, islandMesh, stairsMesh, shaftMesh, prismMesh]) {
       if (m) m.frustumCulled = true;
     }
     // Make sure unused geos are disposed too.
@@ -1338,6 +1414,8 @@ export class Renderer3D {
       glass,
       needles,
       echoLocks,
+      crystals,
+      markers,
       lane: lanes,
     };
     this.trailPts = [];
@@ -1922,7 +2000,12 @@ export class Renderer3D {
           this.tmpObj.rotation.set(this.time, this.time * 1.3, 0);
           if (a.kind === 'wave') this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), 1.7);
           else if (a.kind === 'bell') this.tmpObj.scale.set(s * (a.w * S) * 0.95, s * (a.h * S) * 0.85, s * (a.w * S) * 0.95);
-          else this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), s * (a.w * S));
+          else if (a.kind === 'beam') {
+            // v2.9 Le Prisme: a tall light beam slices the floor; a low beam is a wide glint just above it.
+            this.tmpObj.rotation.set(0, 0, 0);
+            if (a.h <= 50) this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), 1.9);
+            else this.tmpObj.scale.set(s * (a.w * S) * 0.55, s * (a.h * S), 1.2);
+          } else this.tmpObj.scale.set(s * (a.w * S), s * (a.h * S), s * (a.w * S));
           this.tmpObj.updateMatrix();
           if (n < sc.bossAttacks.instanceMatrix.count) {
             sc.bossAttacks.setMatrixAt(n, this.tmpObj.matrix);
@@ -1963,6 +2046,42 @@ export class Renderer3D {
         sc.echoLocks.mesh.setMatrixAt(i, this.tmpObj.matrix);
       }
       sc.echoLocks.mesh.instanceMatrix.needsUpdate = true;
+    }
+    // v2.9 crystals: full and shimmering inside their active window, broken stubs otherwise.
+    if (sc.crystals) {
+      const base = sc.crystals.base;
+      for (let i = 0; i < base.length; i++) {
+        const b = base[i];
+        const active = isCrystalActive(b.crystal, state.beat);
+        this.tmpObj.position.set(b.x, b.y, b.z);
+        this.tmpObj.rotation.set(0, b.ry, 0);
+        if (active) {
+          const phaseBeats = crystalPhase(b.crystal, state.beat) * b.crystal.periodBeats;
+          const wake = 0.28 + 0.72 * Math.min(1, phaseBeats / 0.35);
+          const shimmer = 0.96 + 0.06 * Math.sin(this.time * 7 + i * 1.7);
+          this.tmpObj.scale.set(b.sx * (0.82 + 0.18 * wake), b.sy * wake * shimmer, b.sz);
+        } else {
+          // Shattered: a few small shards left low on the lane, gone until the next cycle.
+          this.tmpObj.position.set(b.x, b.y - b.sy * 1.25, b.z);
+          this.tmpObj.scale.set(b.sx * 0.18, b.sy * 0.12, b.sz * 0.18);
+        }
+        this.tmpObj.updateMatrix();
+        sc.crystals.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sc.crystals.mesh.instanceMatrix.needsUpdate = true;
+    }
+    // v2.9 rhythm markers: pulsing luminous posts on the beat.
+    if (sc.markers) {
+      const pulse = 0.86 + 0.26 * Math.abs(Math.sin(Math.PI * state.beat));
+      for (let i = 0; i < sc.markers.base.length; i++) {
+        const b = sc.markers.base[i];
+        this.tmpObj.position.set(b.x, b.y, b.z);
+        this.tmpObj.rotation.set(0, state.beat * 1.4 + i, 0);
+        this.tmpObj.scale.set(1, 1.24 * pulse, 1);
+        this.tmpObj.updateMatrix();
+        sc.markers.mesh.setMatrixAt(i, this.tmpObj.matrix);
+      }
+      sc.markers.mesh.instanceMatrix.needsUpdate = true;
     }
     // v2.6 rotating needles: horizontal (open) on the beat, vertical (closed) halfway between beats.
     if (sc.needles) {

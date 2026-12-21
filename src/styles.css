@@ -2095,7 +2095,7 @@ button.story-card:hover { transform: translateY(-2px); border-color: rgba(255, 2
 .editor-tool:hover { border-color: rgba(255,210,140,0.55); }
 .editor-tool.active { background: rgba(255,207,122,0.2); border-color: #ffcf7a; color: #fff3d8; }
 .editor-canvas-wrap { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; overflow-x: auto; }
-#editor-canvas { width: 100%; height: auto; border-radius: 12px; touch-action: none; cursor: crosshair; display: block; }
+#editor-canvas, #libre-canvas { width: 100%; height: auto; border-radius: 12px; touch-action: none; cursor: crosshair; display: block; }
 .editor-bottom { display: flex; flex-wrap: wrap; gap: 8px; }
 .editor-code { width: 100%; box-sizing: border-box; background: rgba(10,9,24,0.8); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; color: #ffe9c4; font-family: ui-monospace, monospace; font-size: 12px; padding: 8px 10px; resize: vertical; }
 .marathon-cta { margin: 10px 0 14px; }
@@ -2214,3 +2214,7 @@ button.story-card:hover { transform: translateY(-2px); border-color: rgba(255, 2
   .track-row .tr-origin, .track-row .tr-bpm { display: none; }
   .concept-grid { grid-template-columns: 1fr; }
 }
+
+/* v2.9 Atelier libre : pastille de cristal dans le HUD. */
+.hud-pill.crystal-pill { color: #ffe6b8; border-color: rgba(143, 216, 255, 0.35); }
+.hud-pill.crystal-pill.active { color: #dff5ff; border-color: rgba(143, 216, 255, 0.75); box-shadow: 0 0 12px rgba(143, 216, 255, 0.25); }

@@ -4,7 +4,7 @@
 import { TRACKS } from '../audio/tracks';
 import { WORLDS } from './worlds';
 
-export type ElemType = 'T' | 'P' | 'R' | 'B' | 'F' | 'O' | 'L' | 'V' | 'W' | 'I' | 'E' | 'X' | '*';
+export type ElemType = 'T' | 'P' | 'R' | 'B' | 'F' | 'O' | 'L' | 'V' | 'W' | 'I' | 'E' | 'X' | '*' | 'C' | 'M';
 
 export interface EditorElement {
   t: ElemType;
@@ -34,7 +34,7 @@ export const EDITOR_COLS_MAX = 48;
 export const EDITOR_ROWS_MIN = 4;
 export const EDITOR_ROWS_MAX = 8;
 
-const VALID_ELEMS = new Set<ElemType>(['T', 'P', 'R', 'B', 'F', 'O', 'L', 'V', 'W', 'I', 'E', 'X', '*']);
+const VALID_ELEMS = new Set<ElemType>(['T', 'P', 'R', 'B', 'F', 'O', 'L', 'V', 'W', 'I', 'E', 'X', '*', 'C', 'M']);
 
 let editorSeq = 0;
 export function newEditorId(): string {

@@ -1,4 +1,4 @@
-// End-to-end verification of VELUM v2.8 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
+// End-to-end verification of VELUM v2.9 in real Chromium (desktop, tablet, mobile) — 3D WebGL renderer.
 // Usage: BASE_URL=http://127.0.0.1:4173 node scripts/e2e.mjs
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -68,9 +68,9 @@ async function desktop(browser) {
   await page.screenshot({ path: path.join(OUT, 'desktop-home.png') });
 
   const tileCount = await page.locator('.home-tiles .tile').count();
-  check('Accueil : 10 tuiles de menu (dont Atelier et Récit)', tileCount === 10, `tuiles=${tileCount}`);
+  check('Accueil : 11 tuiles de menu (dont Atelier, Atelier libre et Récit)', tileCount === 11, `tuiles=${tileCount}`);
   const heroChips0 = await page.locator('.hero-chips').innerText();
-  check('Accueil : 14 mondes · 57 seuils annoncés', /\/57 niveaux/.test(heroChips0) && /\/171 fragments/.test(heroChips0), heroChips0.replace(/\s+/g, ' '));
+  check('Accueil : 15 mondes · 61 seuils annoncés', /\/61 niveaux/.test(heroChips0) && /\/183 fragments/.test(heroChips0), heroChips0.replace(/\s+/g, ' '));
   const title = await page.locator('.wordmark').innerText();
   check('Accueil : mot-symbole VELUM', title.trim() === 'VELUM');
 
@@ -136,11 +136,11 @@ async function desktop(browser) {
   // Sélection des niveaux.
   await page.locator('.nav-item[data-screen="levels"]').click();
   await page.waitForSelector('.levels-screen');
-  check('Niveaux : grille de 57 niveaux', (await page.locator('.grid-card').count()) === 57);
+  check('Niveaux : grille de 61 niveaux', (await page.locator('.grid-card').count()) === 61);
   await page.locator('.filter-chip[data-filter="Master"]').click();
   await page.waitForTimeout(200);
   const masterCount = await page.locator('.grid-card').count();
-  check('Niveaux : filtre Master', masterCount >= 2 && masterCount < 57, `${masterCount} niveaux`);
+  check('Niveaux : filtre Master', masterCount >= 2 && masterCount < 61, `${masterCount} niveaux`);
   await page.locator('.filter-chip[data-filter="all"]').click();
   await page.waitForTimeout(150);
 
@@ -154,12 +154,12 @@ async function desktop(browser) {
   check('Modes : Endless (5 paliers)', (await page.locator('.tier-list li').count()) === 5);
   await page.locator('.seg-tab[data-tab="timeattack"]').click();
   await page.waitForSelector('.ta-list');
-  check('Modes : Contre-la-montre (57 lignes)', (await page.locator('.ta-row').count()) === 57);
+  check('Modes : Contre-la-montre (61 lignes)', (await page.locator('.ta-row').count()) === 61);
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
-  check('Modes : Chrono — 14 mondes et 14 badges', (await page.locator('.chrono-seal-chip').count()) === 14 && (await page.locator('.chrono-world').count()) === 14);
+  check('Modes : Chrono — 15 mondes et 15 badges', (await page.locator('.chrono-seal-chip').count()) === 15 && (await page.locator('.chrono-world').count()) === 15);
   check('Modes : Chrono — Sceau des Cinq Mondes non décroché à zéro', (await page.locator('.chain-seal').getAttribute('data-chrono-seal')) === 'false');
-  check('Modes : Chrono — 57 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 57);
+  check('Modes : Chrono — 61 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 61);
   await page.screenshot({ path: path.join(OUT, 'desktop-chrono.png') });
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
@@ -167,8 +167,8 @@ async function desktop(browser) {
   check('Modes : Miroir — verrouillé sans niveau ouvert', (await page.locator('.mirror-row.locked').count()) > 0, `${await page.locator('.mirror-row.locked').count()} verrouillés`);
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Modes : Gardiens — 10 boss musicaux', (await page.locator('.boss-card').count()) === 10);
-  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 10);
+  check('Modes : Gardiens — 11 boss musicaux', (await page.locator('.boss-card').count()) === 11);
+  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 11);
   await page.screenshot({ path: path.join(OUT, 'desktop-bosses.png') });
   await page.locator('.seg-tab[data-tab="challenge"]').click();
   await page.waitForSelector('.contract-grid');
@@ -229,25 +229,25 @@ async function desktop(browser) {
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(400);
-  check('Personnalisation : 25 apparences', (await page.locator('.cos-card').count()) === 25);
+  check('Personnalisation : 27 apparences', (await page.locator('.cos-card').count()) === 27);
   check('Personnalisation : aperçu portrait dessiné', await page.evaluate(() => {
     const c = document.getElementById('portrait-canvas');
     return Boolean(c && c.width > 100 && c.height > 100);
   }));
   await page.locator('.seg-tab[data-cat="victory"]').click();
   await page.waitForTimeout(200);
-  check('Personnalisation : 11 animations de victoire', (await page.locator('.cos-card').count()) === 11);
+  check('Personnalisation : 12 animations de victoire', (await page.locator('.cos-card').count()) === 12);
   await page.screenshot({ path: path.join(OUT, 'desktop-customize.png') });
 
   // Succès.
   await page.locator('.nav-item[data-screen="achievements"]').click();
   await page.waitForSelector('.achievements-screen');
-  check('Succès : 91 cartes', (await page.locator('.ach-card').count()) === 91);
+  check('Succès : 99 cartes', (await page.locator('.ach-card').count()) === 99);
 
   // Statistiques.
   await page.locator('.nav-item[data-screen="stats"]').click();
   await page.waitForSelector('.stats-screen');
-  check('Statistiques : 20 cartes et 14 mondes', (await page.locator('.stat-card').count()) === 20 && (await page.locator('.world-stat').count()) === 14, `${await page.locator('.stat-card').count()} cartes`);
+  check('Statistiques : 20 cartes et 15 mondes', (await page.locator('.stat-card').count()) === 20 && (await page.locator('.world-stat').count()) === 15, `${await page.locator('.stat-card').count()} cartes`);
   const statsText = await page.locator('.stat-grid').innerText();
   check('Statistiques étendues : ratures, échos, Gardiens, Miroir, Chrono, Récit', /Ratures/.test(statsText) && /Échos/.test(statsText) && /Gardiens des Heures/.test(statsText) && /Mode Miroir/.test(statsText) && /Mode Chrono/.test(statsText) && /Récit/.test(statsText));
 
@@ -308,7 +308,7 @@ async function desktop(browser) {
   await page.waitForSelector('.home-screen');
   await waitRenderer(page);
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('Persistance : progression rechargée après reload', /4\/57/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('Persistance : progression rechargée après reload', /4\/61/.test(heroChips), heroChips.replace(/\s+/g, ' '));
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(300);
@@ -365,7 +365,7 @@ async function mobile(browser) {
   const overflowHome = await page.evaluate(() => document.querySelector('.ui-scroll')?.scrollWidth - window.innerWidth || 0);
   check('Mobile : accueil sans débordement horizontal', overflowHome <= 2, `débordement=${overflowHome}px`);
   const tilesMobile = await page.locator('.home-tiles .tile').count();
-  check('Mobile : 10 tuiles accessibles', tilesMobile === 10, `${tilesMobile} tuiles`);
+  check('Mobile : 11 tuiles accessibles', tilesMobile === 11, `${tilesMobile} tuiles`);
 
   await page.locator('.hero-cta .btn.primary').tap();
   await page.waitForSelector('.ui-game.touch-on .hud', { timeout: 10000 });
@@ -455,7 +455,7 @@ async function showcase(browser) {
   await dl.saveAs(tmp);
   const env = JSON.parse(fs.readFileSync(tmp, 'utf8'));
   const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-  for (let i = 1; i <= 57; i++) env.data.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+  for (let i = 1; i <= 61; i++) env.data.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
   for (const id of ['l01', 'l02', 'l03', 'l04', 'l05', 'l09', 'l14', 'l18', 'l22']) env.data.timeAttack[id] = { bestTime: 40, medal: 'or' };
   env.data.bosses = {
     boss1: { defeated: true, bestTime: 58.2, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -477,7 +477,7 @@ async function showcase(browser) {
   await page.waitForSelector('.modes-screen');
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Gardiens : 10 cartes, 4 vaincus, 1 scellé', (await page.locator('.boss-card').count()) === 10 && (await page.locator('.boss-card.done').count()) === 4 && (await page.locator('.boss-card.locked').count()) === 1, `${await page.locator('.boss-card.done').count()} vaincus`);
+  check('Gardiens : 11 cartes, 4 vaincus, 1 scellé', (await page.locator('.boss-card').count()) === 11 && (await page.locator('.boss-card.done').count()) === 4 && (await page.locator('.boss-card.locked').count()) === 1, `${await page.locator('.boss-card.done').count()} vaincus`);
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   const mirrorBtns = await page.locator('.mirror-row [data-action="mirror-start"]').count();
@@ -485,7 +485,7 @@ async function showcase(browser) {
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
   const goldChips = await page.locator('.chrono-seal-chip.on').count();
-  check('Chrono : un monde bouclé en or (Aubes) sur 13 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 14, `${goldChips} monde(s) bouclé(s)`);
+  check('Chrono : un monde bouclé en or (Aubes) sur 15 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 15, `${goldChips} monde(s) bouclé(s)`);
 
   // Lancer un niveau miroir du Théâtre : HUD avec Rature.
   await page.locator('.seg-tab[data-tab="mirror"]').click();
@@ -671,7 +671,7 @@ async function v21mer(browser) {
   // Sauvegarde avancée : 29 niveaux historiques + 3 Gardiens vaincus (ouvre la Mer Sans Fond et la Baleine).
   await page.evaluate(() => {
     const app = window.__velum;
-    for (let i = 1; i <= 57; i++) {
+    for (let i = 1; i <= 61; i++) {
       const k = `l${String(i).padStart(2, '0')}`;
       app.save.levels[k] = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
     }
@@ -688,9 +688,9 @@ async function v21mer(browser) {
   });
   await page.waitForTimeout(400);
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('v2.8 Accueil : /57 niveaux et /171 fragments', /\/57 niveaux/.test(heroChips) && /\/171 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('v2.9 Accueil : /61 niveaux et /183 fragments', /\/61 niveaux/.test(heroChips) && /\/183 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
   const homeText = await page.locator('.home-screen').innerText();
-  check('v2.8 Accueil : 68 pistes, 91 succès, 86 cosmétiques, 14 mondes annoncés', /68/.test(homeText) && /91/.test(homeText) && /86/.test(homeText) && /14\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 90));
+  check('v2.9 Accueil : 73 pistes, 99 succès, 94 cosmétiques, 15 mondes annoncés', /73/.test(homeText) && /99/.test(homeText) && /94/.test(homeText) && /(15|quinze)\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 90));
 
   // Options : bascule Mode Fantôme.
   await page.locator('.nav-item[data-screen="settings"]').click();
@@ -705,19 +705,19 @@ async function v21mer(browser) {
   await page.waitForTimeout(250);
   check('v2.1 Options : la bascule rallume le Mode Fantôme', (await page.evaluate(() => window.__velum.save.settings.ghost)) === true);
   const setText = await page.locator('.settings-screen').innerText();
-  check('v2.8 Options : version 2.8.0 et 57 niveaux / 29 miroirs / 68 pistes', /2\.8\.0/.test(setText) && /57/.test(setText) && /29/.test(setText) && /68/.test(setText));
+  check('v2.9 Options : version 2.9.0 et 61 niveaux / 29 miroirs / 73 pistes', /2\.9\.0/.test(setText) && /61/.test(setText) && /29/.test(setText) && /73/.test(setText));
 
   // Campagne : le monde VIII existe avec ses 4 niveaux (2 Hard + 2 Master).
   await page.locator('.nav-item[data-screen="campaign"]').click();
   await page.waitForSelector('.campaign-screen');
   const worldTabs = await page.locator('.world-tab').count();
-  check('v2.7 Campagne : 14 onglets de mondes', worldTabs === 14, `${worldTabs} onglets`);
+  check('v2.9 Campagne : 15 onglets de mondes', worldTabs === 15, `${worldTabs} onglets`);
   await page.locator('.world-tab[data-world="7"]').click();
   await page.waitForTimeout(300);
   const merCards = await page.locator('.level-card').count();
   const merText = await page.locator('.campaign-screen').innerText();
   check('v2.1 Campagne : La Mer Sans Fond, 4 niveaux, 2 Hard + 2 Master', merCards === 4 && /La Mer Sans Fond/.test(merText) && /Marées Hautes/.test(merText) && /La Baleine des Marées/.test(merText), `${merCards} cartes`);
-  check('v2.8 Campagne : les 10 Gardiens sont annoncés dans la Mer', /dix Gardiens|10 Gardiens/i.test(merText) && (await page.locator('.boss-row').count()) === 10);
+  check('v2.9 Campagne : les 11 Gardiens sont annoncés dans la Mer', /(onze|11)\s+Gardiens/i.test(merText) && (await page.locator('.boss-row').count()) === 11);
 
   // Mode Fantôme à l'écran : fantôme visible quand l'option est active, caché sinon.
   await page.evaluate(() => window.__velum.renderer.setQuality('high'));
@@ -834,7 +834,7 @@ async function v21mer(browser) {
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
   const bossText = await page.locator('.boss-panel').innerText();
-  check('v2.7 Gardiens : La Baleine des Marées listée, 10 cartes dont 3 vaincues', /La Baleine des Marées/.test(bossText) && /Le Carillonneur/.test(bossText) && /Le Miroir/.test(bossText) && (await page.locator('.boss-card').count()) === 10 && (await page.locator('.boss-card.done').count()) === 3);
+  check('v2.9 Gardiens : La Baleine des Marées listée, 11 cartes dont 3 vaincues', /La Baleine des Marées/.test(bossText) && /Le Carillonneur/.test(bossText) && /Le Miroir/.test(bossText) && /Le Prisme/.test(bossText) && (await page.locator('.boss-card').count()) === 11 && (await page.locator('.boss-card.done').count()) === 3);
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   check('v2.1 Miroir : toujours 29 niveaux (monde VIII exclu)', (await page.locator('.mirror-row').count()) === 29);
@@ -854,7 +854,7 @@ async function v22atelier(browser) {
   await waitRenderer(page);
   await page.waitForTimeout(500);
   const homeText = await page.locator('.home-screen').innerText();
-  check('v2.8 Accueil : Atelier et 68 pistes annoncés', /Atelier/.test(homeText) && /68/.test(homeText) && /Régisseur Inversé/.test(homeText));
+  check('v2.9 Accueil : Atelier libre et 73 pistes annoncés', /Atelier libre/.test(homeText) && /73/.test(homeText) && /Régisseur Inversé/.test(homeText));
 
   await page.locator('.nav-item[data-screen="atelier"]').click();
   await page.waitForSelector('.atelier-screen');
@@ -992,7 +992,7 @@ async function v22monde(browser) {
   await page.evaluate(() => {
     const app = window.__velum;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 57; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 61; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     app.save.bosses = {
       boss1: { defeated: true, bestTime: 58, completions: 1, deaths: 1, bestAccuracy: 95 },
       boss2: { defeated: true, bestTime: 61, completions: 1, deaths: 1, bestAccuracy: 95 },
@@ -1148,7 +1148,7 @@ async function v23duo(browser) {
   await page.locator('.seg-tab[data-tab="duo"]').click();
   await page.waitForSelector('.duo-setup');
   const setupText = await page.locator('.modes-screen').innerText();
-  check('v2.7 Duo : onglet dédié, règles claires et 57 niveaux au choix', /ZQSD/.test(setupText) && /[Ff]lèches/.test(setupText) && /Sauvetage/i.test(setupText) && /vies communes/i.test(setupText) && /Sauvetages/i.test(setupText) && (await page.locator('.duo-pick').count()) === 57, `niveaux=${await page.locator('.duo-pick').count()}`);
+  check('v2.9 Duo : onglet dédié, règles claires et 61 niveaux au choix', /ZQSD/.test(setupText) && /[Ff]lèches/.test(setupText) && /Sauvetage/i.test(setupText) && /vies communes/i.test(setupText) && /Sauvetages/i.test(setupText) && (await page.locator('.duo-pick').count()) === 61, `niveaux=${await page.locator('.duo-pick').count()}`);
   await page.locator('.duo-pick[data-id="l02"]').click();
   await page.waitForTimeout(150);
   await page.locator('[data-action="start-duo"]').first().click();
@@ -1379,18 +1379,18 @@ async function v23museum(browser) {
   await page.waitForSelector('.museum-card', { timeout: 8000 });
   const openMs = Date.now() - t0;
   const m0 = await page.evaluate(() => ({ visits: window.__velum.save.stats.museumVisits, cards: document.querySelectorAll('.museum-card').length, tabs: [...document.querySelectorAll('.museum-tabs .seg-tab')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()), stats: window.__velum.renderer.getStats(), text: document.querySelector('.museum-screen')?.innerText ?? '' }));
-  check('v2.7 Musée : salle dédiée dans les menus, visite comptée, 86 cosmétiques exposés', m0.visits === 1 && m0.cards === 86 && /Cosmétiques 86/.test(m0.tabs.join('|')) && /Carnet de concepts 24/.test(m0.tabs.join('|')) && /Musiques 68/.test(m0.tabs.join('|')) && /Succès 91/.test(m0.tabs.join('|')), `visite=${m0.visits} cartes=${m0.cards}`);
+  check('v2.9 Musée : salle dédiée dans les menus, visite comptée, 94 cosmétiques exposés', m0.visits === 1 && m0.cards === 94 && /Cosmétiques 94/.test(m0.tabs.join('|')) && /Carnet de concepts 26/.test(m0.tabs.join('|')) && /Musiques 73/.test(m0.tabs.join('|')) && /Succès 99/.test(m0.tabs.join('|')), `visite=${m0.visits} cartes=${m0.cards}`);
   check('v2.3 Musée : ouverture rapide (< 2 s) et budget 3D respecté', openMs < 2000 && m0.stats.drawCalls > 0 && m0.stats.drawCalls <= 40 && m0.stats.triangles <= 90000 && m0.stats.lights === 3, `${openMs} ms · ${m0.stats.drawCalls} calls, ${m0.stats.triangles} tris`);
   check('v2.3 Musée : chaque cosmétique a sa description ; Aile de Duo et Traînée de Musée présentes', /Aile de Duo/.test(m0.text) && /Traînée de Musée/.test(m0.text) && /Toujours disponible|Terminer/.test(m0.text));
   await page.locator('.museum-tabs [data-tab="concepts"]').click();
   await page.waitForSelector('.concept-card');
   const c0 = await page.evaluate(() => ({ cards: document.querySelectorAll('.concept-card').length, svgs: document.querySelectorAll('.concept-card svg').length, text: document.querySelector('.museum-body')?.innerText ?? '' }));
-  check('v2.7 Musée : carnet de concepts — 14 mondes et 10 Gardiens avec illustrations vectorielles', c0.cards === 24 && c0.svgs === 24 && /Échos/.test(c0.text) && /Miroir/.test(c0.text) && /Aubes/.test(c0.text) && /Métronome/.test(c0.text) && /Cantatrice/.test(c0.text) && /Horloger Noir/.test(c0.text) && /Baleine/.test(c0.text) && /Régisseur Inversé/.test(c0.text) && /Fondations/.test(c0.text) && /Beffroi/.test(c0.text) && /Serres de Verre/.test(c0.text) && /Jardinière/.test(c0.text) && /Aiguilles/.test(c0.text) && /Carillonneur/.test(c0.text));
+  check('v2.9 Musée : carnet de concepts — 15 mondes et 11 Gardiens avec illustrations vectorielles', c0.cards === 26 && c0.svgs === 26 && /Échos/.test(c0.text) && /Miroir/.test(c0.text) && /Aubes/.test(c0.text) && /Métronome/.test(c0.text) && /Cantatrice/.test(c0.text) && /Horloger Noir/.test(c0.text) && /Baleine/.test(c0.text) && /Régisseur Inversé/.test(c0.text) && /Fondations/.test(c0.text) && /Beffroi/.test(c0.text) && /Serres de Verre/.test(c0.text) && /Jardinière/.test(c0.text) && /Aiguilles/.test(c0.text) && /Carillonneur/.test(c0.text) && /Cristaux/.test(c0.text) && /Prisme/.test(c0.text));
   await page.screenshot({ path: path.join(OUT, 'desktop-v23-musee-concepts.png') });
   await page.locator('.museum-tabs [data-tab="tracks"]').click();
   await page.waitForSelector('.track-row');
   const tr0 = await page.evaluate(() => ({ rows: document.querySelectorAll('.track-row').length, text: document.querySelector('.track-list')?.innerText ?? '' }));
-  check('v2.7 Musée : 68 musiques avec nom et monde d’origine', tr0.rows === 68 && /Murmure|Reflet|Grand Miroir/.test(tr0.text) && /Horloge Inverse/.test(tr0.text) && /Gardien/.test(tr0.text) && /Vestibule/.test(tr0.text) && /Beffroi/.test(tr0.text) && /Fondations/.test(tr0.text) && /Jardinière/.test(tr0.text) && /Serres/.test(tr0.text) && /Minuterie|Carillonneur/.test(tr0.text), `pistes=${tr0.rows}`);
+  check('v2.9 Musée : 73 musiques avec nom et monde d’origine', tr0.rows === 73 && /Murmure|Reflet|Grand Miroir/.test(tr0.text) && /Horloge Inverse/.test(tr0.text) && /Gardien/.test(tr0.text) && /Vestibule/.test(tr0.text) && /Beffroi/.test(tr0.text) && /Fondations/.test(tr0.text) && /Jardinière/.test(tr0.text) && /Serres/.test(tr0.text) && /Minuterie|Carillonneur/.test(tr0.text), `pistes=${tr0.rows}`);
   await page.locator('.track-row [data-action="museum-play"]').first().click();
   await page.waitForTimeout(350);
   const playing = await page.evaluate(() => ({ track: window.__velum.museumTrack, playingRows: document.querySelectorAll('.track-row.playing').length, stop: document.querySelectorAll('.track-row [data-action="museum-stop"]').length }));
@@ -1402,7 +1402,7 @@ async function v23museum(browser) {
   await page.locator('.museum-tabs [data-tab="achievements"]').click();
   await page.waitForSelector('.museum-ach-row');
   const a0 = await page.evaluate(() => ({ rows: document.querySelectorAll('.museum-ach-row').length, text: document.querySelector('.museum-ach-list')?.innerText ?? '' }));
-  check('v2.7 Musée : 91 succès consultables, dont les nouveaux', a0.rows === 91 && /Échos|Miroir|Course aux échos/.test(a0.text) && /Duo/.test(a0.text) && /Sauveur|sauvetage/i.test(a0.text) && /Épreuve/i.test(a0.text) && /Visiteur|Musée/i.test(a0.text) && /Cinq aiguilles|cinq Gardiens/i.test(a0.text) && /Fondations|Beffroi|Relais/i.test(a0.text) && /Serres|Jardinière|Écho|Défi/i.test(a0.text) && /Carillonneur|Sprint|Premier Tour/i.test(a0.text), `succès=${a0.rows}`);
+  check('v2.9 Musée : 99 succès consultables, dont les nouveaux', a0.rows === 99 && /Échos|Miroir|Course aux échos/.test(a0.text) && /Duo/.test(a0.text) && /Sauveur|sauvetage/i.test(a0.text) && /Épreuve/i.test(a0.text) && /Visiteur|Musée/i.test(a0.text) && /Cinq aiguilles|cinq Gardiens/i.test(a0.text) && /Fondations|Beffroi|Relais/i.test(a0.text) && /Serres|Jardinière|Écho|Défi/i.test(a0.text) && /Carillonneur|Sprint|Premier Tour/i.test(a0.text), `succès=${a0.rows}`);
   await page.screenshot({ path: path.join(OUT, 'desktop-v23-musee.png') });
   check('v2.3 Musée : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
@@ -1439,7 +1439,7 @@ async function v23story(browser) {
   await page.waitForTimeout(250);
   await page.evaluate(() => {
     const s = window.__velum.save;
-    for (let i = 1; i <= 57; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
+    for (let i = 1; i <= 61; i++) s.levels[`l${String(i).padStart(2, '0')}`] = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
     for (const b of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5']) s.bosses[b] = { defeated: true, bestTime: 60, completions: 1, deaths: 0, bestAccuracy: 95 };
     window.__velum.storyLang = 'fr';
     window.__velum.go('story');
@@ -1619,7 +1619,7 @@ async function v24foundations(browser) {
   await page.waitForSelector('.museum-screen');
   await page.waitForSelector('.museum-card');
   const mStart = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-card').length, tabs: [...document.querySelectorAll('.museum-tabs .seg-tab')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join('|'), fragTab: document.querySelectorAll('.museum-tabs [data-tab="fragments"]').length, text: document.querySelector('.museum-screen')?.innerText ?? '' }));
-  check('v2.7 Musée : 86 cosmétiques, onglet Fragments 23 et nouveaux cosmétiques exposés', mStart.cards === 86 && /Fragments\s*23/.test(mStart.tabs) && mStart.fragTab === 1 && /Fondation|Beffroi|Relais|Cloches/.test(mStart.text), `cartes=${mStart.cards} onglets=${mStart.tabs}`);
+  check('v2.9 Musée : 94 cosmétiques, onglet Fragments 23 et nouveaux cosmétiques exposés', mStart.cards === 94 && /Fragments\s*23/.test(mStart.tabs) && mStart.fragTab === 1 && /Fondation|Beffroi|Relais|Cloches/.test(mStart.text), `cartes=${mStart.cards} onglets=${mStart.tabs}`);
   await page.evaluate(() => document.querySelector('.museum-tabs [data-tab="fragments"]')?.click());
   await page.waitForSelector('.museum-frag-card');
   const f0 = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-frag-card').length, locked: document.querySelectorAll('.museum-frag-card.locked').length, unlocked: document.querySelectorAll('.museum-frag-card:not(.locked)').length, text: document.querySelector('.museum-frag-list')?.innerText ?? '' }));
@@ -1629,7 +1629,7 @@ async function v24foundations(browser) {
   await page.evaluate(() => {
     const app = window.__velum;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 57; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 61; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     for (const id of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9']) app.save.bosses[id] = { defeated: true, bestTime: 55, completions: 1, deaths: 0, bestAccuracy: 95 };
     app.save.stats.localGravity = 12;
     app.save.stats.relaisRuns = 3;
@@ -1641,11 +1641,11 @@ async function v24foundations(browser) {
   await page.evaluate(() => document.querySelector('.museum-tabs [data-tab="fragments"]')?.click());
   await page.waitForSelector('.museum-frag-card');
   const f1 = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-frag-card').length, locked: document.querySelectorAll('.museum-frag-card.locked').length, text: document.querySelector('.museum-frag-list')?.innerText ?? '', ach: document.querySelectorAll('.museum-tabs [data-tab="achievements"]').length }));
-  check('v2.7 Musée fragments : 171 étoiles + 10 Gardiens débloquent tous les fragments, dont l’épilogue final', f1.cards === 23 && f1.locked === 0 && /La Cinquième Aiguille|Épilogue/i.test(f1.text) && f1.ach === 1, `scellés=${f1.locked}`);
+  check('v2.9 Musée fragments : 183 étoiles + 11 Gardiens débloquent tous les fragments, dont l’épilogue final', f1.cards === 23 && f1.locked === 0 && /La Cinquième Aiguille|Épilogue/i.test(f1.text) && f1.ach === 1, `scellés=${f1.locked}`);
   await page.evaluate(() => document.querySelector('.museum-tabs [data-tab="achievements"]')?.click());
   await page.waitForSelector('.museum-ach-row');
   const a1 = await page.evaluate(() => ({ rows: document.querySelectorAll('.museum-ach-row').length, got: document.querySelectorAll('.museum-ach-row.on').length, text: document.querySelector('.museum-ach-list')?.innerText ?? '' }));
-  check('v2.8 Succès : 91 lignes au Musée, les nouveaux succès sont validés par la sauvegarde complète', a1.rows === 91 && a1.got >= 5 && /Fondations|Beffroi/.test(a1.text), `validés=${a1.got}/${a1.rows}`);
+  check('v2.9 Succès : 99 lignes au Musée, les nouveaux succès sont validés par la sauvegarde complète', a1.rows === 99 && a1.got >= 5 && /Fondations|Beffroi/.test(a1.text), `validés=${a1.got}/${a1.rows}`);
   check('v2.4 Monde X / Beffroi / Relais / Musée : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
 }
@@ -1781,7 +1781,7 @@ async function v25partage(browser) {
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForTimeout(300);
   const bossTab = await page.evaluate(() => ({ cards: document.querySelectorAll('.boss-card').length, text: document.querySelector('.modes-screen')?.innerText ?? '', btn: document.querySelectorAll('[data-action="boss-start"][data-id="boss7"]').length }));
-  check('v2.7 Gardiens : 9 cartes dont La Jardinière et Le Carillonneur ouverts après les Serres', bossTab.cards === 10 && bossTab.btn === 1 && /La Jardinière/.test(bossTab.text) && /Vrilles/i.test(bossTab.text) && /Racines/i.test(bossTab.text) && /Jardinière/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
+  check('v2.9 Gardiens : 11 cartes dont La Jardinière et Le Carillonneur ouverts après les Serres', bossTab.cards === 11 && bossTab.btn === 1 && /La Jardinière/.test(bossTab.text) && /Vrilles/i.test(bossTab.text) && /Racines/i.test(bossTab.text) && /Jardinière/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
   await page.locator('[data-action="boss-start"][data-id="boss7"]').click();
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(650);
@@ -1848,7 +1848,7 @@ async function v25partage(browser) {
   await page.locator('.seg-tab[data-tab="echo"]').click();
   await page.waitForTimeout(250);
   const echoPanel = await page.locator('.mode-body').innerText();
-  check('v2.5 Mode Écho : onglet dédié, fantôme du meilleur essai décalé de 1,5 s, niveau choisi', /Mode Écho/i.test(echoPanel) && /1,5\s*s/i.test(echoPanel) && /meilleur essai/i.test(echoPanel) && (await page.locator('.duo-pick').count()) === 57, echoPanel.replace(/\s+/g, ' ').slice(0, 100));
+  check('v2.5 Mode Écho : onglet dédié, fantôme du meilleur essai décalé de 1,5 s, niveau choisi', /Mode Écho/i.test(echoPanel) && /1,5\s*s/i.test(echoPanel) && /meilleur essai/i.test(echoPanel) && (await page.locator('.duo-pick').count()) === 61, echoPanel.replace(/\s+/g, ' ').slice(0, 100));
   await page.locator('[data-action="echo-select"][data-id="l42"]').click();
   await page.waitForTimeout(200);
   await page.locator('[data-action="echo-start"]').click();
@@ -1868,7 +1868,7 @@ async function v25partage(browser) {
   await page.waitForSelector('.museum-screen');
   await page.waitForTimeout(350);
   const mStart = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-card').length, tabs: [...document.querySelectorAll('.museum-tabs .seg-tab')].map((b) => b.innerText).join('|'), text: document.querySelector('.museum-screen')?.innerText ?? '' }));
-  check('v2.7 Musée : 86 cosmétiques, 24 concepts, 68 musiques, 91 succès, 23 fragments, nouveaux cosmétiques des Aiguilles exposés', mStart.cards === 86 && /Cosmétiques\s*86/.test(mStart.tabs) && /Carnet de concepts\s*24/.test(mStart.tabs) && /Musiques\s*68/.test(mStart.tabs) && /Succès\s*91/.test(mStart.tabs) && /Fragments\s*23/.test(mStart.tabs) && /Peau de Serre|Aile de la Jardinière|Traînée de Vrille|Floraison de Verre/.test(mStart.text) && /Peau d.Aiguille|Aile du Carillonneur|Traînée de Cadran|Grand Carillon/.test(mStart.text), `cartes=${mStart.cards} onglets=${mStart.tabs}`);
+  check('v2.9 Musée : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments, nouveaux cosmétiques des Aiguilles exposés', mStart.cards === 94 && /Cosmétiques\s*94/.test(mStart.tabs) && /Carnet de concepts\s*26/.test(mStart.tabs) && /Musiques\s*73/.test(mStart.tabs) && /Succès\s*99/.test(mStart.tabs) && /Fragments\s*23/.test(mStart.tabs) && /Peau de Serre|Aile de la Jardinière|Traînée de Vrille|Floraison de Verre/.test(mStart.text) && /Peau d.Aiguille|Aile du Carillonneur|Traînée de Cadran|Grand Carillon/.test(mStart.text), `cartes=${mStart.cards} onglets=${mStart.tabs}`);
   await page.screenshot({ path: path.join(OUT, 'desktop-v25-musee.png') });
   check('v2.5 Monde XI / Jardinière / VLM3 / Défi / Écho / Musée : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
@@ -1888,7 +1888,7 @@ async function v26aiguilles(browser) {
   await page.evaluate(() => {
     const app = window.__velum;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 57; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 61; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     for (const id of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7']) app.save.bosses[id] = { defeated: true, bestTime: 55, completions: 1, deaths: 0, bestAccuracy: 95 };
     app.saveManager?.save?.(app.save);
     app.go('home');
@@ -1899,11 +1899,11 @@ async function v26aiguilles(browser) {
   // 1. Accueil et campagne : monde XII, 49 niveaux, 58 pistes.
   const homeText = await page.locator('.home-screen').innerText();
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('v2.8 Accueil : /57 niveaux et /171 fragments', /\/57 niveaux/.test(heroChips) && /\/171 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
-  check('v2.8 Accueil : 68 pistes, 91 succès, 86 cosmétiques, 14 mondes annoncés', /68/.test(homeText) && /91/.test(homeText) && /86/.test(homeText) && /14\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 110));
+  check('v2.9 Accueil : /61 niveaux et /183 fragments', /\/61 niveaux/.test(heroChips) && /\/183 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('v2.9 Accueil : 73 pistes, 99 succès, 94 cosmétiques, 15 mondes annoncés', /73/.test(homeText) && /99/.test(homeText) && /94/.test(homeText) && /(15|quinze)\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 110));
   await page.locator('[data-action="nav"][data-screen="campaign"]').first().click();
   await page.waitForSelector('.campaign-screen');
-  check('v2.7 Campagne : 14 onglets de mondes', (await page.locator('.world-tab').count()) === 14);
+  check('v2.9 Campagne : 15 onglets de mondes', (await page.locator('.world-tab').count()) === 15);
   await page.locator('.world-tab[data-world="11"]').click();
   await page.waitForTimeout(300);
   const world12 = await page.evaluate(() => ({
@@ -1977,7 +1977,7 @@ async function v26aiguilles(browser) {
     btn: document.querySelectorAll('.boss-card [data-action="boss-start"][data-id="boss8"]').length,
     text: document.querySelector('.modes-screen')?.innerText ?? '',
   }));
-  check('v2.7 Gardiens : 9 cartes dont Le Carillonneur (3 phases, cloches, notes, frappes, piste dédiée) ouvert après les Aiguilles', bossTab.cards === 10 && bossTab.btn === 1 && /Le Carillonneur/.test(bossTab.text) && /Carillon|Cloche/i.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
+  check('v2.9 Gardiens : 11 cartes dont Le Carillonneur (3 phases, cloches, notes, frappes, piste dédiée) ouvert après les Aiguilles', bossTab.cards === 11 && bossTab.btn === 1 && /Le Carillonneur/.test(bossTab.text) && /Carillon|Cloche/i.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
   await page.locator('.boss-card [data-action="boss-start"][data-id="boss8"]').click();
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(700);
@@ -2111,7 +2111,7 @@ async function v26aiguilles(browser) {
   await page.locator('.museum-tabs [data-tab="fragments"]').click();
   await page.waitForSelector('.museum-frag-card');
   const f26 = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-frag-card').length }));
-  check('v2.7 Musée : 86 cosmétiques, 24 concepts, 68 musiques, 91 succès, 23 fragments', m26.cards === 86 && c26.cards === 24 && c26.svgs === 24 && t26.rows === 68 && a26.rows === 91 && f26.cards === 23 && /Cosmétiques\s*86/.test(m26.tabs) && /Carnet de concepts\s*24/.test(m26.tabs) && /Musiques\s*68/.test(m26.tabs) && /Succès\s*91/.test(m26.tabs) && /Fragments\s*23/.test(m26.tabs), `cartes=${m26.cards} concepts=${c26.cards} musiques=${t26.rows} succès=${a26.rows} fragments=${f26.cards}`);
+  check('v2.9 Musée : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments', m26.cards === 94 && c26.cards === 26 && c26.svgs === 26 && t26.rows === 73 && a26.rows === 99 && f26.cards === 23 && /Cosmétiques\s*94/.test(m26.tabs) && /Carnet de concepts\s*26/.test(m26.tabs) && /Musiques\s*73/.test(m26.tabs) && /Succès\s*99/.test(m26.tabs) && /Fragments\s*23/.test(m26.tabs), `cartes=${m26.cards} concepts=${c26.cards} musiques=${t26.rows} succès=${a26.rows} fragments=${f26.cards}`);
   check('v2.6 Musée : monde XII, Le Carillonneur, romains VII/VIII, 4 nouvelles pistes et nouveaux cosmétiques exposés', /Les Aiguilles/.test(c26.text) && /Le Carillonneur/.test(c26.text) && /VIII/.test(c26.text) && /Minuterie|Tourbillon/.test(t26.text) && /Carillonneur/.test(t26.text) && /Peau d.Aiguille|Aile du Carillonneur|Traînée de Cadran|Grand Carillon|Ressorts d.Acier|Clochettes/.test(m26.text) && /Premier Tour|Deux Tours|Mécanique de Précision/.test(a26.text));
   await page.locator('.museum-tabs [data-tab="cosmetics"]').click();
   await page.waitForSelector('.museum-card');
@@ -2137,7 +2137,7 @@ async function v27echos(browser) {
   await page.evaluate(() => {
     const app = window.__velum;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 57; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 61; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     for (const id of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8']) app.save.bosses[id] = { defeated: true, bestTime: 55, completions: 1, deaths: 0, bestAccuracy: 95 };
     app.saveManager?.save?.(app.save);
     app.go('home');
@@ -2148,11 +2148,11 @@ async function v27echos(browser) {
   // 1. Accueil et campagne : monde XIII, 53 niveaux, 63 pistes.
   const homeText = await page.locator('.home-screen').innerText();
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('v2.8 Accueil : /57 niveaux et /171 fragments', /\/57 niveaux/.test(heroChips) && /\/171 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
-  check('v2.8 Accueil : 68 pistes, 91 succès, 86 cosmétiques, 14 mondes annoncés', /68/.test(homeText) && /91/.test(homeText) && /86/.test(homeText) && /14\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 110));
+  check('v2.9 Accueil : /61 niveaux et /183 fragments', /\/61 niveaux/.test(heroChips) && /\/183 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('v2.9 Accueil : 73 pistes, 99 succès, 94 cosmétiques, 15 mondes annoncés', /73/.test(homeText) && /99/.test(homeText) && /94/.test(homeText) && /(15|quinze)\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 110));
   await page.locator('[data-action="nav"][data-screen="campaign"]').first().click();
   await page.waitForSelector('.campaign-screen');
-  check('v2.7 Campagne : 14 onglets de mondes', (await page.locator('.world-tab').count()) === 14);
+  check('v2.9 Campagne : 15 onglets de mondes', (await page.locator('.world-tab').count()) === 15);
   await page.locator('.world-tab[data-world="12"]').click();
   await page.waitForTimeout(300);
   const world13 = await page.evaluate(() => ({
@@ -2222,7 +2222,7 @@ async function v27echos(browser) {
     btn: document.querySelectorAll('.boss-card [data-action="boss-start"][data-id="boss9"]').length,
     text: document.querySelector('.modes-screen')?.innerText ?? '',
   }));
-  check('v2.7 Gardiens : 9 cartes dont Le Miroir ouvert après les Échos', bossTab.cards === 10 && bossTab.btn === 1 && /Le Miroir/.test(bossTab.text) && /Reflet|Échos/i.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
+  check('v2.9 Gardiens : 11 cartes dont Le Miroir ouvert après les Échos', bossTab.cards === 11 && bossTab.btn === 1 && /Le Miroir/.test(bossTab.text) && /Reflet|Échos/i.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
   await page.locator('.boss-card [data-action="boss-start"][data-id="boss9"]').click();
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(700);
@@ -2344,7 +2344,7 @@ async function v27echos(browser) {
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(OUT, 'desktop-v27-course-top.png') });
 
-  // 5. Musée à jour : 86 cosmétiques, 24 concepts, 68 musiques, 91 succès, 23 fragments.
+  // 5. Musée à jour : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments.
   await page.evaluate(() => window.__velum.go('museum'));
   await page.waitForSelector('.museum-card', { timeout: 15000 });
   await page.waitForTimeout(400);
@@ -2366,7 +2366,7 @@ async function v27echos(browser) {
   await page.locator('.museum-tabs [data-tab="fragments"]').click();
   await page.waitForSelector('.museum-frag-card');
   const f27 = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-frag-card').length }));
-  check('v2.7 Musée : 86 cosmétiques, 24 concepts, 68 musiques, 91 succès, 23 fragments', m27.cards === 86 && c27.cards === 24 && c27.svgs === 24 && t27.rows === 68 && a27.rows === 91 && f27.cards === 23 && /Cosmétiques\s*86/.test(m27.tabs) && /Carnet de concepts\s*24/.test(m27.tabs) && /Musiques\s*68/.test(m27.tabs) && /Succès\s*91/.test(m27.tabs) && /Fragments\s*23/.test(m27.tabs), `cartes=${m27.cards} concepts=${c27.cards} musiques=${t27.rows} succès=${a27.rows} fragments=${f27.cards}`);
+  check('v2.9 Musée : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments', m27.cards === 94 && c27.cards === 26 && c27.svgs === 26 && t27.rows === 73 && a27.rows === 99 && f27.cards === 23 && /Cosmétiques\s*94/.test(m27.tabs) && /Carnet de concepts\s*26/.test(m27.tabs) && /Musiques\s*73/.test(m27.tabs) && /Succès\s*99/.test(m27.tabs) && /Fragments\s*23/.test(m27.tabs), `cartes=${m27.cards} concepts=${c27.cards} musiques=${t27.rows} succès=${a27.rows} fragments=${f27.cards}`);
   check('v2.7 Musée : monde XIII Les Échos, Le Miroir, romans XII/XIII, 5 nouvelles pistes et nouveaux cosmétiques exposés', /Les Échos/.test(c27.text) && /Le Miroir/.test(c27.text) && /XIII/.test(c27.text) && /Murmure|Reflet|Grand Miroir/.test(t27.text) && /Miroir/.test(t27.text) && /Peau d.Écho|Aile du Miroir|Traînée de Clone|Traînée de Course|Reflets Retardés|Grand Miroir|Palette.*Échos/.test(m27.text) && /Course éclair|Plus Vite que l.Écho|Chœur d.Échos/.test(a27.text));
   await page.locator('.museum-tabs [data-tab="cosmetics"]').click();
   await page.waitForSelector('.museum-card');
@@ -2388,11 +2388,11 @@ async function v28marees(browser) {
   await page.waitForSelector('.home-screen', { timeout: 15000 });
   await waitRenderer(page);
 
-  // Progression : les 57 niveaux et 9 Gardiens sont acquis (les niveaux 54 à 57 et La Vague sont jouables).
+  // Progression : les 61 niveaux et 10 Gardiens sont acquis (les niveaux 58 à 61 et Le Prisme sont jouables).
   await page.evaluate(() => {
     const app = window.__velum;
     const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
-    for (let i = 1; i <= 57; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (let i = 1; i <= 61; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
     for (const id of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9']) app.save.bosses[id] = { defeated: true, bestTime: 55, completions: 1, deaths: 0, bestAccuracy: 95 };
     app.saveManager?.save?.(app.save);
     app.go('home');
@@ -2401,14 +2401,14 @@ async function v28marees(browser) {
   await waitRenderer(page);
   await page.waitForTimeout(300);
 
-  // 1. Accueil et campagne : monde XIV, 57 niveaux, 68 pistes, 10 Gardiens.
+  // 1. Accueil et campagne : monde XV, 61 niveaux, 73 pistes, 11 Gardiens.
   const homeText = await page.locator('.home-screen').innerText();
   const heroChips = await page.locator('.hero-chips').innerText();
-  check('v2.8 Accueil : /57 niveaux et /171 fragments', /\/57 niveaux/.test(heroChips) && /\/171 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
-  check('v2.8 Accueil : 68 pistes, 91 succès, 86 cosmétiques, 14 mondes annoncés', /68/.test(homeText) && /91/.test(homeText) && /86/.test(homeText) && /14\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 110));
+  check('v2.9 Accueil : /61 niveaux et /183 fragments', /\/61 niveaux/.test(heroChips) && /\/183 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('v2.9 Accueil : 73 pistes, 99 succès, 94 cosmétiques, 15 mondes annoncés', /73/.test(homeText) && /99/.test(homeText) && /94/.test(homeText) && /(15|quinze)\s+mondes/i.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 110));
   await page.locator('[data-action="nav"][data-screen="campaign"]').first().click();
   await page.waitForSelector('.campaign-screen');
-  check('v2.8 Campagne : 14 onglets de mondes', (await page.locator('.world-tab').count()) === 14);
+  check('v2.9 Campagne : 15 onglets de mondes', (await page.locator('.world-tab').count()) === 15);
   await page.locator('.world-tab[data-world="13"]').click();
   await page.waitForTimeout(300);
   const world14 = await page.evaluate(() => ({
@@ -2499,7 +2499,7 @@ async function v28marees(browser) {
     btn: document.querySelectorAll('.boss-card [data-action="boss-start"][data-id="boss10"]').length,
     text: document.querySelector('.modes-screen')?.innerText ?? '',
   }));
-  check('v2.8 Gardiens : 10 cartes dont La Vague ouverte après les Marées', bossTab.cards === 10 && bossTab.btn === 1 && /La Vague/.test(bossTab.text) && /Marées/i.test(bossTab.text) && /176\s*BPM/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
+  check('v2.9 Gardiens : 11 cartes dont La Vague ouverte après les Marées', bossTab.cards === 11 && bossTab.btn === 1 && /La Vague/.test(bossTab.text) && /Marées/i.test(bossTab.text) && /176\s*BPM/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
   await page.locator('.boss-card [data-action="boss-start"][data-id="boss10"]').click();
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(700);
@@ -2636,7 +2636,7 @@ async function v28marees(browser) {
   check('v2.8 Marathon : le classement local affiche les runs et le record local', mp1.rows === 2 && /Record local/.test(mp1.text) && /Sans chute/.test(mp1.text), `${mp1.rows} run(s)`);
   await page.screenshot({ path: path.join(OUT, 'desktop-v28-marathon.png') });
 
-  // 5. Musée à jour : 86 cosmétiques, 24 concepts, 68 musiques, 91 succès, 23 fragments.
+  // 5. Musée à jour : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments.
   await page.evaluate(() => window.__velum.go('museum'));
   await page.waitForSelector('.museum-card', { timeout: 15000 });
   await page.waitForTimeout(400);
@@ -2662,12 +2662,317 @@ async function v28marees(browser) {
   await page.locator('.museum-tabs [data-tab="fragments"]').click();
   await page.waitForSelector('.museum-frag-card');
   const f28 = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-frag-card').length }));
-  check('v2.8 Musée : 86 cosmétiques, 24 concepts, 68 musiques, 91 succès, 23 fragments', m28.cards === 86 && c28.cards === 24 && c28.svgs === 24 && t28.rows === 68 && a28.rows === 91 && f28.cards === 23 && /Cosmétiques\s*86/.test(m28.tabs) && /Carnet de concepts\s*24/.test(m28.tabs) && /Musiques\s*68/.test(m28.tabs) && /Succès\s*91/.test(m28.tabs) && /Fragments\s*23/.test(m28.tabs), `cartes=${m28.cards} concepts=${c28.cards} musiques=${t28.rows} succès=${a28.rows} fragments=${f28.cards}`);
+  check('v2.9 Musée : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments', m28.cards === 94 && c28.cards === 26 && c28.svgs === 26 && t28.rows === 73 && a28.rows === 99 && f28.cards === 23 && /Cosmétiques\s*94/.test(m28.tabs) && /Carnet de concepts\s*26/.test(m28.tabs) && /Musiques\s*73/.test(m28.tabs) && /Succès\s*99/.test(m28.tabs) && /Fragments\s*23/.test(m28.tabs), `cartes=${m28.cards} concepts=${c28.cards} musiques=${t28.rows} succès=${a28.rows} fragments=${f28.cards}`);
   check(
     'v2.8 Musée : monde XIV Les Marées, La Vague, roman XIV, 5 nouvelles pistes, nouveaux cosmétiques et succès exposés',
     /Les Marées/.test(c28.text) && /La Vague/.test(c28.text) && /XIV/.test(c28.text) && /Ressac|Écume|Lame|Reflux|La Vague/.test(t28.text) && /Peau de Marée|Aile de la Vague|Traînée de Glisse|Traînée de Marathon|Embruns|Bulles Marines|Palette.*Marées|Déferlante/.test(m28.text) && /Les Marées|Grand Reflux|Marée Haute|Reflux Glissé|Cinq d.Affilée|Deux Marathons|Souverain des Marées/.test(a28.text),
   );
   check('v2.8 Monde XIV / La Vague / Marathon / Musée : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+// v2.9 — Monde XV « Les Cristaux », 11e Gardien « Le Prisme », Atelier libre (VLM9-), Musée à jour.
+async function v29cristaux(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = [];
+  trackErrors(page, errors);
+  await page.goto(`${BASE}/?debug=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await waitRenderer(page);
+
+  // Progression : les 61 niveaux et les 10 premiers Gardiens sont acquis (les niveaux 58 à 61 et Le Prisme sont jouables).
+  await page.evaluate(() => {
+    const app = window.__velum;
+    const rec = { completed: true, bestPercent: 100, stars: 3, fragmentsMask: 7, bestScore: 5000, bestTime: 46.5, bestAccuracy: 96, maxCombo: 24, completions: 1, deaths: 0, perfect: true };
+    for (let i = 1; i <= 61; i++) app.save.levels[`l${String(i).padStart(2, '0')}`] = { ...rec };
+    for (const id of ['boss1', 'boss2', 'boss3', 'boss4', 'boss5', 'boss6', 'boss7', 'boss8', 'boss9', 'boss10']) app.save.bosses[id] = { defeated: true, bestTime: 55, completions: 1, deaths: 0, bestAccuracy: 95 };
+    app.saveManager?.save?.(app.save);
+    app.go('home');
+  });
+  await page.waitForSelector('.home-screen');
+  await waitRenderer(page);
+  await page.waitForTimeout(300);
+
+  // 1. Accueil : 11 tuiles dont l'Atelier libre, 61 niveaux, 183 fragments, 73 pistes, 99 succès, 94 cosmétiques.
+  const tileCount = await page.locator('.home-tiles .tile').count();
+  const libreTile = await page.locator('.home-tiles [data-screen="libre"]').count();
+  const heroChips = await page.locator('.hero-chips').innerText();
+  const homeText = await page.locator('.home-screen').innerText();
+  check('v2.9 Accueil : 11 tuiles dont l’Atelier libre', tileCount === 11 && libreTile === 1, `tuiles=${tileCount} libre=${libreTile}`);
+  check('v2.9 Accueil : /61 niveaux et /183 fragments', /\/61 niveaux/.test(heroChips) && /\/183 fragments/.test(heroChips), heroChips.replace(/\s+/g, ' '));
+  check('v2.9 Accueil : 73 pistes, 99 succès, 94 cosmétiques, 15 mondes et Atelier libre annoncés', /73/.test(homeText) && /99/.test(homeText) && /94/.test(homeText) && /(15|quinze)\s+mondes/i.test(homeText) && /Atelier libre/.test(homeText), homeText.replace(/\s+/g, ' ').slice(0, 140));
+
+  // 2. Campagne : 15 mondes, le monde XV « Les Cristaux » et ses 4 niveaux (58 à 61).
+  await page.locator('.nav-item[data-screen="campaign"]').click();
+  await page.waitForSelector('.campaign-screen');
+  check('v2.9 Campagne : 15 onglets de mondes', (await page.locator('.world-tab').count()) === 15);
+  await page.locator('.world-tab[data-world="14"]').click();
+  await page.waitForTimeout(300);
+  const world15 = await page.evaluate(() => ({
+    cards: [...document.querySelectorAll('.level-card')].map((c) => c.innerText.replace(/\s+/g, ' ').trim()),
+    text: document.querySelector('.campaign-screen')?.innerText ?? '',
+  }));
+  check(
+    'v2.9 Campagne : monde XV « Les Cristaux » avec ses 4 niveaux (58 à 61)',
+    world15.cards.length === 4 && /Les Cristaux/.test(world15.text) && /Le Seuil de Quartz/.test(world15.text) && /La Galerie de Verre/.test(world15.text) && /Le Cœur de Prisme/.test(world15.text) && /La Couronne d.Éclats/.test(world15.text) && /cristal/i.test(world15.text),
+    `${world15.cards.length} cartes`,
+  );
+
+  // 3. Niveaux : grille de 61 niveaux.
+  await page.locator('.nav-item[data-screen="levels"]').click();
+  await page.waitForSelector('.levels-screen');
+  check('v2.9 Niveaux : grille de 61 niveaux', (await page.locator('.grid-card').count()) === 61);
+  await page.locator('.nav-item[data-screen="modes"]').click();
+  await page.waitForSelector('.modes-screen');
+
+  // 4. Modes : Contre-la-montre 61 lignes, Chrono 15 mondes et 61 lignes, Gardiens 11 cartes.
+  await page.locator('.seg-tab[data-tab="timeattack"]').click();
+  await page.waitForSelector('.ta-list');
+  check('v2.9 Modes : Contre-la-montre (61 lignes)', (await page.locator('.ta-row').count()) === 61);
+  await page.locator('.seg-tab[data-tab="chrono"]').click();
+  await page.waitForSelector('.chrono-panel');
+  check('v2.9 Modes : Chrono — 15 mondes et 15 badges', (await page.locator('.chrono-seal-chip').count()) === 15 && (await page.locator('.chrono-world').count()) === 15);
+  check('v2.9 Modes : Chrono — 61 lignes de niveaux', (await page.locator('.chrono-panel .ta-row').count()) === 61);
+  await page.locator('.seg-tab[data-tab="boss"]').click();
+  await page.waitForSelector('.boss-panel');
+  const bossTab = await page.evaluate(() => ({
+    cards: document.querySelectorAll('.boss-card').length,
+    btn: document.querySelectorAll('.boss-card [data-action="boss-start"][data-id="boss11"]').length,
+    text: document.querySelector('.modes-screen')?.innerText ?? '',
+  }));
+  check('v2.9 Gardiens : 11 cartes dont Le Prisme ouvert après les Cristaux', bossTab.cards === 11 && bossTab.btn === 1 && /Le Prisme/.test(bossTab.text) && /Cristaux/i.test(bossTab.text) && /182\s*BPM/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
+
+  // 5. Succès : 99 cartes, dont les nouveaux succès des Cristaux et de l'Atelier libre.
+  await page.locator('.nav-item[data-screen="achievements"]').click();
+  await page.waitForSelector('.achievements-screen');
+  const achText = await page.locator('.achievements-screen').innerText();
+  check('v2.9 Succès : 99 cartes, nouveaux succès des Cristaux, du Prisme et de l’Atelier libre', (await page.locator('.ach-card').count()) === 99 && /Les Cristaux/.test(achText) && /Le Prisme/.test(achText) && /Atelier Libre/.test(achText) && /Code VLM9/.test(achText), `${await page.locator('.ach-card').count()} cartes`);
+
+  // 6. Personnalisation : 27 apparences, 12 animations de victoire, cosmétiques des Cristaux.
+  await page.locator('.nav-item[data-screen="customize"]').click();
+  await page.waitForSelector('.customize-screen');
+  await page.waitForTimeout(300);
+  const custText = await page.locator('.customize-screen').innerText();
+  check('v2.9 Personnalisation : 27 apparences dont Peau de Cristal et Aile du Prisme', (await page.locator('.cos-card').count()) === 27 && /Peau de Cristal/.test(custText) && /Aile du Prisme/.test(custText), `${await page.locator('.cos-card').count()} cartes`);
+  await page.locator('.seg-tab[data-cat="victory"]').click();
+  await page.waitForTimeout(200);
+  const vicText = await page.locator('.customize-screen').innerText();
+  check('v2.9 Personnalisation : 12 animations de victoire dont Grand Prisme', (await page.locator('.cos-card').count()) === 12 && /Grand Prisme/.test(vicText), `${await page.locator('.cos-card').count()} cartes`);
+
+  // 7. Musée : 94 cosmétiques, 26 concepts (15 mondes, 11 Gardiens), 73 musiques, 99 succès, 23 fragments.
+  await page.evaluate(() => window.__velum.go('museum'));
+  await page.waitForSelector('.museum-card', { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const m29 = await page.evaluate(() => ({
+    cards: document.querySelectorAll('.museum-card').length,
+    tabs: [...document.querySelectorAll('.museum-tabs .seg-tab')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()).join('|'),
+    text: document.querySelector('.museum-screen')?.innerText ?? '',
+  }));
+  await page.locator('.museum-tabs [data-tab="concepts"]').click();
+  await page.waitForSelector('.concept-card');
+  const c29 = await page.evaluate(() => ({ cards: document.querySelectorAll('.concept-card').length, svgs: document.querySelectorAll('.concept-card svg').length, text: document.querySelector('.museum-body')?.innerText ?? '' }));
+  await page.screenshot({ path: path.join(OUT, 'desktop-v29-musee.png') });
+  await page.locator('.museum-tabs [data-tab="tracks"]').click();
+  await page.waitForSelector('.track-row');
+  const t29 = await page.evaluate(() => ({ rows: document.querySelectorAll('.track-row').length, text: document.querySelector('.track-list')?.innerText ?? '' }));
+  await page.locator('.museum-tabs [data-tab="achievements"]').click();
+  await page.waitForSelector('.museum-ach-row');
+  const a29 = await page.evaluate(() => ({ rows: document.querySelectorAll('.museum-ach-row').length, text: document.querySelector('.museum-ach-list')?.innerText ?? '' }));
+  await page.locator('.museum-tabs [data-tab="cosmetics"]').click();
+  await page.waitForSelector('.museum-card');
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(OUT, 'desktop-v29-cosmetiques.png') });
+  await page.locator('.museum-tabs [data-tab="fragments"]').click();
+  await page.waitForSelector('.museum-frag-card');
+  const f29 = await page.evaluate(() => ({ cards: document.querySelectorAll('.museum-frag-card').length }));
+  check(
+    'v2.9 Musée : 94 cosmétiques, 26 concepts, 73 musiques, 99 succès, 23 fragments',
+    m29.cards === 94 && c29.cards === 26 && c29.svgs === 26 && t29.rows === 73 && a29.rows === 99 && f29.cards === 23 && /Cosmétiques\s*94/.test(m29.tabs) && /Carnet de concepts\s*26/.test(m29.tabs) && /Musiques\s*73/.test(m29.tabs) && /Succès\s*99/.test(m29.tabs) && /Fragments\s*23/.test(m29.tabs),
+    `cartes=${m29.cards} concepts=${c29.cards} musiques=${t29.rows} succès=${a29.rows} fragments=${f29.cards}`,
+  );
+  check(
+    'v2.9 Musée : monde XV Les Cristaux, Le Prisme, roman XV, 5 nouvelles pistes, nouveaux cosmétiques et succès exposés',
+    /Les Cristaux/.test(c29.text) && /Le Prisme/.test(c29.text) && /XV/.test(c29.text) && /Réfraction|Spectre|Éclat Blanc|Couronne|Le Prisme/.test(t29.text) && /Peau de Cristal|Aile du Prisme|Traînée de Faisceau|Traînée d.Éclats|Mille Éclats|Faisceaux de Lumière|Quartz|Grand Prisme/.test(m29.text) && /Les Cristaux|Éclat Blanc|Marcheur de Cristal|Danse des Éclats|Le Prisme|Atelier Libre|Code VLM9|Niveau reçu/.test(a29.text),
+  );
+
+  // 8. Les niveaux 58 et 59 en jeu : cristaux, HUD cristal, piste et décor propres, budget 3D.
+  const seenTracks = new Set();
+  const seenThemes = new Set();
+  for (const id of ['l58', 'l59']) {
+    await page.evaluate(async (id) => { await window.__velum.startSpec({ mode: 'campaign', levelId: id }); }, id);
+    await page.waitForSelector('.ui-game .hud');
+    await page.waitForTimeout(650);
+    const st = await page.evaluate(() => {
+      const a = window.__velum;
+      const s = a.renderer.getStats();
+      const l = a.session.state.level;
+      const sc = a.renderer.gameScene;
+      return {
+        id: l.id, world: l.world, bpm: l.bpm, track: l.trackId, mech: l.mechanics.includes('crystal'),
+        crystals: (l.crystals ?? []).length, title: a.session.hudTitle,
+        calls: s.drawCalls, tris: s.triangles, lights: s.lights, quality: s.quality,
+        hud: document.querySelector('[data-hud="crystal"]')?.innerText ?? '',
+        sky: sc?.scene?.fog?.color?.getHexString?.() ?? '',
+      };
+    });
+    seenTracks.add(st.track);
+    seenThemes.add(`${st.sky}|${st.title}`);
+    check(
+      `v2.9 Cristaux ${id} : monde XV, plateformes de cristal, HUD cristal, budget 3D haut (≤ 40 calls / 90 000 tris / 3 lumières)`,
+      st.id === id && st.world === 14 && st.mech && st.crystals >= 2 && st.hud.length > 0 && st.calls > 0 && st.calls <= 40 && st.tris <= 90000 && st.lights === 3,
+      `${st.title} · ${st.crystals} cristal(aux) · HUD "${st.hud.replace(/\s+/g, ' ')}" · ${st.track} ${st.bpm} BPM · ${st.calls} calls, ${st.tris} tris, ${st.quality}`,
+    );
+    if (id === 'l58') await page.screenshot({ path: path.join(OUT, 'desktop-v29-refraction.png') });
+    if (id === 'l59') await page.screenshot({ path: path.join(OUT, 'desktop-v29-spectre.png') });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(180);
+  }
+  check('v2.9 Cristaux : une piste originale distincte par niveau', seenTracks.size === 2 && seenTracks.has('refraction') && seenTracks.has('spectre'), [...seenTracks].join(', '));
+  check('v2.9 Cristaux : deux identités visuelles distinctes (décor et titre)', seenThemes.size === 2, `${seenThemes.size} thèmes`);
+
+  // 9. Le Prisme : 11e Gardien, 3 phases, 182 BPM, piste dédiée, faisceaux de lumière croissants, récompenses.
+  await page.evaluate(() => { const a = window.__velum; a.go('modes'); a.modesTab = 'boss'; a.renderUI?.(); });
+  await page.waitForSelector('.modes-screen');
+  await page.locator('.seg-tab[data-tab="boss"]').click();
+  await page.waitForTimeout(300);
+  await page.locator('.boss-card [data-action="boss-start"][data-id="boss11"]').click();
+  await page.waitForSelector('.boss-hud');
+  await page.waitForTimeout(700);
+  const b11 = await page.evaluate(() => {
+    const a = window.__velum;
+    const s = a.renderer.getStats();
+    const l = a.session.state.level;
+    const atk = l.bossAttacks ?? [];
+    const phases = l.boss?.phases ?? [];
+    const perPhase = phases.map((p, i) => { const next = phases[i + 1]?.startBeat ?? Infinity; return atk.filter((x) => x.hitBeat >= p.startBeat && x.hitBeat < next).length; });
+    return {
+      id: l.boss?.id, phases: phases.length, phaseNames: phases.map((p) => p.label ?? ''),
+      beams: atk.length, kinds: [...new Set(atk.map((x) => x.kind))], perPhase,
+      tall: atk.filter((x) => x.h >= 150).length, low: atk.filter((x) => x.h <= 50).length, laneBeams: atk.filter((x) => x.lanes !== undefined).length,
+      track: l.trackId, bpm: l.bpm, world: l.world, lanes: l.lanes,
+      calls: s.drawCalls, tris: s.triangles, lights: s.lights, hud: document.querySelector('.boss-hud')?.innerText ?? '',
+    };
+  });
+  check(
+    'v2.9 Le Prisme en jeu : 3 phases, faisceaux croissants (7/12/20), hauts et bas, musique dédiée 182 BPM, budget 3D respecté',
+    b11.id === 'boss11' && b11.phases === 3 && b11.kinds.length === 1 && b11.kinds[0] === 'beam' && b11.beams === 39 && b11.perPhase.length === 3 && b11.perPhase[0] === 7 && b11.perPhase[1] === 12 && b11.perPhase[2] === 20 && b11.tall > 0 && b11.low > 0 && b11.laneBeams > 0 && b11.track === 'le_prisme' && b11.bpm === 182 && b11.world === 14 && b11.lanes === 3 && b11.calls > 0 && b11.calls <= 40 && b11.tris <= 90000 && b11.lights === 3 && /Prisme|Phase/i.test(b11.hud),
+    `${b11.phases} phases [${b11.phaseNames.join(' / ')}] · ${b11.beams} faisceaux (${b11.perPhase.join('/')}) · ${b11.track} ${b11.bpm} BPM · ${b11.calls} calls, ${b11.tris} tris`,
+  );
+  await page.screenshot({ path: path.join(OUT, 'desktop-v29-prisme.png') });
+  await page.evaluate(() => {
+    const st = window.__velum.session.state;
+    st.bossPhase = 3;
+    st.bossHp = 0;
+    st.bossDefeated = true;
+    st.finished = true;
+  });
+  await page.waitForSelector('.result-screen', { timeout: 20000 });
+  await page.waitForTimeout(350);
+  const reward = await page.evaluate(() => {
+    const s = window.__velum.save;
+    return {
+      defeated: Boolean(s.bosses.boss11?.defeated),
+      ach: Boolean(s.achievements.le_prisme),
+      cosm: ['aile_prisme', 'faisceaux', 'grand_prisme'].filter((id) => s.cosmeticsUnlocked.includes(id)),
+      text: document.querySelector('.result-screen')?.innerText ?? '',
+    };
+  });
+  check('v2.9 Le Prisme vaincu : Gardien enregistré, succès et 3 cosmétiques (Aile du Prisme, Faisceaux de Lumière, Grand Prisme)', reward.defeated && reward.ach && reward.cosm.length === 3 && /Prisme|Grand Prisme|Faisceaux/i.test(reward.text), `cosmétiques=${reward.cosm.join(', ')}`);
+
+  // 10. Atelier libre : éditeur avec cristaux et marqueurs de rythme, test immédiat, sauvegarde locale, code VLM9-.
+  await page.locator('.nav-item[data-screen="libre"]').click();
+  await page.waitForSelector('.libre-screen', { timeout: 15000 });
+  await page.waitForSelector('#libre-canvas', { timeout: 15000 });
+  check('v2.9 Atelier libre : écran dédié, grille et 16 outils (dont Cristal et Marqueur de rythme)', (await page.locator('.libre-tool').count()) === 16 && (await page.locator('.libre-tool[data-tool="C"]').count()) === 1 && (await page.locator('.libre-tool[data-tool="M"]').count()) === 1 && (await page.locator('.libre-tool[data-tool="erase"]').count()) === 1);
+  await page.locator('[data-action="libre-new"]').click();
+  await page.waitForTimeout(200);
+  const created = await page.evaluate(() => ({ n: window.__velum.save.libreLevels.length, ed: window.__velum.save.editorLevels.length }));
+  check('v2.9 Atelier libre : nouveau niveau sauvegardé dans le navigateur (hors Atelier classique)', created.n === 1 && created.ed === 0, JSON.stringify(created));
+  const clickLibreCell = async (tool, c, r) => {
+    await page.locator(`.libre-tool[data-tool="${tool}"]`).click();
+    await page.waitForTimeout(120);
+    const bb = await page.locator('#libre-canvas').boundingBox();
+    if (!bb) return;
+    const cols = await page.evaluate(() => window.__velum.save.libreLevels.at(-1)?.cols ?? 24);
+    const rows = await page.evaluate(() => window.__velum.save.libreLevels.at(-1)?.rows ?? 6);
+    const rowFromTop = rows - 1 - r;
+    const pt = { x: bb.x + (bb.width * (14 + c * 30 + 15)) / (cols * 30 + 28), y: bb.y + (bb.height * (14 + rowFromTop * 30 + 15)) / (rows * 30 + 28) };
+    await page.mouse.click(pt.x, pt.y);
+    await page.waitForTimeout(160);
+  };
+  await clickLibreCell('C', 10, 0);
+  await clickLibreCell('M', 13, 0);
+  const placed = await page.evaluate(() => {
+    const lv = window.__velum.save.libreLevels.at(-1);
+    return lv ? lv.elements.map((e) => `${e.t}@${e.c},${e.r}`) : [];
+  });
+  check('v2.9 Atelier libre : pose à la souris d’un cristal et d’un marqueur de rythme', placed.some((e) => e.startsWith('C@')) && placed.some((e) => e.startsWith('M@')), placed.join(' '));
+  await page.locator('input[data-libre="name"]').fill('Seuil libre v2.9');
+  await page.locator('input[data-libre="name"]').press('Tab');
+  await page.locator('[data-action="libre-bpm"][data-delta="2"]').click();
+  await page.waitForTimeout(150);
+  await page.locator('[data-action="libre-save"]').click();
+  await page.waitForTimeout(200);
+  const lvInfo = await page.evaluate(() => { const l = window.__velum.save.libreLevels.at(-1); return l ? { name: l.name, bpm: l.bpm, track: l.trackId, world: l.world } : null; });
+  check('v2.9 Atelier libre : nom, tempo et piste enregistrés en local', lvInfo && lvInfo.name === 'Seuil libre v2.9' && lvInfo.bpm === 142 && lvInfo.track === 'refraction' && lvInfo.world === 14, JSON.stringify(lvInfo));
+  await page.locator('[data-action="libre-export"]').click();
+  await page.waitForTimeout(200);
+  const code = await page.locator('#libre-code').inputValue();
+  check('v2.9 Atelier libre : export code VLM9- court et sans espace', code.startsWith('VLM9-') && code.length < 500 && !/\s/.test(code), `${code.length} caractères`);
+  const shared = await page.evaluate(() => ({ ach: Boolean(window.__velum.save.achievements.libre_partage), n: window.__velum.save.stats.vlm9Shared }));
+  check('v2.9 Atelier libre : partage VLM9- compté (succès Code VLM9)', shared.ach && shared.n >= 1, JSON.stringify(shared));
+
+  // Rechargement complet : le niveau libre reste en local.
+  await page.waitForTimeout(250);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('.home-screen', { timeout: 15000 });
+  await waitRenderer(page);
+  await page.locator('.nav-item[data-screen="libre"]').click();
+  await page.waitForSelector('.libre-screen', { timeout: 15000 });
+  await page.waitForSelector('#libre-canvas', { timeout: 15000 });
+  const persisted = await page.evaluate(() => window.__velum.save.libreLevels.map((l) => l.name));
+  check('v2.9 Atelier libre : niveau conservé après rechargement du navigateur', persisted.includes('Seuil libre v2.9'), persisted.join(', '));
+
+  // Import : un nouveau niveau puis collage du code VLM9- recrée le niveau avec cristal et marqueur.
+  await page.locator('[data-action="libre-new"]').click();
+  await page.waitForTimeout(200);
+  const beforeImport = await page.evaluate(() => window.__velum.save.libreLevels.length);
+  await page.locator('#libre-code').fill(code);
+  await page.locator('[data-action="libre-import"]').click();
+  await page.waitForTimeout(300);
+  const imported = await page.evaluate(() => {
+    const a = window.__velum;
+    const lv = a.save.libreLevels.find((l) => l.name === 'Seuil libre v2.9');
+    return { n: a.save.libreLevels.length, name: lv?.name ?? '', hasC: Boolean(lv?.elements.some((e) => e.t === 'C')), hasM: Boolean(lv?.elements.some((e) => e.t === 'M')), bpm: lv?.bpm ?? 0, ach: Boolean(a.save.achievements.libre_import) };
+  });
+  check('v2.9 Atelier libre : import VLM9- recrée le niveau avec cristal et marqueur', imported.n === beforeImport + 1 && imported.name === 'Seuil libre v2.9' && imported.hasC && imported.hasM && imported.bpm === 142 && imported.ach, JSON.stringify(imported));
+  await page.screenshot({ path: path.join(OUT, 'desktop-v29-atelier-libre.png') });
+
+  // Test immédiat du niveau libre : mode éditeur, cristaux et marqueurs présents, résultat puis retour Atelier libre.
+  await page.locator('[data-action="libre-test"]').click();
+  await page.waitForSelector('.ui-game .hud', { timeout: 10000 });
+  await page.waitForTimeout(450);
+  const libreRun = await page.evaluate(() => {
+    const a = window.__velum;
+    const l = a.session.state.level;
+    return { mode: a.session.mode, eyebrow: a.session.eyebrow, title: a.session.hudTitle, crystals: (l.crystals ?? []).length, markers: (l.rhythmMarkers ?? []).length, calls: a.renderer.getStats().drawCalls, tris: a.renderer.getStats().triangles, lights: a.renderer.getStats().lights };
+  });
+  check('v2.9 Atelier libre : test immédiat en jeu (mode éditeur, cristaux et marqueurs de rythme, budget 3D)', libreRun.mode === 'editor' && /Atelier libre/.test(libreRun.eyebrow) && /Seuil libre v2.9/.test(libreRun.title) && libreRun.crystals >= 1 && libreRun.markers >= 1 && libreRun.calls > 0 && libreRun.calls <= 40 && libreRun.tris <= 90000 && libreRun.lights === 3, `${libreRun.eyebrow} · ${libreRun.title} · ${libreRun.crystals} cristal(aux), ${libreRun.markers} marqueur(s) · ${libreRun.calls} calls, ${libreRun.tris} tris`);
+  await page.evaluate(() => { const a = window.__velum; a.session.state.player.x = a.session.state.level.finishX - 30; a.session.state.player.y = a.session.state.level.finishY ?? 518; });
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(650);
+  await page.keyboard.up('KeyD');
+  await page.waitForSelector('.result-screen', { timeout: 8000 });
+  await page.waitForTimeout(250);
+  const resText = await page.locator('.result-screen').innerText();
+  const testDone = await page.evaluate(() => { const s = window.__velum.save; return { completions: s.stats.libreCompletions, ach: Boolean(s.achievements.libre_test) }; });
+  check('v2.9 Atelier libre : niveau testé terminé, succès Atelier Libre, retour vers l’Atelier libre', /Atelier libre/.test(resText) && /Temps/i.test(resText) && /Retour à l.Atelier libre/.test(resText) && testDone.completions >= 1 && testDone.ach, `completions=${testDone.completions} succès=${testDone.ach}`);
+  await page.evaluate(() => document.querySelector('[data-action="result-next"]')?.click());
+  await page.waitForSelector('.libre-screen', { timeout: 10000 });
+  check('v2.9 Atelier libre : retour à l’Atelier libre après le test', (await page.locator('#libre-canvas').count()) === 1);
+
+  check('v2.9 Monde XV / Le Prisme / Atelier libre / Musée : aucune erreur console/page', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
 }
 
@@ -2699,6 +3004,7 @@ try {
   await run('v26aiguilles', v26aiguilles);
   await run('v27echos', v27echos);
   await run('v28marees', v28marees);
+  await run('v29cristaux', v29cristaux);
 } catch (err) {
   failed++;
   results.push(`  FAIL exception: ${err && err.stack ? err.stack.split('\n').slice(0, 4).join(' | ') : err}`);

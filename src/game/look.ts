@@ -46,6 +46,8 @@ export const SKIN_COLORS: Record<string, [string, string, string]> = {
   miroir: ['#e8f4ff', '#b99cff', '#9ad7ff'],
   peau_maree: ['#f0ffff', '#4fe0ff', '#186a8c'],
   aile_vague: ['#f0ffff', '#7fffd4', '#3aa8e0'],
+  peau_cristal: ['#f6f8ff', '#ffb86b', '#8fd8ff'],
+  aile_prisme: ['#fff4e0', '#ffb86b', '#8fd8ff'],
 };
 
 export const TRAIL_COLORS: Record<string, [string, string]> = {
@@ -69,6 +71,8 @@ export const TRAIL_COLORS: Record<string, [string, string]> = {
   course_echo: ['#9ad7ff', '#ffd27a'],
   glisse: ['#d8f8ff', '#5fd0e8'],
   marathon: ['#fff1c8', '#4fe0ff'],
+  faisceau: ['#ffd8a0', '#8fd8ff'],
+  eclat_cristal: ['#f4f8ff', '#ffb86b'],
 };
 
 export const PALETTE_COLORS: Record<string, [string, string, string]> = {
@@ -86,6 +90,7 @@ export const PALETTE_COLORS: Record<string, [string, string, string]> = {
   aiguilles: ['#e8c86a', '#6ad8ff', '#fff2cc'],
   echos: ['#9ad7ff', '#b99cff', '#070b1c'],
   marees: ['#4fe0ff', '#f0ffff', '#e8fbff'],
+  quartz: ['#ffb86b', '#8fd8ff', '#0b0a24'],
 };
 
 export function lookFromSelected(sel: SelectedCosmetics): RenderLook {

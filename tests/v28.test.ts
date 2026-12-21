@@ -80,13 +80,13 @@ describe('v2.8 — Monde XIV : Les Marées', () => {
     const world = CAMPAIGN_LEVELS.filter((l) => l.world === 13);
     expect(world.map((l) => l.id)).toEqual(XIV);
     expect(world.map((l) => l.index)).toEqual([53, 54, 55, 56]);
-    expect(CAMPAIGN_LEVELS).toHaveLength(57);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(57);
-    expect(WORLDS).toHaveLength(14);
+    expect(CAMPAIGN_LEVELS).toHaveLength(61);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(61);
+    expect(WORLDS).toHaveLength(15);
     expect(WORLDS[13].roman).toBe('XIV');
     expect(WORLDS[13].name).toBe('Les Marées');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(68);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(73);
     expect(world.map((l) => l.trackId)).toEqual(['maree_ressac', 'ecume', 'lame', 'reflux']);
     expect(world.map((l) => l.bpm)).toEqual([152, 158, 164, 170]);
     expect(world.map((l) => l.difficulty)).toEqual(['Hard', 'Hard', 'Master', 'Master']);
@@ -111,7 +111,7 @@ describe('v2.8 — Monde XIV : Les Marées', () => {
     expect(new Set(themes.map((t) => t.light)).size).toBe(4);
     for (const l of levels) expect(LEVEL_LOOKS[l.id]).toBeTruthy();
     expect(themeForWorld(13).name).toBe('Les Marées');
-    expect(themeForWorld(99).id).toBe(13);
+    expect(themeForWorld(99).id).toBe(14);
   });
 
   it('le bot termine les 4 niveaux avec 3 fragments, zéro chute, sous le par et après avoir plongé et glissé', () => {
@@ -251,7 +251,7 @@ describe('v2.8 — La marée : la mécanique', () => {
 
 describe('v2.8 — La Vague, dixième Gardien', () => {
   it('déclare un 10e Gardien à 3 phases, 176 BPM, piste dédiée et attaques de marée croissantes', () => {
-    expect(BOSSES).toHaveLength(10);
+    expect(BOSSES).toHaveLength(11);
     const boss = getBoss('boss10')!;
     expect(boss.name).toBe('La Vague');
     expect(boss.order).toBe(9);
@@ -365,22 +365,22 @@ describe('v2.8 — Marathon : cinq niveaux, difficulté croissante', () => {
 
 describe('v2.8 — Succès, cosmétiques, Musée et sauvegardes', () => {
   it('ajoute 8 succès (91) et 8 cosmétiques (86), avec des cibles à jour', () => {
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(91);
-    expect(COSMETICS).toHaveLength(86);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(86);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(99);
+    expect(COSMETICS).toHaveLength(94);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(94);
     const newAch = ['world_marees', 'marees_master', 'marees_plongee', 'marees_glisse', 'la_vague', 'marathon_cinq', 'marathon_deux', 'marathon_souverain'];
     for (const id of newAch) expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     const newCos = ['peau_maree', 'aile_vague', 'glisse', 'marathon', 'embruns', 'bulles', 'marees', 'deferlante'];
     for (const id of newCos) expect(COSMETIC_MAP[id], id).toBeTruthy();
-    expect(cosmeticsByCategory('skin')).toHaveLength(25);
-    expect(cosmeticsByCategory('trail')).toHaveLength(20);
-    expect(cosmeticsByCategory('particles')).toHaveLength(17);
-    expect(cosmeticsByCategory('palette')).toHaveLength(13);
-    expect(cosmeticsByCategory('victory')).toHaveLength(11);
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(57);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(171);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(171);
+    expect(cosmeticsByCategory('skin')).toHaveLength(27);
+    expect(cosmeticsByCategory('trail')).toHaveLength(22);
+    expect(cosmeticsByCategory('particles')).toHaveLength(19);
+    expect(cosmeticsByCategory('palette')).toHaveLength(14);
+    expect(cosmeticsByCategory('victory')).toHaveLength(12);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(61);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(183);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(183);
     expect(SKIN_COLORS.peau_maree).toBeTruthy();
     expect(SKIN_COLORS.aile_vague).toBeTruthy();
     expect(TRAIL_COLORS.glisse).toBeTruthy();
@@ -437,7 +437,13 @@ describe('v2.8 — Succès, cosmétiques, Musée et sauvegardes', () => {
     save.stats.echoCourseBestTime = 50;
     save.stats.tidalBeats = 40;
     save.stats.tidalGlides = 30;
-    const ctx = makeContext(save);
+        save.stats.crystalCrossed = 12;
+    save.stats.crystalBeats = 30;
+    save.stats.libreTries = 1;
+    save.stats.libreCompletions = 1;
+    save.stats.vlm9Shared = 1;
+    save.stats.vlm9Imported = 1;
+const ctx = makeContext(save);
     expect(ctx.worldCompleted[13]).toBe(true);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(save);
@@ -446,10 +452,10 @@ describe('v2.8 — Succès, cosmétiques, Musée et sauvegardes', () => {
   });
 
   it('met le Musée à jour : 14 mondes, 10 Gardiens, 24 concepts, 68 musiques', () => {
-    expect(WORLD_CONCEPTS).toHaveLength(14);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(10);
-    expect(CONCEPT_BOOK).toHaveLength(24);
-    expect(MUSEUM_TRACKS).toHaveLength(68);
+    expect(WORLD_CONCEPTS).toHaveLength(15);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(11);
+    expect(CONCEPT_BOOK).toHaveLength(26);
+    expect(MUSEUM_TRACKS).toHaveLength(73);
     const w14 = WORLD_CONCEPTS.find((w) => w.id === 'world-13')!;
     expect(w14.name).toBe('Les Marées');
     expect(w14.creation.length).toBeGreaterThan(80);

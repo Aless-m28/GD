@@ -46,6 +46,7 @@ import {
   TICK,
   TideZone,
   TidalZone,
+  Crystal,
   TIDAL_ACCEL,
   TIDAL_DRAG,
   TIDAL_GLIDE,
@@ -130,6 +131,18 @@ export function floatOffsetAt(level: Level, s: Solid, beat: number): number {
 /** v2.2: a pulsed hazard is dangerous only during its active window; inside reverse zones the window is read on the reversed beat. */
 export function pulseDangerous(p: HazardPulse, beat: number, reversed: boolean): boolean {
   return beatPhase(reversed ? -beat : beat, p.periodBeats, p.offsetBeats) < p.activeBeats;
+}
+
+/** v2.9: true when a crystal platform is solid at this beat (inside its active window). */
+export function isCrystalActive(c: Crystal, beat: number): boolean {
+  const period = c.periodBeats > 0 ? c.periodBeats : 8;
+  return beatPhase(beat, period, c.offsetBeats) < c.activeBeats;
+}
+
+/** v2.9: phase (0..1) inside the crystal cycle, for rendering and tests (0 = just woke). */
+export function crystalPhase(c: Crystal, beat: number): number {
+  const period = c.periodBeats > 0 ? c.periodBeats : 8;
+  return beatPhase(beat, period, c.offsetBeats) / period;
 }
 
 /** v2.6: true when a rotating needle has the passage open at this beat. */
@@ -308,6 +321,11 @@ export function createRun(level: Level, options: RunOptions): RunState {
     underwater: false,
     tidalBeats: 0,
     tidalGlides: 0,
+    crystalCrossed: 0,
+    crystalBeats: 0,
+    crystalFell: 0,
+    crystalFlags: (level.crystals ?? []).map(() => false),
+    crystalOn: -1,
   };
 }
 
@@ -427,6 +445,7 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   state.echoActBeats = (state.level.echoLocks ?? []).map(() => 0);
   state.lastJumpBeat = -99;
   state.underwater = false;
+  state.crystalOn = -1;
 }
 
 /** v2.3 Duo: revive a fallen runner at an exact spot (partner rescue or shared-life respawn). */
@@ -743,6 +762,18 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     emit(state, 'dash');
   }
 
+  // --- v2.9 Cristaux: a crystal that shatters under Lumen while he stands on it.
+  if (state.crystalOn >= 0 && level.crystals) {
+    const prevC = level.crystals[state.crystalOn];
+    if (prevC && !isCrystalActive(prevC, beat)) {
+      const onIt = p.x + p.w > prevC.x && p.x < prevC.x + prevC.w && Math.abs(p.y + p.h - prevC.y) < 8;
+      if (onIt) {
+        state.crystalFell += 1;
+        emit(state, 'crystalBreak');
+      }
+      state.crystalOn = -1;
+    }
+  }
   // --- v2.8 Marées: is Lumen under water at the start of this tick?
   const tidalCx = p.x + p.w / 2;
   const tidalZone = level.tidals ? level.tidals.find((z) => tidalCx >= z.x && tidalCx <= z.x + z.w) : undefined;
@@ -930,6 +961,22 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.vx = 0;
     }
   }
+  // v2.9 Cristaux: an active crystal is a solid wall; an absent one lets Lumen through.
+  const crystals = level.crystals;
+  if (crystals) {
+    for (let i = 0; i < crystals.length; i++) {
+      const c = crystals[i];
+      if (!isCrystalActive(c, beat)) continue;
+      if (!overlap(p.x, p.y, p.w, p.h, c.x, c.y, c.w, c.h)) continue;
+      if (p.vx > 0) p.x = c.x - p.w;
+      else if (p.vx < 0) p.x = c.x + c.w;
+      p.vx = 0;
+      if (p.dashTimer > 0) {
+        p.dashTimer = 0;
+        p.vx = 0;
+      }
+    }
+  }
   // v2.1 Rebond: charge into a wall to fly back, higher and faster.
   const bounceWalls = level.bounceWalls;
   if (bounceWalls) {
@@ -1103,6 +1150,27 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.vy = 0;
     }
   }
+  // v2.9 Cristaux: land on an active crystal platform and count the time spent on it.
+  let stoodCrystal = -1;
+  if (crystals) {
+    for (let i = 0; i < crystals.length; i++) {
+      const c = crystals[i];
+      if (!isCrystalActive(c, beat)) continue;
+      if (!overlap(p.x, p.y, p.w, p.h, c.x, c.y, c.w, c.h)) continue;
+      if (p.vy >= 0) {
+        p.y = c.y - p.h;
+        if (p.grav > 0) {
+          grounded = true;
+          groundKind = 'cristal';
+          stoodCrystal = i;
+        }
+        p.vy = 0;
+      } else {
+        p.y = c.y + c.h;
+        p.vy = 0;
+      }
+    }
+  }
   if (bounceWalls) {
     for (const s of bounceWalls) {
       if (!overlap(p.x, p.y, p.w, p.h, s.x, s.y, s.w, s.h)) continue;
@@ -1177,9 +1245,19 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
       p.squash = 0.6;
       emit(state, 'land');
     }
+    // v2.9: standing on a crystal — count beats and crossings.
+    if (stoodCrystal >= 0 && lateralWall === 0) {
+      state.crystalOn = stoodCrystal;
+      state.crystalBeats += sdt * (level.bpm / 60);
+      if (crystals && !state.crystalFlags[stoodCrystal]) {
+        state.crystalFlags[stoodCrystal] = true;
+        state.crystalCrossed += 1;
+        emit(state, 'crystal');
+      }
+    }
     // Remember a stable, non-breathing position for Endless respawns.
     // A wall held by local gravity is not a stable floor: never store it.
-    if (groundKind !== 'souffle' && lateralWall === 0) {
+    if (groundKind !== 'souffle' && groundKind !== 'cristal' && lateralWall === 0) {
       state.safeTimer += sdt;
       if (state.safeTimer >= 0.12) {
         state.safeTimer = 0;
@@ -1352,7 +1430,7 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
         }
         if (p.invuln <= 0 && beat >= a.hitBeat - a.activeBeats / 2 && beat <= a.hitBeat + a.activeBeats / 2) {
         if (a.lanes && !a.lanes.includes(p.lane)) continue;
-        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell' || a.kind === 'tendril' || a.kind === 'root' || a.kind === 'mirror') {
+        if (a.kind === 'strike' || a.kind === 'wave' || a.kind === 'bell' || a.kind === 'tendril' || a.kind === 'root' || a.kind === 'mirror' || a.kind === 'beam') {
           if (overlap(p.x + 3, p.y + 3, p.w - 6, p.h - 6, a.x + 2, a.y, a.w - 4, a.h)) {
             kill(state, 'boss');
             return;

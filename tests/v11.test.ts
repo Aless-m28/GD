@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyStoryText } from '../src/game/storyText';
 import { TRACKS, TRACK_IDS } from '../src/audio/tracks';
 import { BOSSES, bossByLevelId, getBoss } from '../src/game/bosses';
 import { LevelBuilder, LevelMeta } from '../src/game/builder';
@@ -69,6 +70,8 @@ function run(state: RunState, input: (tick: number) => InputFrame, ticks: number
 }
 
 // ─────────────────────────────────────────────────────────── Rature
+
+applyStoryText();
 
 describe('Rature (nouvelle mécanique : réécrire le dernier saut)', () => {
   it('ramène au point de décollage, restaure saut/double/élan et efface le mur d’encre devant', () => {
@@ -212,7 +215,7 @@ describe('Écho (nouvelle mécanique : l’écho de Lumen rejoue ses trajectoire
 
 describe('Gardiens des Heures : quatre boss musicaux', () => {
   it('déclare 4 Gardiens, 3 phases chacun, 3 paliers et une piste dédiée synchronisée', () => {
-    expect(BOSSES).toHaveLength(10);
+    expect(BOSSES).toHaveLength(11);
     const campaignTracks = new Set(CAMPAIGN_LEVELS.map((l) => l.trackId));
     for (const boss of BOSSES) {
       const b = boss.level.boss!;
@@ -387,7 +390,7 @@ describe('Mode Chrono et Sceau des Cinq Mondes', () => {
       save.timeAttack[l.id] = { bestTime: l.parTime * 0.95, medal: 'or' };
     }
     const worlds = chronoWorlds(save);
-    expect(worlds).toHaveLength(14);
+    expect(worlds).toHaveLength(15);
     for (let w = 0; w < 5; w++) {
       expect(worlds[w].closed, `monde ${w}`).toBe(true);
       expect(worlds[w].recorded).toBe(worlds[w].levels);

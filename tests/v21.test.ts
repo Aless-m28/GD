@@ -62,11 +62,11 @@ function run(state: ReturnType<typeof createRun>, input: (i: number) => InputFra
 
 describe('Monde VIII : La Mer Sans Fond (niveaux 30 à 33)', () => {
   it('ajoute 4 niveaux (2 Hard, 2 Master), 4 pistes originales et 12 étoiles / 12 fragments', () => {
-    expect(WORLDS).toHaveLength(14);
+    expect(WORLDS).toHaveLength(15);
     expect(WORLDS[7].name).toBe('La Mer Sans Fond');
     expect(WORLDS[7].roman).toBe('VIII');
     expect(WORLDS[7].art).toBe('mer');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4, 4]);
     const mer = CAMPAIGN_LEVELS.filter((l) => l.world === 7);
     expect(mer.map((l) => l.id)).toEqual(['l30', 'l31', 'l32', 'l33']);
     expect(mer.map((l) => l.difficulty)).toEqual(['Hard', 'Hard', 'Master', 'Master']);
@@ -78,12 +78,12 @@ describe('Monde VIII : La Mer Sans Fond (niveaux 30 à 33)', () => {
       expect(l.noMirror, l.id).toBe(true);
     }
     // 39 pistes au total (35 historiques + 4) et 33 niveaux → 99 étoiles et 99 fragments.
-    expect(Object.keys(TRACKS)).toHaveLength(68);
-    expect(CAMPAIGN_LEVELS).toHaveLength(57);
-    expect(CAMPAIGN_LEVELS.length * 3).toBe(171);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(171);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(171);
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(57);
+    expect(Object.keys(TRACKS)).toHaveLength(73);
+    expect(CAMPAIGN_LEVELS).toHaveLength(61);
+    expect(CAMPAIGN_LEVELS.length * 3).toBe(183);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(183);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(183);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(61);
   });
 
   it('le bot termine les 4 niveaux du monde VIII avec les 3 fragments, sans chute, sous le temps de référence', () => {
@@ -283,7 +283,7 @@ describe('La Baleine des Marées : quatrième Gardienne, 3 phases, vagues en ryt
   const whale = getBoss('boss4')!;
 
   it('déclare la quatrième Gardienne : 3 phases, 3 couloirs, piste synchronisée', () => {
-    expect(BOSSES).toHaveLength(10);
+    expect(BOSSES).toHaveLength(11);
     expect(whale).toBeTruthy();
     expect(whale.order).toBe(3);
     expect(whale.name).toBe('La Baleine des Marées');
@@ -555,8 +555,8 @@ function COSMETRIC_ID_OK(save: ReturnType<typeof defaultSave>): boolean {
 
 describe('Récompenses v2.1 : 5 succès, 6 cosmétiques, sauvegardes v2.0 compatibles', () => {
   it('compte 58 succès et 46 cosmétiques, dont l’Aile Aquatique et la Traînée d’Eau', () => {
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(COSMETICS).toHaveLength(86);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(COSMETICS).toHaveLength(94);
     for (const id of ['world_mer', 'mer_hard', 'baleine', 'rebond_ten', 'ghost_three']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }

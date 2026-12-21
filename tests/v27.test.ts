@@ -57,13 +57,13 @@ describe('v2.7 — Monde XIII : Les Échos', () => {
     const world = CAMPAIGN_LEVELS.filter((l) => l.world === 12);
     expect(world.map((l) => l.id)).toEqual(XIII);
     expect(world.map((l) => l.index)).toEqual([49, 50, 51, 52]);
-    expect(CAMPAIGN_LEVELS).toHaveLength(57);
-    expect(WORLDS).toHaveLength(14);
+    expect(CAMPAIGN_LEVELS).toHaveLength(61);
+    expect(WORLDS).toHaveLength(15);
     expect(WORLDS[12].roman).toBe('XIII');
     expect(WORLDS[12].name).toBe('Les Échos');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(68);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(57);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(73);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(61);
     expect(world.map((l) => l.trackId)).toEqual(['murmure', 'reflet', 'onde', 'eclat']);
     for (const l of world) {
       expect(TRACKS[l.trackId]).toBeTruthy();
@@ -85,7 +85,7 @@ describe('v2.7 — Monde XIII : Les Échos', () => {
     expect(new Set(themes.map((t) => t.light)).size).toBe(4);
     for (const l of levels) expect(LEVEL_LOOKS[l.id]).toBeTruthy();
     expect(themeForWorld(12).name).toBe('Les Échos');
-    expect(themeForWorld(99).id).toBe(13);
+    expect(themeForWorld(99).id).toBe(14);
   });
 
   it('le bot termine les 4 niveaux avec 3 fragments, zéro chute et tous les échos franchis', () => {
@@ -223,7 +223,7 @@ describe('v2.7 — Échos : la mécanique', () => {
 
 describe('v2.7 — Le Miroir, neuvième Gardien', () => {
   it('déclare un 9e Gardien à 3 phases, 170 BPM, musique dédiée et reflets', () => {
-    expect(BOSSES).toHaveLength(10);
+    expect(BOSSES).toHaveLength(11);
     const boss = getBoss('boss9')!;
     expect(boss.name).toBe('Le Miroir');
     expect(boss.order).toBe(8);
@@ -428,22 +428,22 @@ describe('v2.7 — Course aux échos', () => {
 
 describe('v2.7 — Succès, cosmétiques, Musée et sauvegardes', () => {
   it('ajoute 8 succès (83) et 8 cosmétiques (78), avec des cibles à jour', () => {
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(91);
-    expect(COSMETICS).toHaveLength(86);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(86);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(99);
+    expect(COSMETICS).toHaveLength(94);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(94);
     const newAch = ['world_echos', 'echo_dix', 'le_miroir', 'course_echo_un', 'course_echo_deux', 'course_echo_trois', 'course_echo_battu', 'course_echo_rapide'];
     for (const id of newAch) expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     const newCos = ['peau_echo', 'aile_miroir', 'clone', 'course_echo', 'ondes', 'reflets', 'echos', 'grand_miroir'];
     for (const id of newCos) expect(COSMETIC_MAP[id], id).toBeTruthy();
-    expect(cosmeticsByCategory('skin')).toHaveLength(25);
-    expect(cosmeticsByCategory('trail')).toHaveLength(20);
-    expect(cosmeticsByCategory('particles')).toHaveLength(17);
-    expect(cosmeticsByCategory('palette')).toHaveLength(13);
-    expect(cosmeticsByCategory('victory')).toHaveLength(11);
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(57);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(171);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(171);
+    expect(cosmeticsByCategory('skin')).toHaveLength(27);
+    expect(cosmeticsByCategory('trail')).toHaveLength(22);
+    expect(cosmeticsByCategory('particles')).toHaveLength(19);
+    expect(cosmeticsByCategory('palette')).toHaveLength(14);
+    expect(cosmeticsByCategory('victory')).toHaveLength(12);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(61);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(183);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(183);
     expect(ACHIEVEMENT_MAP.echo_dix.target).toBe(10);
     expect(ACHIEVEMENT_MAP.course_echo_trois.target).toBe(3);
     expect(SKIN_COLORS.peau_echo).toBeTruthy();
@@ -502,7 +502,13 @@ describe('v2.7 — Succès, cosmétiques, Musée et sauvegardes', () => {
     save.stats.echoCourseBestTime = 50;
     save.stats.tidalBeats = 40;
     save.stats.tidalGlides = 30;
-    const ctx = makeContext(save);
+        save.stats.crystalCrossed = 12;
+    save.stats.crystalBeats = 30;
+    save.stats.libreTries = 1;
+    save.stats.libreCompletions = 1;
+    save.stats.vlm9Shared = 1;
+    save.stats.vlm9Imported = 1;
+const ctx = makeContext(save);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(save);
     expect(sync.newAchievements).toEqual(expect.arrayContaining(['world_echos', 'echo_dix', 'le_miroir', 'course_echo_un', 'course_echo_deux', 'course_echo_trois', 'course_echo_battu', 'course_echo_rapide']));
@@ -510,10 +516,10 @@ describe('v2.7 — Succès, cosmétiques, Musée et sauvegardes', () => {
   });
 
   it('met le Musée à jour : 13 mondes, 9 Gardiens, 22 concepts, 63 musiques', () => {
-    expect(WORLD_CONCEPTS).toHaveLength(14);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(10);
-    expect(CONCEPT_BOOK).toHaveLength(24);
-    expect(MUSEUM_TRACKS).toHaveLength(68);
+    expect(WORLD_CONCEPTS).toHaveLength(15);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(11);
+    expect(CONCEPT_BOOK).toHaveLength(26);
+    expect(MUSEUM_TRACKS).toHaveLength(73);
     const w13 = WORLD_CONCEPTS.find((w) => w.id === 'world-12')!;
     expect(w13.name).toBe('Les Échos');
     expect(w13.creation.length).toBeGreaterThan(80);

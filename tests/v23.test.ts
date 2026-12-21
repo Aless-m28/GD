@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyCollectionText } from '../src/game/collectionText';
 import { BOSSES } from '../src/game/bosses';
 import { CAMPAIGN_LEVELS, getLevel } from '../src/game/levels';
 import {
@@ -32,9 +33,11 @@ import { commitDuo, commitEpreuve, commitMuseumVisit, defaultSave, emptyLevelRec
 import { EMPTY_INPUT, TICK } from '../src/game/types';
 import { TRACKS } from '../src/audio/tracks';
 
+applyCollectionText();
+
 describe('v2.3 — Le Duo local', () => {
   it('crée deux Lumens sur n’importe lequel des 37 niveaux sans modifier un seul niveau', () => {
-    expect(CAMPAIGN_LEVELS).toHaveLength(57);
+    expect(CAMPAIGN_LEVELS).toHaveLength(61);
     const before = CAMPAIGN_LEVELS.map((l) => `${l.id}:${l.solids.length}:${l.hazards.length}:${l.finishX}`).join('|');
     for (const l of CAMPAIGN_LEVELS) {
       const duo = createDuo(l, true);
@@ -232,12 +235,12 @@ describe('v2.3 — L’Épreuve : arène sans fin', () => {
 
 describe('v2.3 — Le Musée de VELUM', () => {
   it('expose les cosmétiques, les mondes, les Gardiens, les musiques et les succès à jour', () => {
-    expect(COSMETICS).toHaveLength(86);
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(WORLD_CONCEPTS).toHaveLength(14);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(10);
-    expect(CONCEPT_BOOK).toHaveLength(24);
-    expect(MUSEUM_TRACKS).toHaveLength(68);
+    expect(COSMETICS).toHaveLength(94);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(WORLD_CONCEPTS).toHaveLength(15);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(11);
+    expect(CONCEPT_BOOK).toHaveLength(26);
+    expect(MUSEUM_TRACKS).toHaveLength(73);
     expect(MUSEUM_TRACKS.every((t) => TRACKS[t.id].title === t.title && t.origin.length > 3 && t.bpm > 0)).toBe(true);
     expect(MUSEUM_TRACKS.some((t) => /Horloge Inverse/.test(t.origin))).toBe(true);
     expect(MUSEUM_TRACKS.some((t) => /Gardien/.test(t.origin))).toBe(true);
@@ -376,8 +379,8 @@ describe('v2.3 — La Chronique de Lumen : 12 fragments, épilogue final, FR/EN'
   });
 
   it('ajoute 6 succès et 2 cosmétiques, portant les totaux à jour', () => {
-    expect(ACHIEVEMENTS).toHaveLength(91);
-    expect(COSMETICS).toHaveLength(86);
+    expect(ACHIEVEMENTS).toHaveLength(99);
+    expect(COSMETICS).toHaveLength(94);
     for (const id of ['duo_ecran', 'duo_sauveur', 'epreuve_palier', 'epreuve_score', 'musee_visiteur', 'cinq_aiguilles']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }
@@ -414,6 +417,6 @@ describe('v2.3 — Budget 3D et performance', () => {
     expect(epreuveObstacleCount(level)).toBeLessThan(180);
     // Le Musée expose des données légères, sans image externe.
     expect(CONCEPT_BOOK.every((c) => !/http|\.png|\.jpg/.test(c.art))).toBe(true);
-    expect(MUSEUM_TRACKS.length).toBe(68);
+    expect(MUSEUM_TRACKS.length).toBe(73);
   });
 });

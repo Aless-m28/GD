@@ -505,6 +505,65 @@ const boss10Level = makeBoss(BOSS10_META, (b) => {
   }
 });
 
+// ────────────────────────────────────────────────────────────── Boss 11 (v2.9)
+
+const BOSS11_META: LevelMeta = {
+  id: 'boss11',
+  index: 31,
+  world: 14,
+  name: 'Le Prisme',
+  subtitle: 'Onzième Gardien. Au cœur des Cristaux, Le Prisme découpe le sol en faisceaux de lumière.',
+  difficulty: 'Master',
+  bpm: 182,
+  lengthBeats: 134,
+  trackId: 'le_prisme',
+  mechanics: ['jump', 'double', 'dash', 'lanes'],
+  lanes: 3,
+};
+
+const boss11Level = makeBoss(BOSS11_META, (b) => {
+  b.setBoss({
+    id: 'boss11',
+    order: 10,
+    name: 'Le Prisme',
+    epithet: 'Gardien des Cristaux',
+    palette: ['#ffb86b', '#8fd8ff', '#fff4e0'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. La Réfraction' },
+      { startBeat: 38, coreBeat: 80, label: 'II. Le Spectre' },
+      { startBeat: 82, coreBeat: 126, label: 'III. L’Éclat Blanc' },
+    ],
+  });
+  b.hint(0.8, 'Le Prisme découpe le sol en faisceaux de lumière : les faisceaux bas se sautent, les faisceaux hauts s’esquivent en changeant de couloir. Chaque faisceau s’annonce une mesure à l’avance ; frappe les trois sceaux.', '↑ ↓ · Saut');
+  const lowBeam = (beat: number) => b.bossBeam(beat, [0, 1, 2], { jump: true, height: 26, h: 32, w: 88 });
+  const tallBeam = (beat: number, lanes: number[], safe: number) => {
+    b.bossBeam(beat, lanes, { jump: false, height: 0, h: 176, w: 92 });
+    b.laneSwitch(beat - 1.35, safe);
+  };
+  // Phase I — la réfraction : un faisceau bas par mesure, dans les trois couloirs.
+  for (const beat of [8, 12, 16, 20, 24, 28, 32]) lowBeam(beat);
+  b.laneSwitch(10, 0);
+  b.laneSwitch(22, 2);
+  b.laneSwitch(34, 1);
+  // Phase II — le spectre : chaque phrase de huit temps ajoute des faisceaux hauts à esquiver.
+  b.laneSwitch(40, 1);
+  for (let k = 0; k < 3; k++) {
+    const base = 42 + 8 * k;
+    tallBeam(base, [0, 1], 2);
+    lowBeam(base + 2);
+    tallBeam(base + 4, [1, 2], 0);
+    lowBeam(base + 6);
+  }
+  // Phase III — l'éclat blanc : la même phrase lisible, cinq fois, toujours annoncée une mesure à l'avance.
+  for (let k = 0; k < 5; k++) {
+    const base = 84 + 8 * k;
+    tallBeam(base, [0, 2], 1);
+    lowBeam(base + 2);
+    tallBeam(base + 4, [0, 1], 2);
+    lowBeam(base + 6);
+  }
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -615,6 +674,17 @@ export const BOSSES: BossDef[] = [
     accent: '#4fe0ff',
     accent2: '#7fffd4',
     level: boss10Level,
+  },
+  {
+    id: 'boss11',
+    order: 10,
+    name: 'Le Prisme',
+    epithet: 'Gardien des Cristaux',
+    blurb: 'Au cœur du monde XV, Le Prisme découpe le sol en faisceaux de lumière. Trois phases — La Réfraction, Le Spectre et L’Éclat Blanc — où les faisceaux bas se sautent et les faisceaux hauts s’esquivent dans les trois couloirs, toujours annoncés une mesure à l’avance. Frappe ses trois sceaux pour libérer la onzième lumière.',
+    unlockHint: 'Terminer « Les Cristaux » (niveaux 58 à 61)',
+    accent: '#ffb86b',
+    accent2: '#8fd8ff',
+    level: boss11Level,
   },
 ];
 
