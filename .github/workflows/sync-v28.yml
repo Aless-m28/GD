@@ -17,7 +17,8 @@ jobs:
           fetch-depth: 0
       - name: Télécharger et extraire la source v2.8
         run: |
-          curl -fsSL -H 'User-Agent: velum-deploy' -o /tmp/velum.tgz 'https://filebin.net/4xbmkyipluld771h/velum-v28.tar.gz?download=1'
+          curl -sS -c /tmp/fb.cookies -o /tmp/fb.html -H 'User-Agent: velum-deploy' 'https://filebin.net/4xbmkyipluld771h/velum-v28.tar.gz' || true
+          curl -fsSL -b /tmp/fb.cookies -H 'User-Agent: velum-deploy' -o /tmp/velum.tgz 'https://filebin.net/4xbmkyipluld771h/velum-v28.tar.gz?download=1'
           mkdir -p /tmp/src && tar -xzf /tmp/velum.tgz -C /tmp/src
           ls /tmp/src | head
       - name: Synchroniser le dépôt
