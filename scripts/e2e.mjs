@@ -167,8 +167,8 @@ async function desktop(browser) {
   check('Modes : Miroir — verrouillé sans niveau ouvert', (await page.locator('.mirror-row.locked').count()) > 0, `${await page.locator('.mirror-row.locked').count()} verrouillés`);
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Modes : Gardiens — 7 boss musicaux', (await page.locator('.boss-card').count()) === 7);
-  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 7);
+  check('Modes : Gardiens — 8 boss musicaux', (await page.locator('.boss-card').count()) === 8);
+  check('Modes : Gardiens — scellés avant le niveau 24', (await page.locator('.boss-card.locked').count()) === 8);
   await page.screenshot({ path: path.join(OUT, 'desktop-bosses.png') });
   await page.locator('.seg-tab[data-tab="challenge"]').click();
   await page.waitForSelector('.contract-grid');
@@ -229,14 +229,14 @@ async function desktop(browser) {
   await page.locator('.nav-item[data-screen="customize"]').click();
   await page.waitForSelector('.customize-screen');
   await page.waitForTimeout(400);
-  check('Personnalisation : 19 apparences', (await page.locator('.cos-card').count()) === 19);
+  check('Personnalisation : 21 apparences', (await page.locator('.cos-card').count()) === 21);
   check('Personnalisation : aperçu portrait dessiné', await page.evaluate(() => {
     const c = document.getElementById('portrait-canvas');
     return Boolean(c && c.width > 100 && c.height > 100);
   }));
   await page.locator('.seg-tab[data-cat="victory"]').click();
   await page.waitForTimeout(200);
-  check('Personnalisation : 8 animations de victoire', (await page.locator('.cos-card').count()) === 8);
+  check('Personnalisation : 9 animations de victoire', (await page.locator('.cos-card').count()) === 9);
   await page.screenshot({ path: path.join(OUT, 'desktop-customize.png') });
 
   // Succès.
@@ -477,7 +477,7 @@ async function showcase(browser) {
   await page.waitForSelector('.modes-screen');
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForSelector('.boss-panel');
-  check('Gardiens : 7 cartes, 4 vaincus, 1 scellé', (await page.locator('.boss-card').count()) === 7 && (await page.locator('.boss-card.done').count()) === 4 && (await page.locator('.boss-card.locked').count()) === 1, `${await page.locator('.boss-card.done').count()} vaincus`);
+  check('Gardiens : 8 cartes, 4 vaincus, 1 scellé', (await page.locator('.boss-card').count()) === 8 && (await page.locator('.boss-card.done').count()) === 4 && (await page.locator('.boss-card.locked').count()) === 1, `${await page.locator('.boss-card.done').count()} vaincus`);
   await page.locator('.seg-tab[data-tab="mirror"]').click();
   await page.waitForSelector('.mirror-panel');
   const mirrorBtns = await page.locator('.mirror-row [data-action="mirror-start"]').count();
@@ -485,7 +485,7 @@ async function showcase(browser) {
   await page.locator('.seg-tab[data-tab="chrono"]').click();
   await page.waitForSelector('.chrono-panel');
   const goldChips = await page.locator('.chrono-seal-chip.on').count();
-  check('Chrono : un monde bouclé en or (Aubes) sur 11 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 11, `${goldChips} monde(s) bouclé(s)`);
+  check('Chrono : un monde bouclé en or (Aubes) sur 12 badges', goldChips === 1 && (await page.locator('.chrono-seal-chip').count()) === 12, `${goldChips} monde(s) bouclé(s)`);
 
   // Lancer un niveau miroir du Théâtre : HUD avec Rature.
   await page.locator('.seg-tab[data-tab="mirror"]').click();
@@ -1781,7 +1781,7 @@ async function v25partage(browser) {
   await page.locator('.seg-tab[data-tab="boss"]').click();
   await page.waitForTimeout(300);
   const bossTab = await page.evaluate(() => ({ cards: document.querySelectorAll('.boss-card').length, text: document.querySelector('.modes-screen')?.innerText ?? '', btn: document.querySelectorAll('[data-action="boss-start"][data-id="boss7"]').length }));
-  check('v2.5 Gardiens : 7 cartes dont La Jardinière (3 phases, vrilles, racines, piste dédiée) ouverte après les Serres', bossTab.cards === 7 && bossTab.btn === 1 && /La Jardinière/.test(bossTab.text) && /Vrilles/i.test(bossTab.text) && /Racines/i.test(bossTab.text) && /Jardinière/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
+  check('v2.6 Gardiens : 8 cartes dont La Jardinière et Le Carillonneur ouverts après les Serres', bossTab.cards === 8 && bossTab.btn === 1 && /La Jardinière/.test(bossTab.text) && /Vrilles/i.test(bossTab.text) && /Racines/i.test(bossTab.text) && /Jardinière/.test(bossTab.text), `cartes=${bossTab.cards} bouton=${bossTab.btn}`);
   await page.locator('[data-action="boss-start"][data-id="boss7"]').click();
   await page.waitForSelector('.boss-hud');
   await page.waitForTimeout(650);
