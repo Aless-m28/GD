@@ -1,0 +1,31 @@
+name: Synchroniser VELUM v2.8
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Télécharger et extraire la source v2.8
+        run: |
+          curl -fsSL -H 'User-Agent: velum-deploy' -o /tmp/velum.tgz 'https://filebin.net/4xbmkyipluld771h/velum-v28.tar.gz?download=1'
+          mkdir -p /tmp/src && tar -xzf /tmp/velum.tgz -C /tmp/src
+          ls /tmp/src | head
+      - name: Synchroniser le dépôt
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/src/ ./
+          git rm -q .github/workflows/sync-v28.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'v2.8.0 « Les Marées » : monde XIV, La Vague, Marathon, Musée et tests'
+          git push origin main
