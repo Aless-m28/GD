@@ -1,0 +1,32 @@
+name: Synchroniser VELUM v2.8 (final)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Télécharger et extraire la source finale v2.8
+        run: |
+          curl -sS -c /tmp/fb.cookies -o /tmp/fb.html -H 'User-Agent: velum-deploy' 'https://filebin.net/q4rimudhwe6adynf/velum-v28-final.tar.gz' || true
+          curl -fsSL -b /tmp/fb.cookies -H 'User-Agent: velum-deploy' -o /tmp/velum.tgz 'https://filebin.net/q4rimudhwe6adynf/velum-v28-final.tar.gz?download=1'
+          mkdir -p /tmp/src && tar -xzf /tmp/velum.tgz -C /tmp/src
+          ls /tmp/src | head
+      - name: Synchroniser le dépôt
+        run: |
+          rsync -a --delete --exclude '.git' --exclude '.github' /tmp/src/ ./
+          git rm -q .github/workflows/sync-v28-final.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'v2.8.0 : README chiffré, perf et Playwright v2.8 à jour'
+          git push origin main
