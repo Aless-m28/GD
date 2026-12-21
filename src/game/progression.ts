@@ -5,7 +5,6 @@ import { BOSSES } from './bosses';
 import { CAMPAIGN_LEVELS, MIRROR_LEVELS } from './levels';
 import { CHALLENGES, dateKeyUTC } from './modes';
 import type { SaveData } from './save';
-import { STORY } from './story';
 import { DIFFICULTIES, Difficulty } from './types';
 
 export type CosmeticCategory = 'skin' | 'trail' | 'particles' | 'palette' | 'victory';
@@ -88,9 +87,12 @@ export interface ProgressContext {
   echoCourseRuns: number;
   echoCourseBeaten: number;
   echoCourseBestTime: number | null;
+  // ── v2.8
+  tidalBeats: number;
+  tidalGlides: number;
 }
 
-export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4];
+export const WORLD_SIZE = [4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4];
 /** The five historical worlds whose Chrono completion earns the Sceau des Cinq Mondes. */
 export const CHRONO_SEAL_WORLDS = 5;
 
@@ -227,6 +229,8 @@ export function makeContext(save: SaveData): ProgressContext {
     echoCourseRuns: save.stats.echoCourseRuns ?? 0,
     echoCourseBeaten: save.stats.echoCourseBeaten ?? 0,
     echoCourseBestTime: (save.stats.echoCourseBestTime ?? 0) > 0 ? save.stats.echoCourseBestTime : null,
+    tidalBeats: save.stats.tidalBeats ?? 0,
+    tidalGlides: save.stats.tidalGlides ?? 0,
   };
 }
 
@@ -257,16 +261,16 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'world_zenith', name: 'Cœur du Zénith', description: 'Terminer les 5 niveaux du Cœur du Zénith.', icon: 'crown', target: 5, unit: 'niveaux', value: (c) => c.worldCounts[4] },
   { id: 'world_theatre', name: 'Maître de Scène', description: 'Terminer les 6 niveaux du Théâtre des Heures.', icon: 'mask', target: 6, unit: 'niveaux', value: (c) => c.worldCounts[5] },
   { id: 'ten_levels', name: 'Initié', description: 'Terminer 10 niveaux de la campagne.', icon: 'feather', target: 10, unit: 'niveaux', value: (c) => c.completed },
-  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 53 niveaux de la campagne.', icon: 'infinity', target: 53, unit: 'niveaux', value: (c) => c.completed },
+  { id: 'all_levels', name: 'Architecte des Rêves', description: 'Terminer les 57 niveaux de la campagne.', icon: 'infinity', target: 57, unit: 'niveaux', value: (c) => c.completed },
   { id: 'clean_one', name: 'Sans Faute', description: "Terminer un niveau sans jamais tomber.", icon: 'star', target: 1, unit: 'niveau', value: (c) => c.perfects },
   { id: 'clean_five', name: 'Main de Lumière', description: 'Terminer 5 niveaux sans jamais tomber.', icon: 'star', target: 5, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'clean_ten', name: 'Perfectionniste', description: 'Terminer 10 niveaux sans jamais tomber.', icon: 'star', target: 10, unit: 'niveaux', value: (c) => c.perfects },
   { id: 'shards_15', name: "Chasseur d'Aurore", description: "Cueillir 15 fragments d'aurore.", icon: 'shard', target: 15, unit: 'fragments', value: (c) => c.fragments },
   { id: 'shards_30', name: 'Reliquaire', description: "Cueillir 30 fragments d'aurore.", icon: 'shard', target: 30, unit: 'fragments', value: (c) => c.fragments },
-  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 159 fragments d'aurore de la campagne.", icon: 'shard', target: 159, unit: 'fragments', value: (c) => c.fragments },
+  { id: 'shards_all', name: 'Reliquaire Céleste', description: "Cueillir les 171 fragments d'aurore de la campagne.", icon: 'shard', target: 171, unit: 'fragments', value: (c) => c.fragments },
   { id: 'stars_15', name: 'Étoile Montante', description: 'Obtenir 15 étoiles.', icon: 'star', target: 15, unit: 'étoiles', value: (c) => c.stars },
   { id: 'stars_40', name: 'Ciel Étoilé', description: 'Obtenir 40 étoiles.', icon: 'star', target: 40, unit: 'étoiles', value: (c) => c.stars },
-  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 159 étoiles de la campagne.', icon: 'crown', target: 159, unit: 'étoiles', value: (c) => c.stars },
+  { id: 'stars_all', name: "Couronne d'Aurore", description: 'Obtenir les 171 étoiles de la campagne.', icon: 'crown', target: 171, unit: 'étoiles', value: (c) => c.stars },
   { id: 'rhythm_15', name: 'Rythme Infini', description: 'Atteindre un combo rythmique de 15.', icon: 'wave', target: 15, unit: 'combo', value: (c) => c.save.stats.maxCombo },
   { id: 'metronome', name: 'Métronome', description: 'Terminer un niveau avec au moins 90 % de précision rythmique.', icon: 'clock', target: 1, unit: 'niveau', value: (c) => c.levelsWithAccuracy90 },
   { id: 'chrono_first', name: 'Premier Chrono', description: 'Établir un record en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'record', value: (c) => c.timeAttackRecords },
@@ -287,7 +291,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'echo_ten', name: 'Chœur d’Échos', description: 'Réveiller 10 diapasons avec ton écho.', icon: 'wave', target: 10, unit: 'diapasons', value: (c) => c.echos },
   { id: 'chrono_world', name: 'Monde Bouclé', description: 'Décrocher l’or sur tous les niveaux d’un monde en Contre-la-montre.', icon: 'hourglass', target: 1, unit: 'monde', value: (c) => c.chronoWorldsClosed },
   { id: 'chrono_seal', name: 'Sceau des Cinq Mondes', description: 'Boucler les cinq premiers mondes en Contre-la-montre.', icon: 'medal', target: CHRONO_SEAL_WORLDS, unit: 'mondes', value: (c) => Math.min(c.chronoWorldsClosed, CHRONO_SEAL_WORLDS) },
-  { id: 'story_all', name: 'Conteur', description: 'Lire les 10 fragments du Récit.', icon: 'book', target: STORY.length, unit: 'fragments', value: (c) => c.storyRead },
+  { id: 'story_all', name: 'Conteur', description: 'Lire les 10 fragments du Récit.', icon: 'book', target: 10, unit: 'fragments', value: (c) => c.storyRead },
   { id: 'mirror_first', name: 'Reflet', description: 'Terminer un niveau en Mode Miroir.', icon: 'mirror', target: 1, unit: 'niveau', value: (c) => c.mirrorCompleted },
   { id: 'mirror_perfect', name: 'Miroir Parfait', description: 'Obtenir les 3 étoiles sur un niveau en Mode Miroir.', icon: 'mirror', target: 1, unit: 'niveau', value: (c) => c.mirrorPerfects },
   { id: 'mirror_all', name: 'Symétrie', description: 'Terminer les 27 niveaux en Mode Miroir.', icon: 'mirror', target: 27, unit: 'niveaux', value: (c) => c.mirrorCompleted },
@@ -340,6 +344,15 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'course_echo_trois', name: 'Trois Courses', description: 'Terminer trois Courses aux échos.', icon: 'bolt', target: 3, unit: 'courses', value: (c) => c.echoCourseRuns },
   { id: 'course_echo_battu', name: 'Plus Vite que l’Écho', description: 'Battre ton écho fantôme en Course aux échos.', icon: 'trophy', target: 1, unit: 'victoire', value: (c) => c.echoCourseBeaten },
   { id: 'course_echo_rapide', name: 'Course éclair', description: 'Terminer la Course aux échos en moins de 54 secondes.', icon: 'clock', target: 1, unit: 'course', value: (c) => (c.echoCourseBestTime !== null && c.echoCourseBestTime <= 54 ? 1 : 0) },
+  // ── v2.8 Les Marées
+  { id: 'world_marees', name: 'Les Marées', description: 'Terminer les 4 niveaux des Marées.', icon: 'wave', target: 4, unit: 'niveaux', value: (c) => c.worldCounts[13] ?? 0 },
+  { id: 'marees_master', name: 'Grand Reflux', description: 'Terminer les deux niveaux Master des Marées.', icon: 'clock', target: 2, unit: 'niveaux', value: (c) => ['l56', 'l57'].filter((id) => c.save.levels[id]?.completed).length },
+  { id: 'marees_plongee', name: 'Marée Haute', description: 'Passer 32 temps sous l’eau dans les zones de marée.', icon: 'wave', target: 32, unit: 'temps', value: (c) => c.tidalBeats },
+  { id: 'marees_glisse', name: 'Reflux Glissé', description: 'Glisser 24 temps hors de l’eau dans les zones de marée.', icon: 'feather', target: 24, unit: 'temps', value: (c) => c.tidalGlides },
+  { id: 'la_vague', name: 'La Vague', description: 'Vaincre La Vague, dixième Gardien.', icon: 'crown', target: 1, unit: 'gardien', value: (c) => (c.save.bosses?.['boss10']?.defeated ? 1 : 0) },
+  { id: 'marathon_cinq', name: 'Cinq d’Affilée', description: 'Terminer un Marathon de cinq niveaux.', icon: 'flame', target: 1, unit: 'marathon', value: (c) => c.save.stats.marathonRuns ?? 0 },
+  { id: 'marathon_deux', name: 'Deux Marathons', description: 'Terminer deux Marathons.', icon: 'flame', target: 2, unit: 'marathons', value: (c) => c.save.stats.marathonRuns ?? 0 },
+  { id: 'marathon_souverain', name: 'Souverain des Marées', description: 'Terminer cinq Marathons.', icon: 'trophy', target: 5, unit: 'marathons', value: (c) => c.save.stats.marathonRuns ?? 0 },
 ];
 
 export function achievementProgress(def: AchievementDef, ctx: ProgressContext): { value: number; target: number; done: boolean } {
@@ -400,7 +413,7 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'regisseur', category: 'skin', name: 'Régisseur', description: 'Un manteau de scène, un masque d’ivoire et le carnet des heures.', requirement: 'Terminer Le Théâtre des Heures', preview: ['#2b1830', '#ff8fa3', '#ffe6b8'], unlocked: (c) => c.worldCompleted[5] },
   { id: 'gardien', category: 'skin', name: 'Gardien', description: 'L’éclat des trois paliers brisés, cousu dans la lumière.', requirement: 'Vaincre les trois Gardiens des Heures', preview: ['#1a1430', '#ffd36a', '#7ad7ff'], unlocked: (c) => c.bossesDefeated >= 3 },
   { id: 'echo', category: 'skin', name: 'Écho', description: 'Un corps translucide qui répète chacun de tes gestes.', requirement: 'Terminer les 27 niveaux en Mode Miroir', preview: ['#eaf6ff', '#9ad7ff', '#ffffff'], unlocked: (c) => c.mirrorCompleted >= 27 },
-  { id: 'plume', category: 'trail', name: 'Plume', description: 'Un sillage de plumes de papier soufflées par la grue.', requirement: 'Lire les 10 fragments du Récit', preview: ['#fff4dc', '#ffb0b8'], unlocked: (c) => c.storyRead >= STORY.length },
+  { id: 'plume', category: 'trail', name: 'Plume', description: 'Un sillage de plumes de papier soufflées par la grue.', requirement: 'Lire les 10 fragments du Récit', preview: ['#fff4dc', '#ffb0b8'], unlocked: (c) => c.storyRead >= 10 },
   { id: 'ruban', category: 'trail', name: 'Ruban des Cinq Mondes', description: 'Cinq couleurs de scène pour qui a bouclé les cinq mondes.', requirement: 'Boucler les 5 mondes en Contre-la-montre', preview: ['#ffd36a', '#ff8fa3', '#7ad7ff'], unlocked: (c) => c.chronoWorldsClosed >= CHRONO_SEAL_WORLDS },
   { id: 'confettis', category: 'particles', name: 'Confettis', description: 'Des éclats de scène dorés qui pleuvent à chaque pas.', requirement: 'Vaincre un Gardien des Heures', preview: ['#ffd36a', '#ff7a8c', '#7ad7ff'], unlocked: (c) => c.bossesDefeated >= 1 },
   { id: 'sablier', category: 'particles', name: 'Sable d’Or', description: 'Le sable doré d’une horloge qui a enfin trouvé son heure.', requirement: 'Boucler un monde en Contre-la-montre', preview: ['#ffe6a8', '#ffb45a'], unlocked: (c) => c.chronoWorldsClosed >= 1 },
@@ -457,6 +470,15 @@ export const COSMETICS: CosmeticDef[] = [
   { id: 'reflets', category: 'particles', name: 'Reflets Retardés', description: 'Des éclats de miroir rejouent chaque saut une fraction de seconde après Lumen.', requirement: 'Vaincre Le Miroir', preview: ['#e8f4ff', '#9ad7ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss9']?.defeated) },
   { id: 'echos', category: 'palette', name: 'Échos', description: 'Le verre bleu des copies, le violet des reflets et le noir profond du sanctuaire.', requirement: 'Terminer Les Échos', preview: ['#9ad7ff', '#b99cff', '#070b1c'], unlocked: (c) => Boolean(c.worldCompleted[12]) },
   { id: 'grand_miroir', category: 'victory', name: 'Grand Miroir', description: 'Un miroir de lumière bleue et violette se brise en mille reflets : la neuvième lumière est libre.', requirement: 'Vaincre Le Miroir', preview: ['#9ad7ff', '#b99cff', '#e8f4ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss9']?.defeated) },
+  // ── v2.8 Les Marées
+  { id: 'peau_maree', category: 'skin', name: 'Peau des Marées', description: 'Un émail d’écume et de turquoise profond, poli par le reflux.', requirement: 'Terminer Les Marées', preview: ['#f0ffff', '#4fe0ff', '#186a8c'], unlocked: (c) => Boolean(c.worldCompleted[13]) },
+  { id: 'aile_vague', category: 'skin', name: 'Aile de la Vague', description: 'Des ailes d’écume et de lame bleue offertes par la chute de La Vague.', requirement: 'Vaincre La Vague', preview: ['#f0ffff', '#7fffd4', '#3aa8e0'], unlocked: (c) => Boolean(c.save.bosses?.['boss10']?.defeated) },
+  { id: 'glisse', category: 'trail', name: 'Traînée de Glisse', description: 'Un ruban d’eau lisse qui glisse derrière Lumen comme sur la pierre mouillée.', requirement: 'Glisser 24 temps hors de l’eau', preview: ['#d8f8ff', '#5fd0e8'], unlocked: (c) => c.tidalGlides >= 24 },
+  { id: 'marathon', category: 'trail', name: 'Traînée de Marathon', description: 'Cinq éclats de lumière qui s’allument l’un après l’autre derrière Lumen.', requirement: 'Terminer un Marathon', preview: ['#fff1c8', '#4fe0ff', '#ff8f7a'], unlocked: (c) => (c.save.stats.marathonRuns ?? 0) >= 1 },
+  { id: 'embruns', category: 'particles', name: 'Embruns', description: 'De fines gouttes d’embrun jaillissent autour de Lumen à chaque temps fort.', requirement: 'Terminer Les Marées', preview: ['#ffffff', '#8fe8f0'], unlocked: (c) => Boolean(c.worldCompleted[13]) },
+  { id: 'bulles', category: 'particles', name: 'Bulles Marines', description: 'De petites bulles montent autour de Lumen comme sous la vague.', requirement: 'Vaincre La Vague', preview: ['#e0ffff', '#4fe0ff'], unlocked: (c) => Boolean(c.save.bosses?.['boss10']?.defeated) },
+  { id: 'marees', category: 'palette', name: 'Marées', description: 'Le turquoise de la lame, l’écume blanche et le bleu profond du large.', requirement: 'Terminer Les Marées', preview: ['#4fe0ff', '#f0ffff', '#0a2a44'], unlocked: (c) => Boolean(c.worldCompleted[13]) },
+  { id: 'deferlante', category: 'victory', name: 'Déferlante', description: 'Une vague immense monte, se brise et couvre l’écran d’écume lumineuse : la dixième lumière est libre.', requirement: 'Vaincre La Vague', preview: ['#4fe0ff', '#7fffd4', '#f0ffff'], unlocked: (c) => Boolean(c.save.bosses?.['boss10']?.defeated) },
 ];
 
 export const COSMETIC_MAP: Record<string, CosmeticDef> = Object.fromEntries(COSMETICS.map((c) => [c.id, c]));

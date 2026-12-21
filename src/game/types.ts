@@ -9,6 +9,12 @@ export const PLAYER_H = 42;
 
 export const TICK = 1 / 120;
 export const RUN_SPEED = 380;
+/** v2.8 Marées : sous l'eau, vitesse cible et accélération réduites, élan tué par un fort frein. */
+export const TIDAL_SLOW = 0.6;
+export const TIDAL_ACCEL = 0.6;
+export const TIDAL_DRAG = 2800;
+/** v2.8 Marées : hors de l'eau dans une zone de marée, la friction au sol devient glissante. */
+export const TIDAL_GLIDE = 0.22;
 export const RUN_ACCEL = 3400;
 export const AIR_ACCEL = 2500;
 export const FRICTION = 4200;
@@ -63,7 +69,7 @@ export const DIFF_COLOR: Record<Difficulty, string> = {
 };
 
 export type Phase = 0 | 1;
-export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle' | 'echolock';
+export type Mechanic = 'jump' | 'double' | 'dash' | 'phase' | 'gravity' | 'temp' | 'updraft' | 'bloom' | 'chrono' | 'rewrite' | 'echo' | 'lanes' | 'tide' | 'bounce' | 'reverse' | 'localgrav' | 'glass' | 'needle' | 'echolock' | 'tidal';
 export const MECHANIC_LABEL: Record<Mechanic, string> = {
   jump: 'Saut',
   double: 'Double saut',
@@ -84,6 +90,7 @@ export const MECHANIC_LABEL: Record<Mechanic, string> = {
   glass: 'Verre',
   needle: 'Aiguilles',
   echolock: 'Échos',
+  tidal: 'Marées',
 };
 
 export type GameMode = 'campaign' | 'practice' | 'timeattack' | 'endless' | 'challenge' | 'daily' | 'mirror' | 'boss' | 'editor' | 'marathon' | 'duo' | 'epreuve' | 'relais' | 'echo' | 'defi' | 'sprint' | 'course';
@@ -115,6 +122,22 @@ export interface Solid {
 
 /** v2.1: a musical tide zone. Water surface oscillates between highY (high tide) and lowY (low tide). */
 export interface TideZone {
+  x: number;
+  w: number;
+  /** Water surface y (px) at low tide (largest y = lowest water). */
+  lowY: number;
+  /** Water surface y (px) at high tide (smallest y = highest water). */
+  highY: number;
+  periodBeats: number;
+  offsetBeats: number;
+}
+
+/**
+ * v2.8: a non-lethal musical tide zone (World XIV). The water surface rises to
+ * highY and falls back to lowY with the beat. Under water Lumen slows down and
+ * loses momentum; out of water inside the zone the ground is slippery.
+ */
+export interface TidalZone {
   x: number;
   w: number;
   /** Water surface y (px) at low tide (largest y = lowest water). */
@@ -409,6 +432,8 @@ export interface Level {
   needles?: NeedleGate[];
   /** v2.7: echo locks (World XIII). */
   echoLocks?: EchoLock[];
+  /** v2.8: non-lethal tide zones (World XIV). */
+  tidals?: TidalZone[];
 }
 
 export interface InputFrame {
@@ -586,6 +611,10 @@ export interface RunState {
   lastJumpBeat: number;
   mirrorReflections: number;
   mirrorReflected: boolean[];
+  /** v2.8: Marées — sous l'eau (ralenti + perte d'élan) et compteurs de marée. */
+  underwater: boolean;
+  tidalBeats: number;
+  tidalGlides: number;
 }
 
 export interface RunResult {

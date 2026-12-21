@@ -4,6 +4,9 @@
 
 import type { SaveData } from './save';
 import type { StoryFragment } from './story';
+import { CHRONICLE_COUNT, CHRONICLE_STAR_THRESHOLDS, GUARDIANS_COUNT } from './chronicleMeta';
+
+export { CHRONICLE_COUNT, CHRONICLE_STAR_THRESHOLDS, GUARDIANS_COUNT };
 
 export interface ChronicleFragment {
   id: string;
@@ -24,8 +27,6 @@ export interface ChronicleFragment {
   final?: boolean;
 }
 
-export const CHRONICLE_STAR_THRESHOLDS = [0, 6, 12, 20, 28, 38, 48, 58, 70, 82, 94, 106];
-export const GUARDIANS_COUNT = 5;
 
 const RAW: Omit<ChronicleFragment, 'order' | 'stars'>[] = [
   {
@@ -287,7 +288,6 @@ export const CHRONICLE: ChronicleFragment[] = RAW.map((f, i) => ({
   order: i,
   stars: f.final ? 0 : CHRONICLE_STAR_THRESHOLDS[i] ?? 0,
 }));
-export const CHRONICLE_COUNT = 12;
 export const CHRONICLE_FINAL = CHRONICLE[CHRONICLE.length - 1];
 
 export const CHRONICLE_MAP: Record<string, ChronicleFragment> = Object.fromEntries(CHRONICLE.map((f) => [f.id, f]));

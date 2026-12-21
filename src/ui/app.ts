@@ -6,7 +6,7 @@ import { BOSSES, BossDef, getBoss } from '../game/bosses';
 import { InputManager } from '../game/input';
 import { mirrorLevel } from '../game/mirror';
 import { STORY, STORY_CHARACTERS, STORY_MAP, StoryFragment, unreadStoryIds, unlockedStoryIds } from '../game/story';
-import { CHRONICLE, CHRONICLE_MAP, CHRONICLE_COUNT, chronicleAsFragment, isChronicleId, unreadChronicleIds, unlockedChronicleIds } from '../game/chronicle';
+import { CHRONICLE_TOTAL, chronicleIdsUnlocked, isChronicleFragmentId } from '../game/chronicleMeta';
 import { DUO_LIVES, DuoState, createDuo, duoFrameFor, stepDuo } from '../game/duo';
 import { EPREUVE_TIER_ACCENTS, EPREUVE_TIER_NAMES, EPREUVE_TOP, buildEpreuve, epreuveTier, epreuveWaveReached } from '../game/epreuve';
 import { RELAIS_COUNT, RELAIS_TOP, relaisLevels } from '../game/relais';
@@ -441,6 +441,7 @@ class VelumApp {
   private museumMod: typeof import('../game/museum') | null = null;
   private editorMod: typeof import('../game/editor') | null = null;
   private menusMod: typeof import('./menus') | null = null;
+  private chronicleMod: typeof import('../game/chronicle') | null = null;
   private museumTab: 'cosmetics' | 'concepts' | 'tracks' | 'achievements' | 'fragments' = 'cosmetics';
   private museumTrack: string | null = null;
   private lastTs = 0;
@@ -505,6 +506,10 @@ class VelumApp {
     } catch (err) {
       console.error('Renderer3D indisponible', err);
     }
+  }
+
+  private async ensureChronicle(): Promise<void> {
+    if (!this.chronicleMod) this.chronicleMod = await import('../game/chronicle');
   }
 
   private async ensureMuseum(): Promise<void> {
@@ -1100,8 +1105,12 @@ class VelumApp {
   /** Open one Récit or Chronique fragment in the reader; opening counts as reading it. */
   private openStoryModal(id: string): void {
     const legacy = STORY_MAP[id];
-    const chron = CHRONICLE_MAP[id];
-    const def = legacy ?? (chron ? chronicleAsFragment(chron, this.storyLang) : undefined);
+    const chron = this.chronicleMod?.CHRONICLE_MAP[id];
+    if (!legacy && !chron && !this.chronicleMod && isChronicleFragmentId(id)) {
+      void this.ensureChronicle().then(() => this.openStoryModal(id)).catch(() => undefined);
+      return;
+    }
+    const def = legacy ?? (chron && this.chronicleMod ? this.chronicleMod.chronicleAsFragment(chron, this.storyLang) : undefined);
     if (!def) return;
     const ctx = makeContext(this.save);
     if (legacy) {
@@ -1110,7 +1119,7 @@ class VelumApp {
         return;
       }
     } else {
-      if (!unlockedChronicleIds(this.save, ctx.stars, ctx.bossesDefeated).includes(id)) {
+      if (!chronicleIdsUnlocked(ctx.stars, ctx.bossesDefeated).includes(id)) {
         this.showToast(this.storyLang === 'en' ? 'This chronicle fragment is still sealed.' : 'Ce fragment de la Chronique est encore scellé.', 'bad', 'lock');
         return;
       }
@@ -1129,7 +1138,7 @@ class VelumApp {
       <p class="story-speaker">${icon('feather', 14)} ${esc(def.speaker)}</p>
       <div class="story-text">${def.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
       <div class="modal-actions">
-        <span class="story-count">${this.save.storyRead.length}/${STORY.length + CHRONICLE.length} fragments lus</span>
+        <span class="story-count">${this.save.storyRead.length}/${STORY.length + CHRONICLE_TOTAL} fragments lus</span>
         <button class="btn gold" data-action="reset-cancel">${icon('check', 16)} ${this.storyLang === 'en' ? 'Continue' : 'Continuer'}</button>
       </div>
       `,
@@ -1429,7 +1438,7 @@ class VelumApp {
       challenge: 'Défi du Veilleur',
       daily: 'Rituel du jour',
       mirror: `Mode Miroir · Monde ${WORLDS[level.world].roman} · ${WORLDS[level.world].short}`,
-      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : bossDef?.id === 'boss5' ? "Gardien de l'Horloge Inverse · L'Horloge Inverse" : bossDef?.id === 'boss6' ? 'Gardien des Fondations · Les Fondations' : 'Gardien des Heures · Théâtre des Heures',
+      boss: bossDef?.id === 'boss4' ? 'Gardienne des Profondeurs · La Mer Sans Fond' : bossDef?.id === 'boss5' ? "Gardien de l'Horloge Inverse · L'Horloge Inverse" : bossDef?.id === 'boss6' ? 'Gardien des Fondations · Les Fondations' : bossDef?.id === 'boss7' ? 'Gardienne des Serres · Les Serres de Verre' : bossDef?.id === 'boss8' ? 'Gardien des Aiguilles · Les Aiguilles' : bossDef?.id === 'boss9' ? 'Gardien des Échos · Les Échos' : bossDef?.id === 'boss10' ? 'Gardien des Marées · Les Marées' : 'Gardien des Heures · Théâtre des Heures',
       editor: `Atelier · ${WORLDS[level.world]?.name ?? ''}`,
       marathon: `Marathon · Niveau 1/${MARATHON_COUNT} · ${WORLDS[level.world].roman}`,
       relais: `Relais · Niveau 1/${RELAIS_COUNT} · ${WORLDS[level.world].roman}`,
@@ -2173,7 +2182,7 @@ class VelumApp {
         { label: 'Combos', value: `×${res.maxCombo}` },
       ];
       note = res.finished
-        ? `Dix niveaux tirés au sort (graine ${s.marathon.seed}), un seul souffle. ${outcome.clean ? 'Terminé sans aucune chute !' : ''}`.trim()
+        ? `Cinq niveaux tirés au sort à difficulté croissante (graine ${s.marathon.seed}), un seul souffle. ${outcome.clean ? 'Terminé sans aucune chute !' : ''}`.trim()
         : `Chute au niveau ${s.marathon.index + 1}/${MARATHON_COUNT} · ${level.name}. Une seule vie : le Marathon s'arrête ici.`;
       next = { label: 'Retour aux modes', act: 'modes', tab: 'marathon' };
     } else if (s.mode === 'epreuve') {
@@ -2393,14 +2402,15 @@ class VelumApp {
     if (s.mode !== 'practice') {
       const sctx = makeContext(this.save);
       const unread = unreadStoryIds(this.save, sctx);
-      const unreadC = unreadChronicleIds(this.save, sctx.stars, sctx.bossesDefeated);
+      const readSet = new Set(this.save.storyRead ?? []);
+      const unreadC = chronicleIdsUnlocked(sctx.stars, sctx.bossesDefeated).filter((id) => !readSet.has(id));
       if (unread.length > 0) {
         storyId = unread[0];
         rewards.push(`Récit : ${STORY_MAP[storyId]?.title ?? 'nouveau fragment'}`);
         rewardIcons.push('book');
       } else if (unreadC.length > 0) {
         storyId = unreadC[0];
-        const cdef = CHRONICLE_MAP[storyId];
+        const cdef = this.chronicleMod?.CHRONICLE_MAP[storyId];
         rewards.push(`Chronique : ${(this.storyLang === 'en' ? cdef?.titleEn : cdef?.title) ?? 'nouveau fragment'}`);
         rewardIcons.push('book');
       }
@@ -2567,7 +2577,7 @@ class VelumApp {
   }
 
   private shell(inner: string): string {
-    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en treize mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
+    return `<div class="ui-scroll">${this.topbar()}<div class="content">${inner}</div><footer class="site-foot"><span>VELUM · Un rêve rythmique en quatorze mondes</span><span>Conçu et développé par Alessio · Web Audio, sans aucun fichier audio</span></footer></div>`;
   }
 
   private viewHome(): string {
@@ -2581,7 +2591,7 @@ class VelumApp {
     const total = CAMPAIGN_LEVELS.length;
     const totalShards = total * 3;
     const tiles: { scr: Screen; icon: string; title: string; desc: string; meta: string }[] = [
-      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Treize mondes, cinquante-trois seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
+      { scr: 'campaign', icon: 'map', title: 'Campagne', desc: 'Quatorze mondes, cinquante-sept seuils à réveiller un par un.', meta: `${ctx.completed}/${total} seuils` },
       { scr: 'levels', icon: 'grid', title: 'Sélection des niveaux', desc: 'Tous les seuils, tes records, tes étoiles et tes fragments.', meta: `${allLevelStars(this.save)}/${STAR_MAX} étoiles` },
       { scr: 'modes', icon: 'gamepad', title: 'Modes', desc: 'Rituel, Endless, Contre-la-montre, Chrono, Miroir, Gardiens, Défis, Marathon, Relais, Écho, Défi d’un ami, Sprint des aiguilles et Course aux échos.', meta: `${ctx.dailyCompleted} rituels · ${this.save.marathon.runs.length} marathons` },
       { scr: 'practice', icon: 'target', title: 'Entraînement', desc: 'Pose tes propres jalons, ralentis le temps, apprends chaque motif.', meta: 'Jalons & ralenti' },
@@ -2606,9 +2616,9 @@ class VelumApp {
     <main class="screen home-screen">
       <section class="hero">
         <div class="hero-copy">
-          <span class="eyebrow">Plateforme 3D · 13 mondes · 53 seuils · 9 Gardiens</span>
+          <span class="eyebrow">Plateforme 3D · 14 mondes · 57 seuils · 10 Gardiens</span>
           <h1 class="wordmark" aria-label="VELUM">VELUM</h1>
-          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez treize mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière, et enfin dans Les Aiguilles, où les aiguilles tournantes ouvrent et ferment le passage sur le temps face au Carillonneur. Et créez vos propres seuils dans l'Atelier, puis partagez-les par code VLM3- ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
+          <p class="lede">Lumen, un souffle de lumière, s'éveille dans une architecture impossible. Traversez quatorze mondes oniriques — jusqu'au Théâtre des Heures et aux Jardins Suspendus, où la voie s'ouvre en trois couloirs, au fond de La Mer Sans Fond, où la marée monte avec la musique, où les murs de tuiles renvoient Lumen plus haut et où un fantôme rejoue votre meilleur parcours, puis jusqu'à L'Horloge Inverse, où le temps remonte en rythme face au Régisseur Inversé, sous les mondes, aux Fondations, où la gravité locale fait tomber Lumen vers un plafond ou une paroi face au Beffroi, dans Les Serres de Verre, où les parois de verre se brisent sur le temps face à La Jardinière, et enfin dans Les Aiguilles, où les aiguilles tournantes ouvrent et ferment le passage sur le temps face au Carillonneur, et enfin dans Les Marées, où la marée monte et descend sur le temps face à La Vague. Et créez vos propres seuils dans l'Atelier, puis partagez-les par code VLM3- ou défiez un ami avec son score. Chaque saut, chaque élan et chaque voile suivent la musique : les musiques sont composées en direct par le jeu.</p>
           <div class="hero-cta">
             <button class="btn primary xl" data-action="play">${icon('play', 20)} ${playLabel}</button>
             <button class="btn ghost lg" data-action="nav" data-screen="modes">${icon('gamepad', 18)} Découvrir les modes</button>
@@ -2636,9 +2646,9 @@ class VelumApp {
           </div>
           <div class="glass signature-card">
             <span class="eyebrow">Le rêve en chiffres</span>
-            <div class="sig-row"><b>63</b><span>pistes originales synthétisées</span></div>
+            <div class="sig-row"><b>68</b><span>pistes originales synthétisées</span></div>
             <div class="sig-row"><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
-            <div class="sig-row"><b>9</b><span>Gardiens musicaux, du Théâtre aux Échos</span></div>
+            <div class="sig-row"><b>10</b><span>Gardiens musicaux, du Théâtre aux Marées</span></div>
             <div class="sig-row"><b>14</b><span>modes de défi, plus l'Atelier et la campagne</span></div>
             <p class="sig-note">Aucun achat, aucune monnaie : tout se gagne en jouant.</p>
           </div>
@@ -2666,8 +2676,8 @@ class VelumApp {
       <div class="bc-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Derrière le rideau</span>
-          <h2>Les neuf Gardiens</h2>
-          <p>Neuf niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre, au Carillonneur, dont les cloches de bronze règlent chaque heure au sommet des Aiguilles, et au Miroir, qui renvoie vos propres sauts au fond des Échos. Une chute relance au début de la phase en cours.</p>
+          <h2>Les dix Gardiens</h2>
+          <p>Dix niveaux de boss musicaux : une entité qui attaque en rythme, des phases qui changent à chaque mesure, trois paliers de santé et une piste dédiée par Gardien — jusqu'à La Baleine des Marées, qui change de couloir et envoie des vagues à esquiver en rythme, au Régisseur Inversé, qui rejoue vos attaques à l'envers, au Beffroi, dont les cloches de bronze battent la mesure sous Les Fondations, à La Jardinière, dont les vrilles et les racines défendent les Serres de Verre, au Carillonneur, dont les cloches de bronze règlent chaque heure au sommet des Aiguilles, et au Miroir, qui renvoie vos propres sauts au fond des Échos. Une chute relance au début de la phase en cours.</p>
         </div>
         <button class="btn ghost" data-action="modes-tab-go" data-tab="boss">${icon('mask', 15)} Ouvrir l'onglet Gardiens</button>
       </div>
@@ -2727,7 +2737,7 @@ class VelumApp {
       <div class="page-head">
         <div>
           <span class="eyebrow">Campagne</span>
-          <h1>Le chemin des treize mondes</h1>
+          <h1>Le chemin des quatorze mondes</h1>
           <p>Chaque seuil franchi ouvre le suivant. Décrochez une étoile en terminant, une deuxième en cueillant les trois fragments d'aurore, une troisième sans jamais tomber. Au Théâtre des Heures, la Rature et l'Écho rebattent les cartes.</p>
         </div>
         <div class="head-stat"><b>${ctx.completed}/${CAMPAIGN_LEVELS.length}</b><span>seuils franchis</span></div>
@@ -2792,7 +2802,7 @@ class VelumApp {
         <div>
           <span class="eyebrow">Sélection des niveaux</span>
           <h1>Tous les seuils</h1>
-          <p>Quarante-neuf niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
+          <p>Cinquante-sept niveaux créés à la main, classés par difficulté réelle. Cliquez sur un seuil ouvert pour le parcourir en campagne.</p>
         </div>
         <div class="head-stat"><b>${allLevelStars(this.save)}/${STAR_MAX}</b><span>étoiles · ${ctx.completed}/${CAMPAIGN_LEVELS.length} franchis</span></div>
       </div>
@@ -3119,7 +3129,7 @@ class VelumApp {
     } else if (this.museumTab === 'fragments') {
       const english = this.storyLang === 'en';
       const storyUnlocked = new Set(unlockedStoryIds(ctx));
-      const chronUnlocked = new Set(unlockedChronicleIds(this.save, ctx.stars, ctx.bossesDefeated));
+      const chronUnlocked = new Set(chronicleIdsUnlocked(ctx.stars, ctx.bossesDefeated));
       const read = new Set(this.save.storyRead ?? []);
       const cards = MUSEUM_FRAGMENTS.map((f) => {
         const unlocked = f.kind === 'story' ? storyUnlocked.has(f.id) : chronUnlocked.has(f.id);
@@ -3311,7 +3321,7 @@ class VelumApp {
       <div class="mp-head">
         <div>
           <span class="eyebrow">${icon('mask', 14)} Gardiens des Heures</span>
-          <h2>Neuf boss musicaux, neuf pistes dédiées</h2>
+          <h2>Dix boss musicaux, dix pistes dédiées</h2>
           <p>Chaque Gardien attaque en rythme : ses colonnes de lumière et ses notes noires s'annoncent une mesure à l'avance, et chaque mesure change de phrase à chaque phase. Trois paliers de santé à briser ; une chute relance au début de la phase en cours, pas du combat. Chaque Gardien a sa propre piste, synchronisée, avec montées et transitions.</p>
         </div>
         <div class="head-stat"><b>${BOSSES.filter((b) => this.save.bosses[b.id]?.defeated).length}/${BOSSES.length}</b><span>Gardiens vaincus</span></div>
@@ -3512,6 +3522,14 @@ class VelumApp {
   }
 
   private viewStory(): string {
+    if (!this.chronicleMod) {
+      void this.ensureChronicle().then(() => {
+        if (this.screen === 'story') this.renderUI();
+      }).catch(() => undefined);
+      return `<section class="glass mode-panel loading-panel"><div class="mp-head"><div><span class="eyebrow">Récit · Chronique de Lumen</span><h2>Chargement…</h2><p class="soft-note">La Chronique arrive dans un instant.</p></div></div></section>`;
+    }
+    const CHRONICLE = this.chronicleMod.CHRONICLE;
+    const chronicleAsFragment = this.chronicleMod.chronicleAsFragment;
     const ctx = makeContext(this.save);
     const english = this.storyLang === 'en';
     const unlocked = new Set(unlockedStoryIds(ctx));
@@ -3542,7 +3560,7 @@ class VelumApp {
         : `<div class="story-card locked" aria-disabled="true">${inner}</div>`;
     }).join('');
     // v2.3: La Chronique de Lumen — 12 fragments débloqués par les étoiles + épilogue final (5 Gardiens).
-    const chronUnlocked = new Set(unlockedChronicleIds(this.save, ctx.stars, ctx.bossesDefeated));
+    const chronUnlocked = new Set(chronicleIdsUnlocked(ctx.stars, ctx.bossesDefeated));
     const chronRead = CHRONICLE.filter((f) => read.has(f.id)).length;
     const chronCards = CHRONICLE.map((f) => {
       const open = chronUnlocked.has(f.id);
@@ -3561,7 +3579,7 @@ class VelumApp {
         ? `<button class="story-card chron-card ${f.final ? 'final' : ''} ${isRead ? 'read' : ''} ${!isRead ? 'is-next' : ''}" data-action="story-open" data-id="${f.id}">${inner}</button>`
         : `<div class="story-card chron-card locked ${f.final ? 'final' : ''}" aria-disabled="true">${inner}</div>`;
     }).join('');
-    const total = STORY.length + CHRONICLE.length;
+    const total = STORY.length + CHRONICLE_TOTAL;
     return `
     <main class="screen page story-screen">
       <div class="page-head">
@@ -3886,17 +3904,17 @@ class VelumApp {
         </section>
 
         <section class="glass set-card about-card">
-          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse treize mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, aux Serres de Verre, leurs parois de verre et La Jardinière, aux Aiguilles, leurs aiguilles tournantes et Le Carillonneur, puis aux Échos, leurs copies de Lumen et Le Miroir ; la musique est composée en direct par un synthétiseur Web Audio à partir de 63 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne dix niveaux tirés au sort avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
+          <div class="set-head"><span class="set-ico">${icon('sparkles', 20)}</span><div><h2>À propos de VELUM</h2><p>Un jeu de plateforme rythmique original : aucun cube, aucun portail, aucun fichier audio. Lumen traverse quatorze mondes d'architecture impossible, rendus en vraie 3D — jusqu'au Théâtre des Heures, ses Gardiens, aux Jardins Suspendus à trois couloirs, à La Mer Sans Fond, sa marée musicale, son Rebond et son Mode Fantôme, puis aux Fondations, leur gravité locale Le Beffroi, aux Serres de Verre, leurs parois de verre et La Jardinière, aux Aiguilles, leurs aiguilles tournantes et Le Carillonneur, puis aux Échos, leurs copies de Lumen et Le Miroir, et enfin aux Marées, leur marée vivante et La Vague ; la musique est composée en direct par un synthétiseur Web Audio à partir de 68 partitions originales. L'Atelier permet de créer ses propres niveaux, le Marathon enchaîne cinq niveaux tirés au sort à difficulté croissante avec une seule vie et le Relais enchaîne cinq niveaux avec une vie partagée.</p></div></div>
           <div class="about-facts">
             <div><b>${CAMPAIGN_LEVELS.length}</b><span>niveaux de campagne faits main</span></div>
             <div><b>${BOSSES.length}</b><span>boss musicaux · ${BOSSES.length} pistes dédiées</span></div>
-            <div><b>63</b><span>pistes originales synthétisées</span></div>
+            <div><b>68</b><span>pistes originales synthétisées</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux miroirs historiques</span></div>
             <div><b>${ACHIEVEMENTS.length}</b><span>succès · ${COSMETICS.length} cosmétiques</span></div>
             <div><b>${MIRROR_LEVELS.length}</b><span>niveaux rejouables en Miroir</span></div>
             <div><b>${STORY.length}</b><span>fragments de Récit en français</span></div>
           </div>
-          <p class="soft-note">Version 2.7.0 « Les Échos ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
+          <p class="soft-note">Version 2.8.0 « Les Marées ». Création, design, code et direction artistique : Alessio. Rendu : WebGL 3D (Three.js) et Canvas 2D procédural. Typographie : Cormorant Garamond et Outfit (licence SIL Open Font License). Code sous licence MIT.</p>
         </section>
       </div>
     </main>`;
@@ -4149,16 +4167,17 @@ class VelumApp {
     const m = this.save.marathon;
     const rows = m.runs.length > 0
       ? m.runs.map((r, i) => `<div class="ta-row marathon-row"><span class="ta-num">#${i + 1}</span><span class="ta-name"><b>${displayTime(r.time)}</b><small>Graine ${r.seed} · ${new Date(r.date).toLocaleDateString('fr-FR')}</small></span><span class="chip mini">${r.deaths === 0 ? 'Sans chute' : `${r.deaths} chute`}</span><span class="ta-rec">${i === 0 ? 'Record local' : ''}</span></div>`).join('')
-      : '<p class="empty-note">Aucun Marathon terminé pour le moment. Lance-toi : dix niveaux tirés au sort, une seule vie.</p>';
+      : '<p class="empty-note">Aucun Marathon terminé pour le moment. Lance-toi : cinq niveaux tirés au sort, une seule vie.</p>';
     return `
     <section class="glass mode-panel marathon-panel">
       <div class="mp-head">
         <div>
           <span class="eyebrow">${icon('infinity', 14)} Mode Marathon</span>
-          <h2>Dix niveaux d'affilée, une seule vie</h2>
-          <p>Le Marathon tire au sort dix niveaux de la campagne et les enchaîne sans pause : une seule vie, un chrono total qui continue d'un seuil à l'autre. La moindre chute arrête le run. Les ${MARATHON_TOP} meilleurs temps sont conservés dans ce navigateur, et un succès spécial récompense un Marathon terminé sans jamais tomber.</p>
+          <h2>Cinq niveaux d'affilée, une seule vie</h2>
+          <p>Le Marathon tire au sort cinq niveaux de la campagne et les enchaîne sans pause, du plus accessible au plus difficile : la difficulté monte à chaque niveau. Une seule vie, un chrono total qui continue d'un seuil à l'autre. La moindre chute arrête le run. Les ${MARATHON_TOP} meilleurs temps sont conservés dans ce navigateur, et des succès dédiés récompensent les Marathons terminés, sans chute et en série.</p>
           <div class="mode-facts">
             <span class="chip">${icon('map', 13)} ${MARATHON_COUNT} niveaux tirés au sort</span>
+            <span class="chip">${icon('flame', 13)} Difficulté croissante</span>
             <span class="chip">${icon('heart', 13)} 1 seule vie</span>
             <span class="chip">${icon('clock', 13)} Chrono total</span>
             <span class="chip">${icon('trophy', 13)} Top ${MARATHON_TOP} local</span>
@@ -4252,6 +4271,7 @@ class VelumApp {
           <span class="hud-combo" data-hud="combo"></span>
           ${phaseOk ? `<span class="hud-pill phase" data-hud="phasePill">${icon('moon', 13)}<span>Voile</span><b data-hud="phaseText">Encre</b></span>` : ''}
           ${chronoOk ? `<span class="hud-pill chrono" data-hud="chronoPill"><span>Chrono</span><i><b data-hud="chronoFill"></b></i></span>` : ''}
+          ${s.level.tidals && s.level.tidals.length ? `<span class="hud-pill tidal-pill" data-hud="tidal"></span>` : ''}
           ${s.mode === 'endless' ? `<span class="hud-pill live-tier" data-hud="tier"></span><span class="hud-pill lives" data-hud="lives"></span>` : ''}
           ${s.mode === 'marathon' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="marathon"></span>` : ''}
           ${s.mode === 'relais' ? `<span class="hud-pill lives" data-hud="lives"></span><span class="hud-pill marathon-pill" data-hud="relais"></span>` : ''}
@@ -4385,6 +4405,13 @@ class VelumApp {
     if (h.chronoFill) {
       h.chronoFill.style.width = `${Math.max(0, Math.min(100, p.chrono))}%`;
       h.chronoPill?.classList.toggle('active', p.chronoActive);
+    }
+    if (st.level.tidals && st.level.tidals.length) {
+      const tp = this.ui.querySelector<HTMLElement>('[data-hud="tidal"]');
+      if (tp) {
+        tp.innerHTML = `${icon('wave', 12)} ${st.underwater ? 'Sous l’eau · ralenti' : 'Hors de l’eau · glisse'}`;
+        tp.classList.toggle('active', st.underwater);
+      }
     }
     if (h.lives && s.mode === 'marathon' && s.marathon) {
       h.lives.innerHTML = `${icon('heart', 12)} 1 vie`;

@@ -45,6 +45,11 @@ import {
   Solid,
   TICK,
   TideZone,
+  TidalZone,
+  TIDAL_ACCEL,
+  TIDAL_DRAG,
+  TIDAL_GLIDE,
+  TIDAL_SLOW,
   UPDRIFT_CAP,
   HazardPulse,
 } from './types';
@@ -149,6 +154,16 @@ export function tideWaterY(z: TideZone, beat: number): number {
 }
 
 /** Player-centre position expressed in beats (used by position-synced Souffles). */
+/** v2.8: the non-lethal tide zone containing x, if any. */
+export function tidalZoneAt(level: Level, x: number): TidalZone | undefined {
+  return level.tidals?.find((z) => x >= z.x && x <= z.x + z.w);
+}
+
+/** v2.8: true when the runner's centre is below the water surface of the zone. */
+export function isTidalUnderwater(zone: TidalZone, centerY: number, beat: number): boolean {
+  return centerY > tideWaterY(zone, beat);
+}
+
 export function xBeatOf(state: RunState, x: number): number {
   return (x - state.level.startX) / state.level.beatPx;
 }
@@ -290,6 +305,9 @@ export function createRun(level: Level, options: RunOptions): RunState {
     lastJumpBeat: -99,
     mirrorReflections: 0,
     mirrorReflected: (level.bossAttacks ?? []).map(() => false),
+    underwater: false,
+    tidalBeats: 0,
+    tidalGlides: 0,
   };
 }
 
@@ -408,6 +426,7 @@ function respawnAt(state: RunState, x: number, feetY: number, phase: Phase): voi
   state.echoTriggerBeats = (state.level.echoLocks ?? []).map(() => 0);
   state.echoActBeats = (state.level.echoLocks ?? []).map(() => 0);
   state.lastJumpBeat = -99;
+  state.underwater = false;
 }
 
 /** v2.3 Duo: revive a fallen runner at an exact spot (partner rescue or shared-life respawn). */
@@ -724,6 +743,12 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     emit(state, 'dash');
   }
 
+  // --- v2.8 Marées: is Lumen under water at the start of this tick?
+  const tidalCx = p.x + p.w / 2;
+  const tidalZone = level.tidals ? level.tidals.find((z) => tidalCx >= z.x && tidalCx <= z.x + z.w) : undefined;
+  const tidalUnder = tidalZone ? p.y + p.h / 2 > tideWaterY(tidalZone, beat) : false;
+  state.underwater = tidalUnder;
+
   // --- Horizontal motion.
   const lateral: -1 | 0 | 1 = p.grav === 1 && state.localGravityDir === 'left' ? -1 : p.grav === 1 && state.localGravityDir === 'right' ? 1 : 0;
   if (p.dashTimer > 0) {
@@ -747,11 +772,18 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
     }
     if (p.vx !== 0) p.facing = p.vx > 0 ? 1 : -1;
   } else {
+    // v2.8 Marées: under water the runner slows down and fights a heavy drag;
+    // out of water inside a tide zone the ground becomes slippery.
+    const glide = !tidalUnder && tidalZone !== undefined && p.grounded;
+    const speedTarget = dir * RUN_SPEED * (tidalUnder ? TIDAL_SLOW : 1);
+    const accelBase = p.grounded ? RUN_ACCEL : AIR_ACCEL;
+    const accel = accelBase * (tidalUnder ? TIDAL_ACCEL : glide ? 0.55 : 1);
     if (dir !== 0) {
       p.facing = dir > 0 ? 1 : -1;
-      p.vx = moveToward(p.vx, dir * RUN_SPEED, (p.grounded ? RUN_ACCEL : AIR_ACCEL) * sdt);
+      p.vx = moveToward(p.vx, speedTarget, accel * sdt);
     } else {
-      p.vx = moveToward(p.vx, 0, (p.grounded ? FRICTION : AIR_FRICTION) * sdt);
+      const friction = tidalUnder ? FRICTION * 1.75 : p.grounded ? (glide ? FRICTION * TIDAL_GLIDE : FRICTION) : AIR_FRICTION;
+      p.vx = moveToward(p.vx, 0, friction * sdt);
     }
     p.vy += GRAVITY * p.grav * sdt;
     if (p.vy * p.grav > MAX_FALL) p.vy = MAX_FALL * p.grav;
@@ -763,6 +795,11 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
         break;
       }
     }
+  }
+  // v2.8: under water, any momentum above the slowed cap (dash carry, boost) is eaten by drag.
+  if (tidalUnder && p.dashTimer <= 0) {
+    const cap = RUN_SPEED * TIDAL_SLOW;
+    if (Math.abs(p.vx) > cap) p.vx = moveToward(p.vx, Math.sign(p.vx) * cap, TIDAL_DRAG * sdt);
   }
 
   // --- Jumping (buffered, coyote time, double jump, variable height).
@@ -1274,6 +1311,16 @@ export function stepRun(state: RunState, input: InputFrame, dtReal: number): voi
         }
       }
     }
+  }
+
+  // --- v2.8 Marées: non-lethal submersion and glide counters (in beats).
+  if (level.tidals) {
+    const zEnd = tidalZoneAt(level, p.x + p.w / 2);
+    const underEnd = zEnd ? p.y + p.h / 2 > tideWaterY(zEnd, beat) : false;
+    state.underwater = underEnd;
+    const beatsDt = sdt * (level.bpm / 60);
+    if (underEnd) state.tidalBeats += beatsDt;
+    else if (zEnd && p.grounded && Math.abs(p.vx) > 200) state.tidalGlides += beatsDt;
   }
 
   // --- v2.1 Maree: water rises and falls with the music; being submerged is fatal.

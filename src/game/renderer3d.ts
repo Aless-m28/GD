@@ -948,6 +948,54 @@ export class Renderer3D {
       }
     }
 
+    // ── v2.8 Marées: non-lethal tide surfaces, height follows tideWaterY on the beat.
+    if (level.tidals && level.tidals.length > 0) {
+      for (const zone of level.tidals) {
+        const geo = new THREE.PlaneGeometry(1, 1, 1, 1);
+        const mat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          uniforms: {
+            uTime: { value: 0 },
+            uDeep: { value: new THREE.Color('#0a3550') },
+            uCrest: { value: new THREE.Color('#9ff0ff') },
+            uFoam: { value: new THREE.Color('#ffffff') },
+            uGlow: { value: new THREE.Color(theme.accent2) },
+            uLength: { value: Math.max(1, (zone.w * S) / 4) },
+          },
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: `
+            varying vec2 vUv; uniform float uTime; uniform vec3 uDeep; uniform vec3 uCrest; uniform vec3 uFoam; uniform vec3 uGlow; uniform float uLength;
+            void main(){
+              float x = vUv.x * uLength;
+              float w1 = sin(x * 2.2 + uTime * 1.8 + sin(vUv.y * 4.0 + uTime * 0.8) * 0.8);
+              float w2 = sin(x * 4.6 - uTime * 2.6 + vUv.y * 2.4);
+              float wave = 0.5 + 0.5 * (w1 * 0.6 + w2 * 0.4);
+              float foam = smoothstep(0.74, 0.98, wave) * (0.5 + 0.5 * sin(uTime * 2.6 + x * 3.4));
+              float refl = smoothstep(0.5, 1.0, vUv.y) * (0.3 + 0.25 * sin(x * 1.5 + uTime * 1.1));
+              vec3 col = mix(uDeep, uCrest, wave * 0.72 + refl * 0.4);
+              col = mix(col, uGlow, refl * 0.22);
+              col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.7);
+              float edge = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+              gl_FragColor = vec4(col, mix(0.55, 0.88, wave) * edge);
+            }
+          `,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        const cx = zone.x + zone.w / 2;
+        const wxC = (cx - START_X) * S;
+        mesh.position.set(wxC, wy(zone.lowY), curveZ(wxC));
+        mesh.rotation.x = -Math.PI / 2;
+        mesh.scale.set(zone.w * S + 0.4, depthGround + 9, 1);
+        mesh.renderOrder = 4;
+        mesh.frustumCulled = true;
+        group.add(mesh);
+        disposables.push(geo, mat);
+        waters.push({ mesh, zone, mat });
+      }
+    }
+
     // ── Hazards
     const spikeGeo = new THREE.ConeGeometry(0.5, 1, 5);
     spikeGeo.translate(0, 0.5, 0);
@@ -1975,8 +2023,8 @@ export class Renderer3D {
     this.eventTimer -= dt;
     if (this.eventTimer <= 0 && !dead && !finished) {
       this.eventTimer = 0.075;
-      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux' || look.particlesId === 'pierre' || look.particlesId === 'cloches' || look.particlesId === 'ondes' || look.particlesId === 'reflets') {
-        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : look.particlesId === 'pierre' ? '#e8d2b0' : look.particlesId === 'cloches' ? '#ffc15a' : look.particlesId === 'ondes' ? '#9ad7ff' : look.particlesId === 'reflets' ? '#b99cff' : '#ffd36a';
+      if (look.particlesId === 'lucioles' || look.particlesId === 'braises' || look.particlesId === 'confettis' || look.particlesId === 'cristaux' || look.particlesId === 'pierre' || look.particlesId === 'cloches' || look.particlesId === 'ondes' || look.particlesId === 'reflets' || look.particlesId === 'embruns' || look.particlesId === 'bulles') {
+        const col = look.particlesId === 'lucioles' ? '#fff2a8' : look.particlesId === 'braises' ? '#ffb347' : look.particlesId === 'cristaux' ? '#d6f5ff' : look.particlesId === 'pierre' ? '#e8d2b0' : look.particlesId === 'cloches' ? '#ffc15a' : look.particlesId === 'ondes' ? '#9ad7ff' : look.particlesId === 'reflets' ? '#b99cff' : look.particlesId === 'embruns' ? '#e0ffff' : look.particlesId === 'bulles' ? '#8fe8f0' : '#ffd36a';
         this.spawnParticle(lx - 0.25 + (Math.random() - 0.5) * 0.3, ly + (Math.random() - 0.5) * 0.4, lz + (Math.random() - 0.5) * 0.3, -0.5 - Math.random() * 0.6, 0.2 + Math.random() * 0.5, (Math.random() - 0.5) * 0.4, new THREE.Color(col), 0.55, 0.14);
       }
     }

@@ -445,6 +445,66 @@ const boss9Level = makeBoss(BOSS9_META, (b) => {
   measures(b, 86, 116, ['M...S...', 'M...M...', 'M...N...', 'M...B...', 'M...M...']);
 });
 
+// ────────────────────────────────────────────────────────────── Boss 10 (v2.8)
+
+const BOSS10_META: LevelMeta = {
+  id: 'boss10',
+  index: 30,
+  world: 13,
+  name: 'La Vague',
+  subtitle: 'Dixième Gardien. Au large des Marées, La Vague monte à chaque phase et balaie les trois couloirs.',
+  difficulty: 'Master',
+  bpm: 176,
+  lengthBeats: 134,
+  trackId: 'la_vague',
+  mechanics: ['jump', 'double', 'dash', 'lanes'],
+  lanes: 3,
+};
+
+const boss10Level = makeBoss(BOSS10_META, (b) => {
+  b.setBoss({
+    id: 'boss10',
+    order: 9,
+    name: 'La Vague',
+    epithet: 'Gardien des Marées',
+    palette: ['#4fe0ff', '#7fffd4', '#f0ffff'],
+    phases: [
+      { startBeat: 0, coreBeat: 36, label: 'I. Le Ressac' },
+      { startBeat: 38, coreBeat: 80, label: 'II. L’Écume' },
+      { startBeat: 82, coreBeat: 126, label: 'III. La Déferlante' },
+    ],
+  });
+  b.hint(0.8, 'La Vague monte à chaque phase : ses lames basses se sautent, ses lames hautes s’esquivent en changeant de couloir. Chaque vague s’annonce une mesure à l’avance ; frappe les trois sceaux.', '↑ ↓ · Saut');
+  const lowWave = (beat: number) => b.bossWave(beat, [0, 1, 2], { jump: true });
+  const tallWave = (beat: number, lanes: number[], safe: number) => {
+    b.bossWave(beat, lanes, { jump: false, height: 0, h: 170, w: 92 });
+    // 176 BPM: 1.5 beats ahead leaves time for two lane steps before the wave breaks.
+    b.laneSwitch(beat - 1.5, safe);
+  };
+  // Phase I — the ebb: one low wave per measure across the three lanes.
+  for (const beat of [8, 12, 16, 20, 24, 28, 32]) lowWave(beat);
+  b.laneSwitch(10, 0);
+  b.laneSwitch(22, 2);
+  b.laneSwitch(34, 1);
+  // Phase II — the foam rises: every eight-beat phrase adds tall waves to dodge and low waves to jump.
+  b.laneSwitch(40, 1);
+  for (let k = 0; k < 3; k++) {
+    const base = 42 + 8 * k;
+    tallWave(base, [0, 1], 2);
+    lowWave(base + 2);
+    tallWave(base + 4, [1, 2], 0);
+    lowWave(base + 6);
+  }
+  // Phase III — the breaking wave: the same readable phrase, five times, taller and denser.
+  for (let k = 0; k < 5; k++) {
+    const base = 84 + 8 * k;
+    tallWave(base, [0, 2], 1);
+    lowWave(base + 2);
+    tallWave(base + 4, [0, 1], 2);
+    lowWave(base + 6);
+  }
+});
+
 export const BOSSES: BossDef[] = [
   {
     id: 'boss1',
@@ -544,6 +604,17 @@ export const BOSSES: BossDef[] = [
     accent: '#9ad7ff',
     accent2: '#b99cff',
     level: boss9Level,
+  },
+  {
+    id: 'boss10',
+    order: 9,
+    name: 'La Vague',
+    epithet: 'Gardien des Marées',
+    blurb: 'Au large du monde XIV, La Vague monte à chaque phase. Trois phases — Le Ressac, L’Écume et La Déferlante — où les lames de marée se multiplient : les lames basses se sautent, les lames hautes s’esquivent en changeant de couloir, toujours annoncées une mesure à l’avance. Frappe ses trois sceaux pour libérer la dixième lumière.',
+    unlockHint: 'Terminer « Les Marées » (niveaux 54 à 57)',
+    accent: '#4fe0ff',
+    accent2: '#7fffd4',
+    level: boss10Level,
   },
 ];
 

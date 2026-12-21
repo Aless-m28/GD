@@ -53,7 +53,12 @@ export interface WorldTheme {
     | 'echo_murmure'
     | 'echo_reflet'
     | 'echo_onde'
-    | 'echo_eclat';
+    | 'echo_eclat'
+    | 'marees'
+    | 'maree_ressac'
+    | 'maree_ecume'
+    | 'maree_lame'
+    | 'maree_reflux';
   /** v2.4: lighting multiplier (sun + hemisphere intensity), per level look. */
   light?: number;
 }
@@ -400,6 +405,33 @@ export const WORLDS: WorldTheme[] = [
     art: 'echos',
     light: 0.96,
   },
+  {
+    id: 13,
+    roman: 'XIV',
+    name: 'Les Marées',
+    short: 'Les Marées',
+    tagline: 'L’eau monte avec la musique : ralentis sous la vague, glisse quand elle se retire.',
+    blurb:
+      "Derrière le sanctuaire des Échos s’ouvre un océan de pierre où la marée respire au rythme des vagues. Sous l’eau, Lumen ralentit et perd son élan ; hors de l’eau, le sol glisse comme une plage mouillée. Au large monte La Vague, dixième Gardien.",
+    music: 'Ressac profond, écume cristalline, lames de cuivre, reflux de marée',
+    sky: ['#031824', '#0a3a52', '#16688a', '#a8ecff'],
+    ink: '#02121c',
+    far: '#0a2c44',
+    mid: '#145a78',
+    near: '#062030',
+    stone: '#d8f2ff',
+    stoneLight: '#f2fcff',
+    stoneEdge: '#5ec8e8',
+    accent: '#4fe0ff',
+    accent2: '#7fffd4',
+    glow: '#e0ffff',
+    danger: '#ff5e78',
+    collect: '#ffe9a0',
+    player: '#f0ffff',
+    playerGlow: '#4fe0ff',
+    art: 'marees',
+    light: 1.0,
+  },
 ];
 
 /** v2.4: each level of World X has its own palette, light and architectural forms. */
@@ -558,6 +590,45 @@ export const LEVEL_LOOKS: Record<string, Partial<WorldTheme>> = {
     stone: '#f6e6e0',
     stoneEdge: '#e0a07a',
     light: 1.08,
+  },
+  // v2.8 World XIV: each tide level has its own palette, light and water tint.
+  l54: {
+    art: 'maree_ressac',
+    accent: '#4fe0ff',
+    accent2: '#7fffd4',
+    glow: '#e0ffff',
+    sky: ['#031824', '#0a3a52', '#16688a', '#a8ecff'],
+    light: 1.0,
+  },
+  l55: {
+    art: 'maree_ecume',
+    accent: '#9ff8ff',
+    accent2: '#d8ffff',
+    glow: '#f2ffff',
+    sky: ['#051a2a', '#124a66', '#2a86a6', '#e0faff'],
+    stone: '#e4f8ff',
+    stoneEdge: '#7fd8e8',
+    light: 1.04,
+  },
+  l56: {
+    art: 'maree_lame',
+    accent: '#5fb8ff',
+    accent2: '#9fffd0',
+    glow: '#e6f6ff',
+    sky: ['#020f22', '#0a2e56', '#1a5e96', '#b0e4ff'],
+    stone: '#d8ecff',
+    stoneEdge: '#5a9ee0',
+    light: 0.92,
+  },
+  l57: {
+    art: 'maree_reflux',
+    accent: '#7fffd4',
+    accent2: '#4fb8ff',
+    glow: '#e8fff8',
+    sky: ['#041420', '#0c3844', '#1f6a78', '#c0fff4'],
+    stone: '#dcf8f4',
+    stoneEdge: '#62d0d8',
+    light: 1.1,
   },
 };
 

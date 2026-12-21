@@ -35,6 +35,7 @@ import {
   GlassWall,
   NeedleGate,
   EchoLock,
+  TidalZone,
 } from './types';
 
 export interface LevelMeta {
@@ -104,6 +105,7 @@ export class LevelBuilder {
   private glassWalls: GlassWall[] = [];
   private needles: NeedleGate[] = [];
   private echoLocks: EchoLock[] = [];
+  private tidals: TidalZone[] = [];
   private cues: BotCue[] = [];
   private hints: Hint[] = [];
   private checkpointSpec: { x: number; feetY: number } | null = null;
@@ -595,6 +597,25 @@ export class LevelBuilder {
     return this;
   }
 
+  /**
+   * v2.8 Marées : zone de marée non létale. L'eau monte jusqu'à highY et
+   * redescend jusqu'à lowY avec le beat (basse à l'entrée par défaut).
+   */
+  tidal(beat: number, beats: number, opts: { lowY?: number; highY?: number; periodBeats?: number; offsetBeats?: number } = {}): this {
+    const periodBeats = opts.periodBeats ?? 8;
+    // Low tide when the zone starts, high tide half a period later.
+    const offsetBeats = opts.offsetBeats ?? (((-beat % periodBeats) + periodBeats) % periodBeats);
+    this.tidals.push({
+      x: Math.round(this.X(beat)),
+      w: Math.round(beats * this.bpx),
+      lowY: opts.lowY ?? GROUND_Y + 12,
+      highY: opts.highY ?? GROUND_Y - 70,
+      periodBeats,
+      offsetBeats,
+    });
+    return this;
+  }
+
   /** Floating platform that rides the tide: its top rises and falls with the beat. */
   floatSlab(beat: number, beats: number, height = 14, opts: { amp?: number; periodBeats?: number; offsetBeats?: number; cue?: boolean; lead?: number } = {}): Solid {
     const solid = this.addSolid({
@@ -900,6 +921,8 @@ export class LevelBuilder {
     const solids = [...floor, ...this.solids].sort((a, b) => a.x - b.x || a.y - b.y);
     const cues = [...this.cues].sort((a, b) => a.x - b.x);
     const pureRun = this.meta.lengthBeats * (60 / this.meta.bpm);
+    // v2.8: tide zones slow the runner down; the par time allows 0.04 s per tidal beat.
+    const tidalBeatsTotal = this.meta.mechanics.includes('tidal') ? this.tidals.reduce((sum, z) => sum + z.w / this.bpx, 0) : 0;
     return {
       id: this.meta.id,
       index: this.meta.index,
@@ -909,7 +932,7 @@ export class LevelBuilder {
       difficulty: this.meta.difficulty,
       bpm: this.meta.bpm,
       lengthBeats: this.meta.lengthBeats,
-      parTime: Math.round((pureRun + 3) * 10) / 10,
+      parTime: Math.round((pureRun + 3 + tidalBeatsTotal * 0.04) * 10) / 10,
       startX: START_X,
       finishX: this.finishX,
       groundY: GROUND_Y,
@@ -935,6 +958,7 @@ export class LevelBuilder {
       ...(this.glassWalls.length ? { glassWalls: this.glassWalls } : {}),
       ...(this.needles.length ? { needles: this.needles } : {}),
       ...(this.echoLocks.length ? { echoLocks: this.echoLocks } : {}),
+      ...(this.tidals.length ? { tidals: this.tidals } : {}),
       ...(this.tides.length ? { tides: this.tides } : {}),
       ...(this.bounceWalls.length ? { bounceWalls: this.bounceWalls } : {}),
       ...(this.reverseZones.length ? { reverseZones: this.reverseZones } : {}),

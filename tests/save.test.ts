@@ -391,17 +391,17 @@ describe('modes : records et statistiques', () => {
 
 describe('succès et cosmétiques', () => {
   it('compte 58 succès uniques et 46 cosmétiques répartis en 5 catégories', () => {
-    expect(ACHIEVEMENTS).toHaveLength(83);
-    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(83);
-    expect(COSMETICS).toHaveLength(78);
-    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(78);
+    expect(ACHIEVEMENTS).toHaveLength(91);
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(91);
+    expect(COSMETICS).toHaveLength(86);
+    expect(new Set(COSMETICS.map((c) => c.id)).size).toBe(86);
     const cats: CosmeticCategory[] = ['skin', 'trail', 'particles', 'palette', 'victory'];
     for (const c of cats) expect(cosmeticsByCategory(c).length).toBeGreaterThanOrEqual(4);
-    expect(cosmeticsByCategory('skin')).toHaveLength(23);
-    expect(cosmeticsByCategory('trail')).toHaveLength(18);
-    expect(cosmeticsByCategory('particles')).toHaveLength(15);
-    expect(cosmeticsByCategory('palette')).toHaveLength(12);
-    expect(cosmeticsByCategory('victory')).toHaveLength(10);
+    expect(cosmeticsByCategory('skin')).toHaveLength(25);
+    expect(cosmeticsByCategory('trail')).toHaveLength(20);
+    expect(cosmeticsByCategory('particles')).toHaveLength(17);
+    expect(cosmeticsByCategory('palette')).toHaveLength(13);
+    expect(cosmeticsByCategory('victory')).toHaveLength(11);
     for (const c of COSMETICS) {
       expect(CATEGORY_LABEL[c.category]).toBeTruthy();
       expect(c.requirement.length).toBeGreaterThan(3);
@@ -445,7 +445,7 @@ describe('succès et cosmétiques', () => {
     full.stats.bossRuns = 4;
     full.stats.ghostsBeaten = 3;
     full.stats.rebounds = 10;
-    full.stats.marathonRuns = 3;
+    full.stats.marathonRuns = 5;
     full.stats.marathonClean = 1;
     full.stats.editorCompletions = 1;
     full.stats.localGravity = 10;
@@ -469,6 +469,8 @@ describe('succès et cosmétiques', () => {
     full.stats.echoCourseRuns = 3;
     full.stats.echoCourseBeaten = 1;
     full.stats.echoCourseBestTime = 50;
+    full.stats.tidalBeats = 40;
+    full.stats.tidalGlides = 30;
     const ctx = makeContext(full);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(full);

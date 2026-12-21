@@ -11,7 +11,7 @@ import { SprintRun, SPRINT_TOP, sortSprintRuns } from './sprint';
 import { CHALLENGES, ChallengeDef, ENDLESS_TIER_ACCENTS, endlessTier } from './modes';
 import { ACHIEVEMENT_MAP, COSMETIC_MAP, makeContext, syncUnlocks, SyncResult } from './progression';
 import { STORY_MAP } from './story';
-import { CHRONICLE_MAP } from './chronicle';
+import { isChronicleFragmentId } from './chronicleMeta';
 import { EpreuveScore, EPREUVE_TOP, epreuveMultiplier, epreuveScore, epreuveTier, sortEpreuveScores } from './epreuve';
 import { RelaisRun, RELAIS_TOP, sortRelaisRuns } from './relais';
 import { CourseRun, COURSE_TOP, sortCourseRuns } from './course';
@@ -146,6 +146,9 @@ export interface StatsData {
   echoCourseRuns: number;
   echoCourseBeaten: number;
   echoCourseBestTime: number;
+  // ── v2.8
+  tidalBeats: number;
+  tidalGlides: number;
 }
 
 export interface SaveData {
@@ -254,6 +257,8 @@ export function defaultSave(): SaveData {
       echoCourseRuns: 0,
       echoCourseBeaten: 0,
       echoCourseBestTime: 0,
+      tidalBeats: 0,
+      tidalGlides: 0,
     },
     achievements: {},
     cosmeticsUnlocked: ['lumen', 'comete', 'poussiere', 'aube', 'eclosion'],
@@ -385,6 +390,8 @@ export function normalizeSave(raw: unknown): SaveData {
       echoCourseRuns: Math.floor(num(s.echoCourseRuns, 0, 0, 1e6)),
       echoCourseBeaten: Math.floor(num(s.echoCourseBeaten, 0, 0, 1e6)),
       echoCourseBestTime: num(s.echoCourseBestTime, 0, 0, 100000),
+      tidalBeats: num(s.tidalBeats, 0, 0, 1e9),
+      tidalGlides: num(s.tidalGlides, 0, 0, 1e9),
     };
   }
   if (isObj(src.mirror)) {
@@ -406,7 +413,7 @@ export function normalizeSave(raw: unknown): SaveData {
     }
   }
   if (Array.isArray(src.storyRead)) {
-    base.storyRead = Array.from(new Set(src.storyRead.filter((x): x is string => typeof x === 'string' && (Boolean(STORY_MAP[x]) || Boolean(CHRONICLE_MAP[x])))));
+    base.storyRead = Array.from(new Set(src.storyRead.filter((x): x is string => typeof x === 'string' && (Boolean(STORY_MAP[x]) || isChronicleFragmentId(x)))));
   }
   if (isObj(src.achievements)) {
     for (const [id, ts] of Object.entries(src.achievements)) {
@@ -773,6 +780,8 @@ function addCommonStats(save: SaveData, state: RunState): void {
   st.needlesPassed += state.needlePassed;
   st.echoClones += state.echoClones;
   st.echoLocksPassed += state.echoPassed;
+  st.tidalBeats += state.tidalBeats;
+  st.tidalGlides += state.tidalGlides;
 }
 
 export interface CommitOutcome {
@@ -922,6 +931,7 @@ export function isBossUnlocked(save: SaveData, bossId: string): boolean {
   if (boss.id === 'boss7') return ['l42', 'l43', 'l44', 'l45'].every((id) => Boolean(save.levels[id]?.completed));
   if (boss.id === 'boss8') return ['l46', 'l47', 'l48', 'l49'].every((id) => Boolean(save.levels[id]?.completed));
   if (boss.id === 'boss9') return ['l50', 'l51', 'l52', 'l53'].every((id) => Boolean(save.levels[id]?.completed));
+  if (boss.id === 'boss10') return ['l54', 'l55', 'l56', 'l57'].every((id) => Boolean(save.levels[id]?.completed));
   const prev = BOSSES[boss.order - 1];
   return Boolean(prev && save.bosses[prev.id]?.defeated);
 }

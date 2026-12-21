@@ -51,13 +51,13 @@ describe('v2.5 — Monde XI : Les Serres de Verre', () => {
     const worldXI = CAMPAIGN_LEVELS.filter((l) => l.world === 10);
     expect(worldXI.map((l) => l.id)).toEqual(['l42', 'l43', 'l44', 'l45']);
     expect(worldXI.map((l) => l.index)).toEqual([41, 42, 43, 44]);
-    expect(CAMPAIGN_LEVELS).toHaveLength(53);
-    expect(WORLDS).toHaveLength(13);
+    expect(CAMPAIGN_LEVELS).toHaveLength(57);
+    expect(WORLDS).toHaveLength(14);
     expect(WORLDS[10].roman).toBe('XI');
     expect(WORLDS[10].name).toBe('Les Serres de Verre');
-    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4]);
-    expect(Object.keys(TRACKS)).toHaveLength(63);
-    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(53);
+    expect(WORLD_SIZE).toEqual([4, 4, 4, 4, 5, 6, 2, 4, 4, 4, 4, 4, 4, 4]);
+    expect(Object.keys(TRACKS)).toHaveLength(68);
+    expect(new Set(CAMPAIGN_LEVELS.map((l) => l.trackId)).size).toBe(57);
     expect(worldXI.map((l) => l.trackId)).toEqual(['serres', 'rosiers', 'glycine', 'verrieres']);
     for (const l of worldXI) {
       expect(TRACKS[l.trackId]).toBeTruthy();
@@ -146,7 +146,7 @@ describe('v2.5 — Parois de verre : la mécanique', () => {
 
 describe('v2.5 — La Jardinière, septième Gardienne', () => {
   it('déclare un 7e Gardien à 3 phases avec vrilles, racines, musique dédiée et récompense', () => {
-    expect(BOSSES).toHaveLength(9);
+    expect(BOSSES).toHaveLength(10);
     const boss = getBoss('boss7')!;
     expect(boss.name).toBe('La Jardinière');
     expect(boss.order).toBe(6);
@@ -301,17 +301,17 @@ describe('v2.5 — Mode Écho', () => {
 
 describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
   it('ajoute 6 succès et 8 cosmétiques, tous déblocables par le jeu', () => {
-    expect(ACHIEVEMENTS).toHaveLength(83);
-    expect(COSMETICS).toHaveLength(78);
+    expect(ACHIEVEMENTS).toHaveLength(91);
+    expect(COSMETICS).toHaveLength(86);
     for (const id of ['world_serres', 'verre_dix', 'jardiniere', 'echo_battu', 'defi_ami', 'partage_vlm3']) {
       expect(ACHIEVEMENT_MAP[id], id).toBeTruthy();
     }
     for (const id of ['serre', 'jardiniere', 'vrille', 'petales', 'graines', 'roses', 'serres', 'floraison']) {
       expect(COSMETIC_MAP[id], id).toBeTruthy();
     }
-    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(53);
-    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(159);
-    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(159);
+    expect(ACHIEVEMENT_MAP.all_levels.target).toBe(57);
+    expect(ACHIEVEMENT_MAP.shards_all.target).toBe(171);
+    expect(ACHIEVEMENT_MAP.stars_all.target).toBe(171);
     const save = defaultSave();
     for (const l of CAMPAIGN_LEVELS) save.levels[l.id] = { ...emptyLevelRecord(), completed: true, stars: 3, fragmentsMask: 7, bestScore: 3000, bestAccuracy: 95, maxCombo: 20, perfect: true };
     for (const b of BOSSES) save.bosses[b.id] = { defeated: true, bestTime: 50, completions: 1, deaths: 0, bestAccuracy: 95 };
@@ -330,7 +330,7 @@ describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
     save.stats.bossRuns = 4;
     save.stats.ghostsBeaten = 3;
     save.stats.rebounds = 10;
-    save.stats.marathonRuns = 3;
+    save.stats.marathonRuns = 5;
     save.stats.marathonClean = 1;
     save.stats.editorCompletions = 1;
     save.stats.localGravity = 10;
@@ -354,6 +354,8 @@ describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
     save.stats.echoCourseRuns = 3;
     save.stats.echoCourseBeaten = 1;
     save.stats.echoCourseBestTime = 50;
+    save.stats.tidalBeats = 40;
+    save.stats.tidalGlides = 30;
     const ctx = makeContext(save);
     for (const c of COSMETICS) expect(c.unlocked(ctx), c.id).toBe(true);
     const sync = syncUnlocks(save);
@@ -361,10 +363,10 @@ describe('v2.5 — Succès, cosmétiques, Musée et sauvegardes', () => {
   });
 
   it('met le Musée à jour : 11 mondes, 7 Gardiens, 53 musiques, 69 succès, 62 cosmétiques', () => {
-    expect(WORLD_CONCEPTS).toHaveLength(13);
-    expect(GUARDIAN_CONCEPTS).toHaveLength(9);
-    expect(CONCEPT_BOOK).toHaveLength(22);
-    expect(MUSEUM_TRACKS).toHaveLength(63);
+    expect(WORLD_CONCEPTS).toHaveLength(14);
+    expect(GUARDIAN_CONCEPTS).toHaveLength(10);
+    expect(CONCEPT_BOOK).toHaveLength(24);
+    expect(MUSEUM_TRACKS).toHaveLength(68);
     expect(MUSEUM_TRACKS.filter((t) => /Serres/.test(t.origin))).toHaveLength(4);
     expect(MUSEUM_TRACKS.find((t) => t.id === 'jardiniere')?.origin).toContain('Jardinière');
     expect(GUARDIAN_CONCEPTS.find((g) => g.id === 'guardian-boss7')?.roman).toBe('VII');

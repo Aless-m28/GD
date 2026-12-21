@@ -1,9 +1,10 @@
-// Mode Marathon (v2.2): ten levels drawn by seed, one life, one total chrono.
+// Mode Marathon (v2.2, v2.8): five campaign levels drawn by seed, one life,
+// one total chrono, difficulty rising from one level to the next.
 
 import { CAMPAIGN_LEVELS } from './levels';
-import type { Level } from './types';
+import { DIFFICULTIES, type Level } from './types';
 
-export const MARATHON_COUNT = 10;
+export const MARATHON_COUNT = 5;
 export const MARATHON_TOP = 20;
 
 export interface MarathonRun {
@@ -25,7 +26,10 @@ function rng(seed: number): () => number {
   };
 }
 
-/** Pick `count` distinct campaign levels, deterministic for a given seed. */
+/**
+ * Pick `count` distinct campaign levels, deterministic for a given seed, then
+ * sort them by rising difficulty (Easy → Master, stable by level order).
+ */
 export function pickMarathonLevels(seed: number, count: number = MARATHON_COUNT): Level[] {
   const pool = [...CAMPAIGN_LEVELS];
   const rand = rng(seed || 1);
@@ -38,6 +42,8 @@ export function pickMarathonLevels(seed: number, count: number = MARATHON_COUNT)
     pool[j] = tmp;
     out.push(pool[i]);
   }
+  // v2.8: la difficulté monte à chaque niveau.
+  out.sort((a, b) => DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty) || a.index - b.index);
   return out;
 }
 
